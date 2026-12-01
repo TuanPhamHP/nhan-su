@@ -1,4 +1,5 @@
 <script setup lang="ts">
+	import TaskBadgeSelect from '~/components/modules/tasks/TaskBadgeSelect.vue';
 	import TaskCardMenu from '~/components/modules/tasks/TaskCardMenu.vue';
 	import TaskPriorityBadge from '~/components/modules/tasks/TaskPriorityBadge.vue';
 	import TaskQuickCreate from '~/components/modules/tasks/TaskQuickCreate.vue';
@@ -187,6 +188,7 @@
 	}
 
 	const NO_EDIT = 'Chỉ người giao hoặc quản lý dự án sửa được ô này.';
+	const PRIORITY_OPTIONS = Object.entries(PRIORITY_LABELS).map(([value, label]) => ({ value, label }));
 	const NO_REASSIGN = 'Chỉ người giao, quản lý dự án hoặc trưởng phòng của người giao đổi được người thực hiện.';
 	const NO_DUE = 'Chỉ người giao, quản lý dự án hoặc trưởng phòng của người giao đổi được hạn.';
 	const NO_STATUS = 'Bạn không chuyển được việc này sang trạng thái nào khác.';
@@ -386,31 +388,34 @@
 							<span v-if="t.dueChangeCount" class="block text-[11px] text-amber-700 dark:text-amber-400">đổi {{ t.dueChangeCount }} lần</span>
 						</td>
 						<td class="px-3 py-2">
-							<select
-								v-if="statusOptions(t).length && !disabled"
-								:value="t.status"
-								class="cursor-pointer rounded-full border-0 py-0.5 pl-2.5 pr-7 text-xs font-medium ring-1 ring-inset focus:outline-none focus:ring-2 focus:ring-brand-500 [&>option]:bg-white [&>option]:text-gray-900 dark:[&>option]:bg-gray-800 dark:[&>option]:text-gray-100"
-								:class="STATUS_TONE[t.status].badge"
-								:aria-label="`Trạng thái ${t.code}`"
-								@change="e => { onStatus(t, (e.target as HTMLSelectElement).value); (e.target as HTMLSelectElement).value = t.status; }"
-							>
-								<option :value="t.status" disabled>{{ t.statusLabel }}</option>
-								<option v-for="s in statusOptions(t)" :key="s" :value="s">{{ STATUS_LABELS[s] }}</option>
-							</select>
-							<span v-else :title="NO_STATUS"><TaskStatusBadge :status="t.status" :label="t.statusLabel" /></span>
+							<!-- Bề rộng cố định để nhãn các dòng thẳng cột, vừa chữ dài nhất "Chờ nghiệm thu". -->
+							<div class="w-32">
+								<TaskBadgeSelect
+									v-if="statusOptions(t).length && !disabled"
+									:value="t.status"
+									:options="[
+										{ value: t.status, label: t.statusLabel },
+										...statusOptions(t).map(s => ({ value: s, label: STATUS_LABELS[s] })),
+									]"
+									:tone="STATUS_TONE[t.status].badge"
+									:aria-label="`Trạng thái ${t.code}`"
+									@change="v => onStatus(t, v)"
+								/>
+								<span v-else :title="NO_STATUS" class="flex"><TaskStatusBadge :status="t.status" :label="t.statusLabel" fill /></span>
+							</div>
 						</td>
 						<td class="px-3 py-2">
-							<select
-								v-if="t.permissions.edit && !disabled"
-								:value="t.priority"
-								class="cursor-pointer rounded-md border-0 py-0.5 pl-2 pr-7 text-xs font-medium ring-1 ring-inset focus:outline-none focus:ring-2 focus:ring-brand-500 [&>option]:bg-white [&>option]:text-gray-900 dark:[&>option]:bg-gray-800 dark:[&>option]:text-gray-100"
-								:class="PRIORITY_TONE[t.priority].badge"
-								:aria-label="`Ưu tiên ${t.code}`"
-								@change="e => onPriority(t, (e.target as HTMLSelectElement).value)"
-							>
-								<option v-for="(label, key) in PRIORITY_LABELS" :key="key" :value="key">{{ label }}</option>
-							</select>
-							<span v-else :title="NO_EDIT"><TaskPriorityBadge :priority="t.priority" /></span>
+							<div class="w-32">
+								<TaskBadgeSelect
+									v-if="t.permissions.edit && !disabled"
+									:value="t.priority"
+									:options="PRIORITY_OPTIONS"
+									:tone="PRIORITY_TONE[t.priority].badge"
+									:aria-label="`Ưu tiên ${t.code}`"
+									@change="v => onPriority(t, v)"
+								/>
+								<span v-else :title="NO_EDIT" class="flex"><TaskPriorityBadge :priority="t.priority" fill /></span>
+							</div>
 						</td>
 						<td class="px-3 py-2 text-right text-gray-700 dark:text-gray-200">
 							{{ t.points }}<span v-if="t.subtasks.total" class="text-xs text-gray-400"> +{{ t.subtasks.points }}</span>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskPersonLoad } from '~/types/tasks.types';
-	import { taskErrorInfo } from '~/utils/tasks.utils';
 
 	/**
 	 * Dải tóm tắt theo người ở đầu Việc của phòng (bridge mục 26): mỗi người một thẻ với số Chưa làm, Đang làm,
@@ -22,16 +21,17 @@
 	const service = useTasksService();
 	const people = ref<TaskPersonLoad[]>([]);
 	const loading = ref(true);
-	const error = ref('');
 
+	/**
+	 * Dải này chỉ là lối tắt lọc theo người, danh sách việc bên dưới vẫn đủ. Tải hỏng thì ẩn dải đi,
+	 * không hiện dòng lỗi đỏ chen giữa tiêu đề và danh sách.
+	 */
 	async function load() {
 		loading.value = true;
-		error.value = '';
 		try {
 			people.value = (await service.departmentSummary(props.departmentId)).people;
-		} catch (err) {
+		} catch {
 			people.value = [];
-			error.value = taskErrorInfo(err, 'Chưa tải được tóm tắt theo người.').message;
 		} finally {
 			loading.value = false;
 		}
@@ -56,7 +56,6 @@
 		<div v-if="loading" class="flex gap-2 overflow-hidden" aria-busy="true">
 			<div v-for="i in 4" :key="i" class="h-24 w-44 shrink-0 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" />
 		</div>
-		<p v-else-if="error" class="text-sm text-rose-600 dark:text-rose-400">{{ error }}</p>
 		<ul v-else-if="people.length" class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
 			<li
 				v-for="p in people"

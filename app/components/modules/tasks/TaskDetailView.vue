@@ -10,6 +10,7 @@
 	import TaskPriorityBadge from '~/components/modules/tasks/TaskPriorityBadge.vue';
 	import TaskQuickCreate from '~/components/modules/tasks/TaskQuickCreate.vue';
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
+	import TaskBadgeSelect from '~/components/modules/tasks/TaskBadgeSelect.vue';
 	import { TASK_PROJECT_CONTEXT, useTaskDetailCache } from '~/composables/useTaskDetailCache';
 	import type { TaskProjectBits } from '~/composables/useTaskDetailCache';
 	import { useAuthStore } from '~/stores/auth';
@@ -782,16 +783,14 @@
 								<div>
 									<dt class="text-xs text-gray-500 dark:text-gray-400">Ưu tiên</dt>
 									<dd class="mt-1">
-										<select
+										<TaskBadgeSelect
 											v-if="task.permissions.edit && !readOnly"
 											:value="task.priority"
+											:options="Object.entries(PRIORITY_LABELS).map(([value, label]) => ({ value, label }))"
+											:tone="PRIORITY_TONE[task.priority].badge"
 											aria-label="Ưu tiên"
-											class="w-full cursor-pointer rounded-md border-0 py-1 pl-2 pr-7 text-xs font-medium ring-1 ring-inset focus:outline-none focus:ring-2 focus:ring-brand-500 [&>option]:bg-white [&>option]:text-gray-900 dark:[&>option]:bg-gray-800 dark:[&>option]:text-gray-100"
-											:class="PRIORITY_TONE[task.priority].badge"
-											@change="e => onPriority((e.target as HTMLSelectElement).value)"
-										>
-											<option v-for="(label, key) in PRIORITY_LABELS" :key="key" :value="key">{{ label }}</option>
-										</select>
+											@change="onPriority"
+										/>
 										<TaskPriorityBadge v-else :priority="task.priority" />
 									</dd>
 								</div>

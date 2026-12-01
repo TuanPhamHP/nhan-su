@@ -62,7 +62,7 @@
 	>
 		<header class="flex items-center justify-between gap-2 px-3 pb-2 pt-3">
 			<h3
-				class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-semibold ring-1 ring-inset"
+				class="inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-sm font-semibold ring-1 ring-inset"
 				:class="STATUS_TONE[status].badge"
 				:data-testid="`column-title-${status}`"
 			>

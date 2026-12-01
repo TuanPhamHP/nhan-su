@@ -34,6 +34,13 @@ export const PRIORITY_LABELS: Record<TaskPriority, string> = {
 };
 
 /**
+ * Khuôn chung của mọi nhãn trạng thái và ưu tiên (nhãn chỉ xem, ô chọn dáng nhãn, đầu cột bảng việc):
+ * chữ ở giữa, bo nhẹ hai đầu, cao 24px. Màu lấy từ `STATUS_TONE` / `PRIORITY_TONE`.
+ */
+export const TASK_BADGE =
+	'inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium ring-1 ring-inset';
+
+/**
  * Bảng màu trạng thái dùng chung cho nhãn, đầu cột bảng việc và ô chọn trạng thái: nền nhạt, viền cùng
  * tông, chấm đậm phía trước. Mỗi trạng thái một tông để nhìn lướt là phân biệt được.
  */
