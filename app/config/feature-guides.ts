@@ -180,7 +180,7 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		title: 'Kéo việc trên Bảng việc',
 		description: 'Đổi trạng thái việc bằng cách kéo thẻ sang cột khác.',
 		// Đang ở thẻ Việc của một dự án thì chạy luôn trên bảng của dự án đó.
-		to: '/cong-viec?mode=board',
+		to: '/cong-viec',
 		access: { module: 'TASKS' },
 	},
 	{

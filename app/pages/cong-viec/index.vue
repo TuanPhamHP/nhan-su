@@ -55,7 +55,8 @@
 		return Number.isInteger(n) && n > 0 ? n : null;
 	});
 	const offboardName = ref('');
-	const mode = computed<'list' | 'board'>(() => (route.query.mode === 'board' && !offboardId.value ? 'board' : 'list'));
+	// Mặc định là Bảng việc; Danh sách cần `?mode=list`. Màn xử lý việc của người nghỉ luôn là Danh sách.
+	const mode = computed<'list' | 'board'>(() => (route.query.mode === 'list' || offboardId.value ? 'list' : 'board'));
 	function setQuery(patch: Record<string, string | undefined>) {
 		const query = { ...route.query, ...patch };
 		for (const [k, v] of Object.entries(query)) if (v === undefined) delete query[k];
@@ -295,7 +296,7 @@
 		if (!mine && tab.value !== 'assigned' && !searching.value) {
 			// Hộp tạo việc đã báo "Đã giao … cho …"; ở đây chỉ chuyển ngăn để thấy ngay việc vừa giao. Đợi
 			// đổi đường dẫn xong mới mở khung chi tiết, không thì khung ghi đè và mất `tab=assigned`.
-			await setQuery({ tab: 'assigned', mode: mode.value === 'board' ? 'board' : undefined });
+			await setQuery({ tab: 'assigned', mode: mode.value === 'list' ? 'list' : undefined });
 		} else reload();
 		panel.open(t.code);
 	}
@@ -352,13 +353,13 @@
 				hasRows: () => tasks.value.length > 0,
 				hasReview: () => review.value.length > 0,
 				canCreate: () => !readOnly.value,
-				showList: () => setQuery({ mode: undefined }),
+				showList: () => setQuery({ mode: 'list' }),
 			}),
 		() => canUse('TASKS') && mode.value === 'list' && !loading.value && !loadError.value,
 	);
 	usePageTour(
 		'tasks-board',
-		() => tasksBoardTour({ showBoard: () => setQuery({ mode: 'board' }) }),
+		() => tasksBoardTour({ showBoard: () => setQuery({ mode: undefined }) }),
 		() => canUse('TASKS') && mode.value === 'board' && !loading.value && !loadError.value && !!board.value,
 	);
 </script>
@@ -440,23 +441,23 @@
 				<button
 					type="button"
 					role="tab"
-					:aria-selected="mode === 'list'"
-					class="flex items-center gap-1 rounded-md px-3 py-1.5 font-medium focus:outline-none focus:ring-2 focus:ring-brand-500"
-					:class="mode === 'list' ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'"
-					@click="setQuery({ mode: undefined })"
-				>
-					<Icon name="heroicons:list-bullet" class="h-4 w-4" aria-hidden="true" />Danh sách
-				</button>
-				<button
-					type="button"
-					role="tab"
 					:aria-selected="mode === 'board'"
 					data-tour="task-board-tab"
 					class="flex items-center gap-1 rounded-md px-3 py-1.5 font-medium focus:outline-none focus:ring-2 focus:ring-brand-500"
 					:class="mode === 'board' ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'"
-					@click="setQuery({ mode: 'board' })"
+					@click="setQuery({ mode: undefined })"
 				>
 					<Icon name="heroicons:view-columns" class="h-4 w-4" aria-hidden="true" />Bảng việc
+				</button>
+				<button
+					type="button"
+					role="tab"
+					:aria-selected="mode === 'list'"
+					class="flex items-center gap-1 rounded-md px-3 py-1.5 font-medium focus:outline-none focus:ring-2 focus:ring-brand-500"
+					:class="mode === 'list' ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'"
+					@click="setQuery({ mode: 'list' })"
+				>
+					<Icon name="heroicons:list-bullet" class="h-4 w-4" aria-hidden="true" />Danh sách
 				</button>
 			</div>
 			<div class="relative min-w-[12rem] flex-1">

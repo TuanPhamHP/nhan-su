@@ -218,7 +218,7 @@ Một trang có thể đăng ký nhiều tour (trang Cài đặt hành chính c�
 | `tsk` | `kpi-periods` | Mở kỳ đánh giá KPI | `/management/kpi/ky` | `TASKS` + `kpi:manage`; chưa có kỳ thì tour giải thích | `kpi.ts` (tour trang, tự bật) |
 | `tsk` | `kpi-settings` | Cài đặt chỉ tiêu KPI | `/management/kpi/cai-dat` | `TASKS` + `kpi:manage` | `kpi.ts` (tour trang, tự bật) |
 | `tsk` | `tasks-my` | Làm việc được giao | `/cong-viec` (bước đầu chuyển về Danh sách) | mọi nhân viên, gói `TASKS` | `tasks.ts` (tour trang, tự bật) |
-| `tsk` | `tasks-board` | Kéo việc trên Bảng việc | `/cong-viec?mode=board`; đang ở thẻ Việc của một dự án thì chạy trên bảng của dự án | như trên | `tasks.ts` (tour trang, tự bật) |
+| `tsk` | `tasks-board` | Kéo việc trên Bảng việc | `/cong-viec` (Bảng việc là chế độ mặc định); đang ở thẻ Việc của một dự án thì chạy trên bảng của dự án | như trên | `tasks.ts` (tour trang, tự bật) |
 | `tsk` | `tasks-timeline` | Đổi hạn trên biểu đồ Tiến độ | `/cong-viec/du-an` (bước bấm mở dự án đầu tiên), chạy tiếp ở trang dự án; đang ở một dự án thì chạy thẳng | như trên | `tasks.ts` (`tasksProjectOpenTour` nửa đầu, `tasksTimelineTour` nửa sau) |
 | `tsk` | `tasks-sprints` | Xếp việc vào đợt | như trên; dự án chưa bật đợt thì tour giải thích | như trên | `tasks.ts` (`tasksProjectOpenTour`, `tasksSprintTour`) |
 | `tsk` | `tasks-recurrences` | Đặt việc định kỳ | `/cong-viec/dinh-ky` | như trên | `tasks.ts` (tour trang, tự bật) |
