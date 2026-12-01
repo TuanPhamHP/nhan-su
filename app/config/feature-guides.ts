@@ -269,6 +269,16 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		access: { management: true, permission: 'asset:read', module: 'ASSET' },
 	},
 	{
+		tourId: 'asset-detail',
+		app: 'ast',
+		audience: 'manage',
+		title: 'Xem chi tiết tài sản',
+		description: 'Mở một tài sản, xem ai đang giữ, lịch sử và các tác vụ cấp phát, thu hồi.',
+		// Bắt đầu ở danh sách với bước bấm mở một tài sản; đang ở trang chi tiết thì chạy thẳng ở đó.
+		to: '/management/assets',
+		access: { management: true, permission: 'asset:read', module: 'ASSET' },
+	},
+	{
 		tourId: 'asset-my',
 		app: 'ast',
 		audience: 'staff',

@@ -409,7 +409,6 @@
 						<span class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium" :class="ASSET_STATUS_CLASS[asset.status]">
 							{{ asset.statusLabel }}
 						</span>
-						<UiTourButton tour="asset-detail" />
 					</div>
 					<p class="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
 						<span class="font-mono">{{ asset.code }}</span>

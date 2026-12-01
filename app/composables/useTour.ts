@@ -5,7 +5,7 @@ import { countSteps, hasSeenTour, markTourSeen, nextStepIndex, stepEnabled, tour
 /**
  * Điều khiển hướng dẫn từng bước dùng chung cả app.
  *
- * Trang đăng ký tour của mình bằng `usePageTour`; nút Hướng dẫn ở đầu trang gọi `start(id)`;
+ * Trang đăng ký tour của mình bằng `usePageTour`; tab Hướng dẫn bên phải gọi `start(id)`;
  * `UiTourOverlay` (gắn một lần ở layout) đọc `state` để vẽ lớp phủ, chờ phần tử của từng bước và
  * gọi `skipCurrent` khi phần tử không xuất hiện. Mỗi lúc chỉ có một tour chạy.
  *

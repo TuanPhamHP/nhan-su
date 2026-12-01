@@ -224,6 +224,7 @@ Một trang có thể đăng ký nhiều tour (trang Cài đặt hành chính c�
 | `tsk` | `tasks-recurrences` | Đặt việc định kỳ | `/cong-viec/dinh-ky` | như trên | `tasks.ts` (tour trang, tự bật) |
 | `tsk` | `kpi-my` | Xem KPI của tôi | `/kpi` | như trên; chưa có phiếu thì tour giải thích | `kpi.ts` (tour trang, tự bật) |
 | `ast` | `asset-list` | Quản lý tài sản | `/management/assets` | quản lý + `asset:read` | `asset-list.ts` (tour trang, tự bật) |
+| `ast` | `asset-detail` | Xem chi tiết tài sản | `/management/assets` (bước bấm tên tài sản dòng đầu), chạy tiếp ở trang chi tiết; đang ở một tài sản thì chạy thẳng | quản lý + `asset:read`; danh sách trống thì tour giải thích | `asset-list.ts` (`assetDetailOpenTour` nửa đầu), `asset-detail.ts` (nửa sau) |
 | `ast` | `asset-my` | Tài sản của tôi | `/assets/my` | mọi nhân viên | `asset-my.ts` (tour trang, tự bật) |
 
 Mốc `data-tour` đang dùng:
@@ -251,6 +252,8 @@ Mốc `data-tour` đang dùng:
 | `kpi/index.vue`, `kpi/danh-gia.vue` | `kpi-periods`, `kpi-review-list`, `kpi-next`; các bước còn lại trỏ `data-testid` `kpi-score`, `kpi-lines`, `kpi-feedback-box`, `kpi-submit-box` |
 | `management/kpi/ky.vue`, `management/kpi/cai-dat.vue` | `kpi-open-period`, `kpi-counts`, `kpi-publish-all`, `kpi-tab-results`, `kpi-tab-indicators`, `kpi-tab-templates`, `kpi-tab-grades` |
 | `management/announcements/create.vue` | `ann-create-basics`, `ann-create-body`, `ann-create-extras` (liên kết và file đính kèm), `ann-create-recipients`, `ann-create-actions` |
+| `management/assets/index.vue` | `asset-overview`, `asset-filters`, `asset-list`, `asset-add`, `asset-row-open` (tên tài sản dòng đầu, cả bảng lẫn thẻ trên điện thoại) |
+| `management/assets/[id].vue` | `asset-detail-head`, `asset-actions`, `asset-actions-menu`, `asset-tabs` |
 
 ## 8. Giới hạn đã biết
 
@@ -267,8 +270,9 @@ Mốc `data-tour` đang dùng:
   cách:
   - Bắt đầu ở trang danh sách bằng bước bấm mở một dòng, rồi trang `[id]` chạy tiếp theo cách
     chuyển trang ở trên. Hồ sơ nhân viên đang làm vậy, với mã nhân viên dòng đầu là một
-    `NuxtLink` thật để "Bấm giúp tôi" bấm được.
-  - Mở tour bằng nút Hướng dẫn cạnh tiêu đề (`UiTourButton`), như chi tiết tài sản.
+    `NuxtLink` thật để "Bấm giúp tôi" bấm được. Chi tiết tài sản cũng làm vậy, với tên tài sản
+    dòng đầu.
+  - Không còn nút Hướng dẫn cạnh tiêu đề trang: tab Hướng dẫn bên phải là lối vào duy nhất.
 - "Là trưởng phòng" chưa có trên `user` lúc đăng nhập, nên hướng dẫn "Chọn người nhận hàng" hiện cho
   mọi vai trò quản lý (mục 4).
 - Danh mục hướng dẫn viết ở FE, nên mobile chưa dùng chung được. Khi mobile cần thì chuyển danh mục
