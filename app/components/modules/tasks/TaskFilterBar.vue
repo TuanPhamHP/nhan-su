@@ -18,6 +18,8 @@
 		/** Lô 2: nhóm việc, đợt của dự án; có thì hiện ô lọc tương ứng. */
 		taskGroups?: Array<{ id: number; name: string; archived?: boolean }>;
 		sprints?: Array<{ id: number; name: string; statusLabel: string }> | null;
+		/** Danh sách gồm việc nhiều dự án (không đứng trong một dự án): có thêm cách nhóm theo dự án. */
+		showProjectGroup?: boolean;
 	}>();
 
 	const MODES: Array<{ key: TaskViewMode; label: string; icon: string; tour?: string }> = [
@@ -61,15 +63,21 @@
 		{ value: '', label: 'Mọi người thực hiện' },
 		...props.people.map(p => ({ value: String(p.id), label: p.fullName })),
 	]);
+	/**
+	 * Cách nhóm kiểu Jira (sửa 01/12/2026): mặc định Không nhóm, việc con luôn lồng dưới việc cha. Nhóm việc (epic) và Đợt
+	 * (sprint) chỉ có khi đang xem một dự án có các thứ đó; Dự án chỉ có khi danh sách gồm việc của nhiều dự án.
+	 */
 	const groupOptions = computed(() => [
+		{ value: 'none', label: 'Không nhóm' },
+		...(props.showProjectGroup ? [{ value: 'project', label: 'Nhóm theo dự án' }] : []),
+		...(props.taskGroups?.length ? [{ value: 'taskGroup', label: 'Nhóm theo giai đoạn' }] : []),
+		...(props.sprints?.length ? [{ value: 'sprint', label: 'Nhóm theo đợt' }] : []),
 		{ value: 'status', label: 'Nhóm theo trạng thái' },
 		{ value: 'assignee', label: 'Nhóm theo người làm' },
 		{ value: 'due', label: 'Nhóm theo hạn' },
-		...(props.taskGroups?.length ? [{ value: 'taskGroup', label: 'Nhóm theo nhóm việc' }] : []),
-		{ value: 'none', label: 'Không nhóm' },
 	]);
 	const taskGroupOptions = computed(() => [
-		{ value: '', label: 'Mọi nhóm việc' },
+		{ value: '', label: 'Mọi giai đoạn' },
 		...(props.taskGroups ?? []).map(g => ({ value: String(g.id), label: g.archived ? `${g.name} (đã cất)` : g.name })),
 	]);
 	const sprintOptions = computed(() => [
@@ -168,7 +176,7 @@
 					size="sm"
 					:model-value="state.group"
 					:options="groupOptions"
-					@update:model-value="v => set('group', (v ?? 'status') as TaskFilterState['group'])"
+					@update:model-value="v => set('group', (v ?? 'none') as TaskFilterState['group'])"
 				/>
 				<label v-if="state.mode === 'board'" class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
 					<input

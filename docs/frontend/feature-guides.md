@@ -244,7 +244,7 @@ Mốc `data-tour` đang dùng:
 | `office/supplies.vue` (và `components/modules/office/SupplyContactPicker.vue`) | `supply-period-bar`, `supply-contact`, `supply-contact-pick`, `supply-contact-form` (popover neo nút Đổi), `supply-request-tabs` (thẻ phiếu đang đăng ký, hoặc nút Phiếu khác khi chỉ có một phiếu mở), `supply-copy-previous`, `supply-toolbar`, `supply-lines` (dòng đầu tiên của nhóm đầu: cả nhóm vài chục dòng thì ô sáng không chỉ được gì), `supply-custom`, `supply-footer` |
 | `office/rooms.vue` | `room-tabs`, `room-filters`, `room-calendar`, `room-book` |
 | `management/announcements/index.vue` | `ann-create-open`, `ann-search`, `ann-date`, `ann-reset`, `ann-row` (dòng đầu), `ann-status`, `ann-recall`, `ann-recall-menu` (ba mốc sau chỉ ở thông báo chưa thu hồi đầu tiên) |
-| `cong-viec/index.vue` (trang Công việc; và `TaskScopeBar`, `TaskFilterBar`, `TaskMyRow`, `TaskBoard`, `TaskTimeline`) | `task-create`, `task-scope` (thanh phạm vi, đầu hàng lọc), `task-review`, `task-row` (dòng đầu khối nghiệm thu), `task-board-tab`, `task-board`, `task-timeline`; bước kéo thẻ trỏ `[data-sortable-id]` |
+| `cong-viec/index.vue` (trang Công việc; và `TaskScopeBar`, `TaskFilterBar`, `TaskMyRow`, `TaskBoard`, `TaskTimeline`) | `task-create`, `task-scope` (thanh phạm vi, đầu hàng lọc), `task-review` (dòng nhắc việc chờ nghiệm thu ở Tôi làm), `task-board-tab`, `task-board`, `task-timeline`; bước kéo thẻ trỏ `[data-sortable-id]` |
 | `cong-viec/du-an/index.vue` | `project-card` (thẻ dự án đầu tiên) |
 | `cong-viec/du-an/[code].vue` (`TaskSprintPlanner`) | `task-sprint`, `task-backlog` |
 | `cong-viec/dinh-ky.vue` | `task-recurrence-create`, `task-recurrence-row` |

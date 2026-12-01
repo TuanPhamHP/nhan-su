@@ -137,7 +137,7 @@
 		},
 		{ immediate: true },
 	);
-	const groupOptions = computed(() => [{ value: '', label: 'Chưa có nhóm' }, ...groups.value.map(g => ({ value: String(g.id), label: g.name }))]);
+	const groupOptions = computed(() => [{ value: '', label: 'Chưa có giai đoạn' }, ...groups.value.map(g => ({ value: String(g.id), label: g.name }))]);
 	const sprintOptions = computed(() => [
 		{ value: '', label: 'Việc chờ xếp' },
 		...sprints.value.map(x => ({ value: String(x.id), label: `${x.name} (${x.statusLabel.toLowerCase()})` })),
@@ -333,7 +333,7 @@
 						<UiSelect
 							v-if="groups.length"
 							:model-value="groupId"
-							label="Nhóm việc"
+							label="Giai đoạn"
 							:options="groupOptions"
 							data-testid="task-create-group"
 							@update:model-value="v => (groupId = v == null ? '' : String(v))"

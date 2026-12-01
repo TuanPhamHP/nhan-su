@@ -3,7 +3,7 @@
 	import TaskCreateModal from '~/components/modules/tasks/TaskCreateModal.vue';
 	import TaskDeptSummary from '~/components/modules/tasks/TaskDeptSummary.vue';
 	import TaskEmptyState from '~/components/modules/tasks/TaskEmptyState.vue';
-	import TaskMyRow from '~/components/modules/tasks/TaskMyRow.vue';
+	import TaskProjectStatusBadge from '~/components/modules/tasks/TaskProjectStatusBadge.vue';
 	import TaskScopeBar from '~/components/modules/tasks/TaskScopeBar.vue';
 	import TaskWorkspace from '~/components/modules/tasks/TaskWorkspace.vue';
 	import { useAuthStore } from '~/stores/auth';
@@ -12,15 +12,7 @@
 	import { useTasksService } from '~/services/tasks.service';
 	import { tasksBoardTour, tasksMyTour, tasksTimelineTour } from '~/tours/tasks';
 	import type { TaskFilterState } from '~/composables/useTaskFilters';
-	import type {
-		TaskAction,
-		TaskDetail,
-		TaskListItem,
-		TaskListQuery,
-		TaskProject,
-		TaskStatus,
-	} from '~/types/tasks.types';
-	import { vnToday } from '~/utils/tasks.utils';
+	import type { TaskDetail, TaskListItem, TaskListQuery, TaskProject } from '~/types/tasks.types';
 
 	/**
 	 * Trang Công việc: MỘT trang cho mọi việc, phạm vi là một lựa chọn chứ không phải một trang riêng.
@@ -45,18 +37,16 @@
 	const approvalStore = useApprovalStore();
 	const directoryStore = useDirectoryStore();
 	const service = useTasksService();
-	const actions = useTaskActions();
 	const panel = useTaskPanel();
 	const toast = useToast();
 	const { canUse, canWrite } = useModuleAccess();
 	const readOnly = computed(() => !canWrite('TASKS'));
 	const taskScope = useTaskScope();
 	const projectScope = useTaskProjectScope();
-	const today = vnToday();
 	const myId = computed(() => authStore.user?.id ?? null);
 
 	// ─── Phạm vi ──────────────────────────────────────────────────────────────
-	type Scope = 'my' | 'assigned' | 'watching' | 'dept' | 'project';
+	type Scope = 'my' | 'assigned' | 'watching' | 'review' | 'dept' | 'project';
 
 	/** Id người nghỉ việc từ thông báo cảnh báo nghỉ việc (một id). */
 	const offboardId = computed<number | null>(() => {
@@ -75,16 +65,21 @@
 			const pending = !taskScope.scope.value && !taskScope.failed.value;
 			return taskScope.hasDepartmentView.value || pending ? 'dept' : 'my';
 		}
-		return raw === 'assigned' || raw === 'watching' ? raw : 'my';
+		return raw === 'assigned' || raw === 'watching' || raw === 'review' ? raw : 'my';
 	});
 
 	/**
 	 * Đổi phạm vi dựng lại đường dẫn từ đầu: bộ lọc của phạm vi cũ (người, hạn, nhóm việc…) không mang
 	 * sang, phạm vi mới dùng bộ lọc đã nhớ của chính nó.
 	 */
-	/** Chế độ xem đang dùng lúc đổi phạm vi: phạm vi mới mở đúng chế độ đó thay vì chế độ nó nhớ lần trước. */
+	/**
+	 * Chế độ xem đang dùng lúc đổi phạm vi: phạm vi mới mở đúng chế độ đó thay vì chế độ nó nhớ lần trước.
+	 * Riêng Tôi nghiệm thu luôn mở theo chế độ nó nhớ (mặc định Danh sách, vì việc ở đó chỉ có một trạng
+	 * thái) và không truyền chế độ của nó sang phạm vi khác.
+	 */
 	const carryMode = ref<TaskFilterState['mode'] | null>(null);
 	function rememberMode() {
+		if (scope.value === 'review') return;
 		const mode = workspaceRef.value?.state.mode;
 		if (mode) carryMode.value = mode;
 	}
@@ -137,7 +132,7 @@
 	const projectOptions = computed(() =>
 		projects.value.map(p => ({
 			value: p.code,
-			label: `${p.code} · ${p.name}${p.status === 'CLOSED' ? ' (đã đóng)' : ''}`,
+			label: `${p.code} · ${p.name}${p.status !== 'ACTIVE' ? ` (${p.statusLabel.toLowerCase()})` : ''}`,
 		})),
 	);
 	watch(
@@ -150,11 +145,16 @@
 	);
 	const project = projectScope.project;
 	const counts = computed(() => project.value?.taskCounts);
+	/** Giai đoạn đang lọc (`taskGroup` trên đường dẫn), để đường dẫn trên dải dự án ghi tới giai đoạn đó. */
+	const currentPhase = computed(() => {
+		const id = Number(route.query.taskGroup ?? 0);
+		return id ? (projectScope.groups.value.find(g => g.id === id) ?? null) : null;
+	});
 
 	// ─── Phần thân: TaskWorkspace theo phạm vi ────────────────────────────────
 	const OPEN = 'TODO,IN_PROGRESS,IN_REVIEW';
-	/** Phạm vi cá nhân: Danh sách chỉ việc chưa xong, nhóm theo hạn như Việc của tôi trước đây. */
-	const PERSONAL_DEFAULTS: Partial<TaskFilterState> = { mode: 'board', status: OPEN, group: 'due' };
+	/** Phạm vi cá nhân: chỉ việc chưa xong. Danh sách không nhóm, việc con lồng dưới việc cha như Jira (sửa 01/12/2026). */
+	const PERSONAL_DEFAULTS: Partial<TaskFilterState> = { mode: 'board', status: OPEN };
 
 	interface WorkspaceConfig {
 		key: string;
@@ -179,7 +179,7 @@
 				storageKey: `tasks-filters:offboard:${offboardId.value}`,
 				boardKind: 'shared',
 				reorder: false,
-				filterDefaults: { mode: 'list', status: OPEN, assignee: String(offboardId.value), group: 'due' },
+				filterDefaults: { mode: 'list', status: OPEN, assignee: String(offboardId.value) },
 				quickCreate: null,
 				showProject: true,
 				emptyTitle: 'Không còn việc đang mở nào',
@@ -213,6 +213,19 @@
 					showProject: true,
 					emptyTitle: 'Bạn chưa theo dõi việc nào',
 					emptyDescription: 'Mở một việc rồi bấm Theo dõi việc này để thấy nó ở đây.',
+				};
+			case 'review':
+				return {
+					key: 'review',
+					base: { view: 'review' },
+					storageKey: 'tasks-filters:review',
+					boardKind: 'my',
+					reorder: false,
+					filterDefaults: { mode: 'list' },
+					quickCreate: null,
+					showProject: true,
+					emptyTitle: 'Không có việc nào chờ bạn nghiệm thu',
+					emptyDescription: 'Khi người làm báo xong một việc bạn là người nghiệm thu, việc sẽ hiện ở đây.',
 				};
 			case 'dept':
 				if (!selectedDept.value) return null;
@@ -266,7 +279,7 @@
 	function onWorkspaceChanged() {
 		if (scope.value === 'dept') summaryRef.value?.reload();
 		if (scope.value === 'project') projectScope.refreshCounts();
-		if (scope.value === 'my') loadReview();
+		loadReview();
 		approvalStore.fetchCounts();
 	}
 
@@ -278,45 +291,33 @@
 		});
 	}
 
-	// ─── Chờ tôi nghiệm thu (phạm vi Tôi làm) ─────────────────────────────────
+	// ─── Chờ tôi nghiệm thu ───────────────────────────────────────────────────
+	/**
+	 * Vài việc đầu và tổng số việc chờ người xem nghiệm thu: số hiện trên thẻ phạm vi Tôi nghiệm thu ở mọi
+	 * phạm vi, Tôi làm có thêm một dòng nhắc gọn. Nghiệm thu, trả lại làm ở phạm vi Tôi nghiệm thu (danh sách
+	 * đủ bộ lọc) hoặc trong khung chi tiết.
+	 */
+	const REVIEW_PEEK = 3;
 	const review = ref<TaskListItem[]>([]);
 	const reviewTotal = ref(0);
 	async function loadReview() {
-		if (scope.value !== 'my' || offboardId.value) {
+		if (offboardId.value) {
 			review.value = [];
+			reviewTotal.value = 0;
 			return;
 		}
 		try {
-			const res = await service.list({ view: 'review', sort: 'dueDate', limit: 20 });
+			const res = await service.list({ view: 'review', sort: 'dueDate', limit: REVIEW_PEEK });
 			review.value = res.data;
 			reviewTotal.value = res.meta.total;
 		} catch {
 			review.value = [];
+			reviewTotal.value = 0;
 		}
 	}
-	watch(scope, () => loadReview());
+	watch(offboardId, () => loadReview());
 
-	async function onReviewAction(task: TaskListItem, action: TaskAction) {
-		const result = await actions.runAction(task, action);
-		// Thành công, hoặc việc đã bị người khác đổi trước (xung đột): tải lại cả hai phần cho đúng.
-		if (result.ok ? true : !!result.conflict) {
-			loadReview();
-			workspaceRef.value?.reload();
-			approvalStore.fetchCounts();
-		}
-	}
-	async function onReviewStatus(task: TaskListItem, status: TaskStatus) {
-		const action = task.columnRules[status]?.action;
-		if (action) await onReviewAction(task, action);
-	}
-	async function onReviewDue(task: TaskListItem) {
-		if ((await actions.changeDue(task)).ok) loadReview();
-	}
-	async function onReviewReassign(task: TaskListItem) {
-		if ((await actions.reassign(task)).ok) loadReview();
-	}
-
-	// Kênh thời gian thực: TaskWorkspace tự tải lại phần thân, ở đây chỉ còn khối nghiệm thu.
+	// Kênh thời gian thực: TaskWorkspace tự tải lại phần thân, ở đây chỉ còn số việc chờ nghiệm thu.
 	const { subscribe } = useTaskRealtime();
 	let unsubscribe: (() => void) | null = null;
 	let rtTimer: ReturnType<typeof setTimeout> | null = null;
@@ -331,7 +332,6 @@
 		if (taskScope.scope.value?.seesAllTasks) await directoryStore.load().catch(() => {});
 		unsubscribe = subscribe({
 			onTaskChanged: () => {
-				if (scope.value !== 'my') return;
 				if (rtTimer) clearTimeout(rtTimer);
 				rtTimer = setTimeout(loadReview, 600);
 			},
@@ -419,6 +419,7 @@
 		selectedDept: selectedDept.value,
 		projectOptions: projectOptions.value,
 		projectCode: projectCode.value,
+		reviewCount: reviewTotal.value,
 	}));
 </script>
 
@@ -470,7 +471,7 @@
 			:board-kind="workspace.boardKind"
 			:reorder="workspace.reorder"
 			:filter-defaults="workspace.filterDefaults"
-			:initial-mode="carryMode"
+			:initial-mode="scope === 'review' ? null : carryMode"
 			:quick-create="readOnly ? null : workspace.quickCreate"
 			:show-project="workspace.showProject"
 			:realtime-project-id="scope === 'project' ? (project?.id ?? null) : null"
@@ -496,34 +497,41 @@
 			</template>
 
 			<template #before-content>
-				<!-- Chờ tôi nghiệm thu -->
+				<!-- Chờ tôi nghiệm thu: một dòng nhắc, danh sách đủ ở phạm vi Tôi nghiệm thu -->
 				<section
 					v-if="scope === 'my' && review.length && !offboardId"
-					class="rounded-xl border border-violet-200 bg-violet-50/60 dark:border-violet-800 dark:bg-violet-900/10"
+					class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-violet-200 bg-violet-50/60 px-3 py-1.5 text-sm dark:border-violet-800 dark:bg-violet-900/10"
 					data-tour="task-review"
 					data-testid="task-review-block"
 					aria-label="Chờ tôi nghiệm thu"
 				>
-					<h2 class="flex items-center gap-2 px-4 pt-3 text-sm font-semibold text-violet-900 dark:text-violet-200">
-						Chờ tôi nghiệm thu
-						<span class="rounded-full bg-violet-600 px-2 py-0.5 text-xs text-white">{{ reviewTotal }}</span>
-					</h2>
-					<ul class="mt-2">
-						<TaskMyRow
-							v-for="t in review"
-							:key="t.id"
-							:task="t"
-							:today="today"
-							:active="panel.code.value === t.code"
-							show-assignee
-							:read-only="readOnly"
-							@open="panel.open(t.code)"
-							@action="a => onReviewAction(t, a)"
-							@status="s => onReviewStatus(t, s)"
-							@change-due="onReviewDue(t)"
-							@reassign="onReviewReassign(t)"
-						/>
+					<span class="flex shrink-0 items-center gap-1.5 font-medium text-violet-900 dark:text-violet-200">
+						<Icon name="heroicons:clipboard-document-check" class="h-4 w-4 text-violet-600 dark:text-violet-400" aria-hidden="true" />
+						{{ reviewTotal }} việc chờ bạn nghiệm thu
+					</span>
+					<ul class="hidden min-w-0 flex-1 items-center gap-1.5 overflow-hidden sm:flex">
+						<li v-for="t in review" :key="t.id" class="min-w-0 shrink">
+							<button
+								type="button"
+								class="block max-w-[16rem] truncate rounded-md bg-white px-2 py-0.5 text-xs text-gray-700 ring-1 ring-inset ring-violet-200 hover:ring-violet-400 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-gray-900 dark:text-gray-200 dark:ring-violet-800"
+								:title="`${t.code} ${t.title} · làm: ${t.assignee.fullName}`"
+								@click="panel.open(t.code)"
+							>
+								<span class="text-gray-500 dark:text-gray-400">{{ t.code }}</span> {{ t.title }}
+							</button>
+						</li>
+						<li v-if="reviewTotal > review.length" class="shrink-0 text-xs text-violet-700 dark:text-violet-300">
+							+{{ reviewTotal - review.length }}
+						</li>
 					</ul>
+					<button
+						type="button"
+						class="ml-auto flex shrink-0 items-center gap-1 font-medium text-violet-700 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-violet-300"
+						data-testid="task-review-open-list"
+						@click="setScope('review')"
+					>
+						Mở danh sách<Icon name="heroicons:arrow-right" class="h-4 w-4" aria-hidden="true" />
+					</button>
 				</section>
 
 				<!-- Phòng: tóm tắt theo người -->
@@ -537,21 +545,37 @@
 					@pick="onPickPerson"
 				/>
 
-				<!-- Dự án: thông tin ngắn, phần quản lý ở trang dự án -->
+				<!-- Dự án: đường dẫn Dự án › dự án › giai đoạn đang lọc, tiến độ; phần quản lý ở trang dự án -->
 				<div
 					v-if="scope === 'project' && project && !offboardId"
 					class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
 					data-testid="task-project-bar"
 				>
-					<span class="rounded bg-brand-50 px-1.5 py-0.5 text-xs font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
-						{{ project.code }}
-					</span>
-					<span class="font-semibold text-gray-900 dark:text-white">{{ project.name }}</span>
-					<span
-						v-if="project.status === 'CLOSED'"
-						class="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-400"
-					>
-						Đã đóng, không thêm việc mới
+					<nav class="flex min-w-0 items-center gap-1.5" aria-label="Đường dẫn">
+						<NuxtLink to="/cong-viec/du-an" class="text-gray-500 hover:text-brand-700 dark:text-gray-400 dark:hover:text-brand-300">Dự án</NuxtLink>
+						<Icon name="heroicons:chevron-right" class="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />
+						<NuxtLink
+							:to="`/cong-viec/du-an/${project.code}?tab=phases`"
+							class="flex min-w-0 items-center gap-1.5 hover:text-brand-700 dark:hover:text-brand-300"
+							:title="`Giai đoạn, tổng quan, thành viên của ${project.name}`"
+						>
+							<span class="rounded bg-brand-50 px-1.5 py-0.5 text-xs font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
+								{{ project.code }}
+							</span>
+							<span class="truncate font-semibold text-gray-900 dark:text-white">{{ project.name }}</span>
+						</NuxtLink>
+						<template v-if="currentPhase">
+							<Icon name="heroicons:chevron-right" class="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />
+							<span class="truncate font-medium text-gray-800 dark:text-gray-100" data-testid="task-project-phase">{{ currentPhase.name }}</span>
+							<span class="text-xs text-gray-500 dark:text-gray-400">{{ currentPhase.percent }}%</span>
+						</template>
+					</nav>
+					<TaskProjectStatusBadge v-if="project.status !== 'ACTIVE' || project.overdue" :project="project" />
+					<span v-if="!currentPhase" class="flex items-center gap-1.5" :title="`${project.progress.taskDone}/${project.progress.taskTotal} việc xong`">
+						<span class="h-1.5 w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+							<span class="block h-full rounded-full bg-brand-500" :style="{ width: `${project.progress.percent}%` }" />
+						</span>
+						<span class="text-xs font-semibold tabular-nums text-gray-700 dark:text-gray-200">{{ project.progress.percent }}%</span>
 					</span>
 					<span v-if="project.viaDepartment" class="text-xs">Bạn xem với tư cách trưởng phòng, chỉ xem được</span>
 					<span v-else-if="project.myRole === 'VIEWER'" class="text-xs">Bạn là người xem, chỉ xem được</span>
@@ -568,10 +592,10 @@
 							Xếp việc vào đợt
 						</NuxtLink>
 						<NuxtLink
-							:to="`/cong-viec/du-an/${project.code}?tab=overview`"
+							:to="`/cong-viec/du-an/${project.code}?tab=phases`"
 							class="font-medium text-brand-700 hover:underline dark:text-brand-300"
 						>
-							Tổng quan, thành viên, cài đặt
+							Giai đoạn, tổng quan, thành viên
 						</NuxtLink>
 					</span>
 				</div>

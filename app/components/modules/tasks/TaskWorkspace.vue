@@ -260,6 +260,7 @@
 			:is-default="filters.isDefault.value"
 			:task-groups="taskGroups"
 			:sprints="sprints"
+			:show-project-group="showProject"
 			@reset="filters.reset()"
 		>
 			<!-- Trang chứa đặt thanh phạm vi đầu hàng lọc, khối riêng của phạm vi ngay dưới hàng lọc. -->

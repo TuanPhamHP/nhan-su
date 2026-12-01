@@ -136,7 +136,7 @@ describe('Công việc lô 2: biểu đồ tiến độ', () => {
 			{ id: 1, name: 'Hồ sơ chứng từ' },
 			{ id: 2, name: 'Làm việc với cảng' },
 		]);
-		expect(secs.map(s => s.label)).toEqual(['Hồ sơ chứng từ', 'Làm việc với cảng', 'Chưa có nhóm']);
+		expect(secs.map(s => s.label)).toEqual(['Hồ sơ chứng từ', 'Làm việc với cảng', 'Chưa có giai đoạn']);
 		expect(timelineSections(tasks, false)).toHaveLength(1);
 	});
 });
@@ -167,13 +167,11 @@ describe('Công việc lô 2: việc định kỳ, báo cáo', () => {
 		expect(recurrenceText({ frequency: 'YEARLY', dayOfMonth: 20, monthOfPeriod: 12 })).toBe('Ngày 20/12 hằng năm');
 	});
 
-	it('cột báo cáo đúng các ô của bridge mục 16 và 31 (thêm Chưa có hạn), tỷ lệ viết kiểu Việt', () => {
+	it('cột báo cáo đúng các ô của bridge mục 16 và 31 (thêm Chưa có hạn, bỏ hai cột đúng hạn 01/12), tỷ lệ viết kiểu Việt', () => {
 		expect(PROGRESS_COLUMNS.map(c => c.metric)).toEqual([
 			'assigned',
 			'cancelled',
 			'done',
-			'onTimeOriginal',
-			'onTimeCurrent',
 			'noDue',
 			'overdueOpen',
 			'returned',

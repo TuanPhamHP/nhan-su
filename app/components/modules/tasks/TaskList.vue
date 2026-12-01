@@ -5,6 +5,7 @@
 	import TaskQuickCreate from '~/components/modules/tasks/TaskQuickCreate.vue';
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
 	import type { TaskActionResult } from '~/composables/useTaskActions';
+	import type { TaskListGroupBy } from '~/composables/useTaskFilters';
 	import type { TaskDetail, TaskGroup as TaskGroupData, TaskListItem, TaskPriority, TaskStatus } from '~/types/tasks.types';
 	import {
 		BOARD_STATUSES,
@@ -25,8 +26,12 @@
 	 * Danh sách việc (mục 9.2): sửa ngay trên ô Trạng thái, Ưu tiên, Người thực hiện; ô Hạn mở hộp
 	 * Đổi hạn có lý do; ô không có quyền hiện chữ thường kèm lý do khi rê chuột. Nhóm thu gọn được,
 	 * đầu nhóm có số việc và tổng điểm, trạng thái thu gọn nhớ trong trình duyệt.
+	 *
+	 * Kiểu Jira (sửa 01/12/2026): việc con nằm ngay dưới việc cha, thụt vào, bấm mũi tên ở việc cha để gập. Việc con mà
+	 * việc cha không có trong danh sách (bị lọc, không xem được) thì đứng riêng, ghi việc cha. Nhóm theo dự án, nhóm việc
+	 * hay đợt thì việc con theo nhóm của việc cha (việc con không có nhóm việc, đợt riêng).
 	 */
-	export type TaskGroupBy = 'status' | 'assignee' | 'due' | 'taskGroup' | 'none';
+	type TaskGroupBy = TaskListGroupBy;
 
 	const props = withDefaults(
 		defineProps<{
@@ -75,9 +80,56 @@
 		groupId?: number | null;
 	}
 
+	/** Việc cha có trong danh sách của việc con, để nhóm theo dự án, nhóm việc, đợt đặt việc con cùng chỗ việc cha. */
+	function rootOf(t: TaskListItem, byId: Map<number, TaskListItem>): TaskListItem {
+		return (t.parent && byId.get(t.parent.id)) || t;
+	}
+
+	/** Gom theo một khoá; giữ thứ tự xuất hiện của nhóm, nhóm "trống" (`null`) xếp cuối. */
+	function groupByKey(
+		list: TaskListItem[],
+		keyOf: (t: TaskListItem) => { key: string; label: string } | null,
+		emptyLabel: string,
+	): Group[] {
+		const map = new Map<string, Group>();
+		const empty: Group = { key: 'none', label: emptyLabel, tasks: [], defaultAssigneeId: null };
+		for (const t of list) {
+			const k = keyOf(t);
+			if (!k) {
+				empty.tasks.push(t);
+				continue;
+			}
+			const g = map.get(k.key) ?? { key: k.key, label: k.label, tasks: [], defaultAssigneeId: null };
+			g.tasks.push(t);
+			map.set(k.key, g);
+		}
+		return [...map.values(), ...(empty.tasks.length ? [empty] : [])];
+	}
+
 	const groups = computed<Group[]>(() => {
 		const list = rows.value;
 		if (props.groupBy === 'none') return [{ key: 'all', label: 'Tất cả', tasks: list, defaultAssigneeId: null }];
+		const byId = new Map<number, TaskListItem>(list.map(t => [t.id, t] as const));
+		if (props.groupBy === 'project') {
+			return groupByKey(
+				list,
+				t => {
+					const p = rootOf(t, byId).project;
+					return p ? { key: `pr-${p.id}`, label: `${p.code} · ${p.name}` } : null;
+				},
+				'Việc lẻ, không thuộc dự án',
+			);
+		}
+		if (props.groupBy === 'sprint') {
+			return groupByKey(
+				list,
+				t => {
+					const s = rootOf(t, byId).sprint;
+					return s ? { key: `sp-${s.id}`, label: `${s.name} · ${s.statusLabel.toLowerCase()}` } : null;
+				},
+				'Chưa xếp đợt',
+			);
+		}
 		if (props.groupBy === 'status') {
 			return BOARD_STATUSES.map(s => ({
 				key: s,
@@ -96,17 +148,18 @@
 			})).filter(x => x.tasks.length);
 		}
 		if (props.groupBy === 'taskGroup') {
+			const groupOf = (t: TaskListItem) => rootOf(t, byId).group;
 			const out: Group[] = props.taskGroups
-				.filter(g => !g.archived || list.some(t => t.group?.id === g.id))
+				.filter(g => !g.archived || list.some(t => groupOf(t)?.id === g.id))
 				.map(g => ({
 					key: `tg-${g.id}`,
 					label: g.archived ? `${g.name} (đã cất)` : g.name,
-					tasks: list.filter(t => t.group?.id === g.id),
+					tasks: list.filter(t => groupOf(t)?.id === g.id),
 					defaultAssigneeId: null,
 					groupId: g.archived ? null : g.id,
 				}));
-			const none = list.filter(t => !t.group);
-			if (none.length) out.push({ key: 'tg-none', label: 'Chưa có nhóm', tasks: none, defaultAssigneeId: null, groupId: null });
+			const none = list.filter(t => !groupOf(t));
+			if (none.length) out.push({ key: 'tg-none', label: 'Chưa có giai đoạn', tasks: none, defaultAssigneeId: null, groupId: null });
 			return out;
 		}
 		const byPerson = new Map<number, Group>();
@@ -122,6 +175,44 @@
 		}
 		return [...byPerson.values()].sort((a, b) => a.label.localeCompare(b.label, 'vi'));
 	});
+
+	interface TreeRow {
+		task: TaskListItem;
+		/** 0: việc cấp trên hoặc việc con đứng riêng; 1: việc con nằm dưới việc cha. */
+		depth: 0 | 1;
+		/** Số việc con nằm ngay dưới (chỉ việc cha). */
+		kids: number;
+	}
+
+	/** Việc cha đang gập (không nhớ trong trình duyệt: mở trang là thấy đủ việc con). */
+	const folded = ref(new Set<number>());
+	function toggleFold(id: number) {
+		const next = new Set(folded.value);
+		if (next.has(id)) next.delete(id);
+		else next.add(id);
+		folded.value = next;
+	}
+
+	/** Thứ tự dòng trong một nhóm: việc cha rồi các việc con của nó; việc con mất cha trong nhóm thì đứng riêng. */
+	function treeRows(tasks: TaskListItem[]): TreeRow[] {
+		const ids = new Set(tasks.map(t => t.id));
+		const kids = new Map<number, TaskListItem[]>();
+		for (const t of tasks) {
+			if (!t.parent || !ids.has(t.parent.id)) continue;
+			const list = kids.get(t.parent.id) ?? [];
+			list.push(t);
+			kids.set(t.parent.id, list);
+		}
+		const out: TreeRow[] = [];
+		for (const t of tasks) {
+			if (t.parent && ids.has(t.parent.id)) continue;
+			const children = kids.get(t.id) ?? [];
+			out.push({ task: t, depth: 0, kids: children.length });
+			if (!folded.value.has(t.id)) for (const c of children) out.push({ task: c, depth: 1, kids: 0 });
+		}
+		return out;
+	}
+	const groupRows = computed(() => new Map(groups.value.map(g => [g.key, treeRows(g.tasks)] as const)));
 
 	const collapsed = ref<Record<string, boolean>>({});
 	onMounted(() => {
@@ -192,7 +283,7 @@
 	const NO_REASSIGN = 'Chỉ người giao, quản lý dự án hoặc trưởng phòng của người giao đổi được người thực hiện.';
 	const NO_DUE = 'Chỉ người giao, quản lý dự án hoặc trưởng phòng của người giao đổi được hạn.';
 	const NO_STATUS = 'Bạn không chuyển được việc này sang trạng thái nào khác.';
-	const NO_GROUP = 'Chỉ quản lý dự án và thành viên đổi được nhóm việc. Người xem chỉ xem.';
+	const NO_GROUP = 'Chỉ quản lý dự án và thành viên đổi được giai đoạn. Người xem chỉ xem.';
 
 	const showGroupCol = computed(() => props.taskGroups.length > 0);
 	const cols = computed(() => 8 + (props.showProject ? 1 : 0) + (showGroupCol.value ? 1 : 0));
@@ -235,13 +326,24 @@
 			</button>
 			<ul v-if="!collapsed[g.key]" class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
 				<li
-					v-for="t in g.tasks"
+					v-for="{ task: t, depth, kids } in groupRows.get(g.key) ?? []"
 					:key="t.id"
-					class="flex items-start gap-2 px-3 py-2.5"
-					:class="activeCode === t.code ? 'bg-brand-50/60 dark:bg-brand-900/20' : ''"
+					class="flex items-start gap-2 py-2.5 pr-3"
+					:class="[activeCode === t.code ? 'bg-brand-50/60 dark:bg-brand-900/20' : '', depth ? 'pl-8' : 'pl-3']"
 					:data-task-code="t.code"
 					data-testid="task-card-row"
 				>
+					<button
+						v-if="kids"
+						type="button"
+						class="-ml-1 shrink-0 rounded p-0.5 text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+						:aria-expanded="!folded.has(t.id)"
+						:aria-label="`${folded.has(t.id) ? 'Mở' : 'Gập'} ${kids} việc con của ${t.code}`"
+						@click="toggleFold(t.id)"
+					>
+						<Icon name="heroicons:chevron-down" class="h-4 w-4 transition-transform" :class="folded.has(t.id) ? '-rotate-90' : ''" />
+					</button>
+					<Icon v-else-if="depth" name="heroicons:arrow-turn-down-right" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-300" aria-hidden="true" />
 					<div class="min-w-0 flex-1">
 						<button
 							type="button"
@@ -297,7 +399,7 @@
 					<th class="w-40 px-3 py-2">Trạng thái</th>
 					<th class="w-32 px-3 py-2">Ưu tiên</th>
 					<th class="w-16 px-3 py-2 text-right">Điểm</th>
-					<th v-if="showGroupCol" class="w-40 px-3 py-2">Nhóm việc</th>
+					<th v-if="showGroupCol" class="w-40 px-3 py-2">Giai đoạn</th>
 					<th v-if="showProject" class="w-40 px-3 py-2">Dự án</th>
 					<th class="w-10 px-2 py-2"><span class="sr-only">Thao tác</span></th>
 				</tr>
@@ -326,10 +428,10 @@
 				</tbody>
 				<tbody v-if="!collapsed[g.key]">
 					<tr
-						v-for="t in g.tasks"
+						v-for="{ task: t, depth, kids } in groupRows.get(g.key) ?? []"
 						:key="t.id"
 						class="border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/40"
-						:class="activeCode === t.code ? 'bg-brand-50/60 dark:bg-brand-900/20' : ''"
+						:class="activeCode === t.code ? 'bg-brand-50/60 dark:bg-brand-900/20' : depth ? 'bg-gray-50/40 dark:bg-gray-900' : ''"
 						:data-task-code="t.code"
 					>
 						<td class="px-3 py-2 text-xs font-medium text-gray-500 dark:text-gray-400">
@@ -344,18 +446,41 @@
 							</span>
 						</td>
 						<td class="px-3 py-2">
-							<button
-								type="button"
-								class="text-left font-medium text-gray-900 hover:text-brand-600 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-gray-100 dark:hover:text-brand-400"
-								@click="emit('open', t)"
-							>
-								{{ t.title }}
-							</button>
-							<span v-if="t.parent" class="ml-1 text-xs text-gray-400">· việc phụ của {{ t.parent.title ?? t.parent.code }}</span>
-							<span v-if="t.recurrenceId" class="ml-1 rounded bg-teal-50 px-1 text-[11px] text-teal-700 dark:bg-teal-900/30 dark:text-teal-300">Định kỳ</span>
-							<span v-if="waitingText(t.dependencies?.openBlockers)" class="ml-1 rounded bg-amber-50 px-1 text-[11px] text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" data-testid="task-waiting">
-								{{ waitingText(t.dependencies?.openBlockers) }}
-							</span>
+							<div class="flex items-start gap-1" :class="depth ? 'pl-6' : ''">
+								<button
+									v-if="kids"
+									type="button"
+									class="-ml-1 mt-0.5 shrink-0 rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+									:aria-expanded="!folded.has(t.id)"
+									:aria-label="`${folded.has(t.id) ? 'Mở' : 'Gập'} ${kids} việc con của ${t.code}`"
+									data-testid="task-subtask-toggle"
+									@click="toggleFold(t.id)"
+								>
+									<Icon name="heroicons:chevron-down" class="h-4 w-4 transition-transform" :class="folded.has(t.id) ? '-rotate-90' : ''" />
+								</button>
+								<Icon
+									v-else-if="depth"
+									name="heroicons:arrow-turn-down-right"
+									class="mt-1 h-3.5 w-3.5 shrink-0 text-gray-300 dark:text-gray-600"
+									aria-hidden="true"
+								/>
+								<div class="min-w-0">
+									<button
+										type="button"
+										class="text-left font-medium text-gray-900 hover:text-brand-600 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-gray-100 dark:hover:text-brand-400"
+										:class="depth ? 'font-normal' : ''"
+										@click="emit('open', t)"
+									>
+										{{ t.title }}
+									</button>
+									<span v-if="kids && folded.has(t.id)" class="ml-1 text-xs text-gray-400">· {{ kids }} việc con</span>
+									<span v-if="t.parent && !depth" class="ml-1 text-xs text-gray-400">· việc phụ của {{ t.parent.title ?? t.parent.code }}</span>
+									<span v-if="t.recurrenceId" class="ml-1 rounded bg-teal-50 px-1 text-[11px] text-teal-700 dark:bg-teal-900/30 dark:text-teal-300">Định kỳ</span>
+									<span v-if="waitingText(t.dependencies?.openBlockers)" class="ml-1 rounded bg-amber-50 px-1 text-[11px] text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" data-testid="task-waiting">
+										{{ waitingText(t.dependencies?.openBlockers) }}
+									</span>
+								</div>
+							</div>
 						</td>
 						<td class="px-3 py-2">
 							<button
@@ -425,11 +550,11 @@
 								v-if="canEditGroup && !disabled && !t.parent && t.status !== 'CANCELLED'"
 								:value="t.group?.id ?? ''"
 								class="w-36 rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
-								:aria-label="`Nhóm việc ${t.code}`"
+								:aria-label="`Giai đoạn ${t.code}`"
 								:data-testid="`task-group-select-${t.code}`"
 								@change="e => onGroup(t, (e.target as HTMLSelectElement).value)"
 							>
-								<option value="">Chưa có nhóm</option>
+								<option value="">Chưa có giai đoạn</option>
 								<option v-if="t.group && !activeGroups.some(g => g.id === t.group!.id)" :value="t.group.id" disabled>{{ t.group.name }} (đã cất)</option>
 								<option v-for="g in activeGroups" :key="g.id" :value="g.id">{{ g.name }}</option>
 							</select>

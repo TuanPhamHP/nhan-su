@@ -398,7 +398,7 @@
 			<div v-if="!narrow" class="ml-auto flex items-center gap-3">
 				<label v-if="hasGroups" class="flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
 					<input v-model="byGroup" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500" />
-					Theo nhóm việc
+					Theo giai đoạn
 				</label>
 				<div class="flex rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800" role="radiogroup" aria-label="Thang thời gian">
 					<button

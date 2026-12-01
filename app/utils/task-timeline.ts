@@ -217,7 +217,7 @@ export function timelineSections<T extends Pick<TaskListItem, 'group'>>(
 	const map = new Map<string, TimelineSection<T>>();
 	for (const t of tasks) {
 		const key = t.group ? `g-${t.group.id}` : 'none';
-		const sec = map.get(key) ?? { key, label: t.group?.name ?? 'Chưa có nhóm', tasks: [] };
+		const sec = map.get(key) ?? { key, label: t.group?.name ?? 'Chưa có giai đoạn', tasks: [] };
 		sec.tasks.push(t);
 		map.set(key, sec);
 	}

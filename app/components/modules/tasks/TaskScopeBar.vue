@@ -1,10 +1,11 @@
 <script setup lang="ts">
 	/**
-	 * Thanh phạm vi của trang Công việc: Tôi làm, Tôi giao, Tôi theo dõi, Phòng của tôi (người xem được việc
-	 * của phòng) và ô chọn một dự án. Nằm đầu hàng lọc của `TaskWorkspace`, cùng hàng với ô tìm và các ô lọc;
-	 * lúc phạm vi chưa sẵn sàng (phòng, dự án đang tải hay không mở được) thì trang đặt nó đứng riêng.
+	 * Thanh phạm vi của trang Công việc: Tôi làm, Tôi giao, Tôi theo dõi, Tôi nghiệm thu (kèm số việc đang
+	 * chờ), Phòng của tôi (người xem được việc của phòng) và ô chọn một dự án. Nằm đầu hàng lọc của
+	 * `TaskWorkspace`, cùng hàng với ô tìm và các ô lọc; lúc phạm vi chưa sẵn sàng (phòng, dự án đang tải hay
+	 * không mở được) thì trang đặt nó đứng riêng.
 	 */
-	type TaskScopeKey = 'my' | 'assigned' | 'watching' | 'dept' | 'project';
+	type TaskScopeKey = 'my' | 'assigned' | 'watching' | 'review' | 'dept' | 'project';
 
 	defineProps<{
 		scope: TaskScopeKey;
@@ -13,6 +14,8 @@
 		selectedDept: number | null;
 		projectOptions: Array<{ value: string; label: string }>;
 		projectCode: string;
+		/** Số việc đang chờ người xem nghiệm thu, hiện cạnh thẻ Tôi nghiệm thu. */
+		reviewCount?: number;
 	}>();
 	const emit = defineEmits<{
 		scope: [scope: TaskScopeKey];
@@ -46,6 +49,24 @@
 				@click="emit('scope', t.key)"
 			>
 				{{ t.label }}
+			</button>
+			<button
+				type="button"
+				role="tab"
+				:aria-selected="scope === 'review'"
+				class="flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500"
+				:class="tabClass(scope === 'review')"
+				data-testid="task-scope-review"
+				@click="emit('scope', 'review')"
+			>
+				Tôi nghiệm thu
+				<span
+					v-if="reviewCount"
+					class="min-w-[1.25rem] rounded-full bg-violet-600 px-1.5 text-center text-xs leading-5 text-white"
+					:aria-label="`${reviewCount} việc đang chờ`"
+				>
+					{{ reviewCount }}
+				</span>
 			</button>
 			<button
 				v-if="showDept"

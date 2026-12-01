@@ -525,7 +525,7 @@ export const TASK_HINTS = {
 	sprint: 'Đợt là một khoảng ngắn, thường một hai tuần. Cả nhóm chọn việc làm trong khoảng đó rồi đóng đợt.',
 	backlog: 'Việc chờ xếp là việc của dự án chưa đưa vào đợt nào.',
 	points: 'Điểm khối lượng: việc càng nặng điểm càng cao, từ 1 rất nhẹ tới 8 rất nặng.',
-	group: 'Nhóm việc gom các việc cùng một phần của dự án, ví dụ Chứng từ hay Tờ khai. Khoảng thời gian thì dùng đợt.',
+	group: 'Giai đoạn là một chặng của dự án (Khảo sát, Phát triển…), có thời gian và trọng số trong tiến độ dự án. Khoảng thời gian ngắn để chia việc thì dùng đợt.',
 	dependency: 'Việc này chỉ nên bắt đầu khi việc nó chờ đã xong. Hệ thống chỉ cảnh báo, không chặn.',
 	wip: 'Số thẻ tối đa nên có trong cột. Vượt thì cột báo đỏ, vẫn kéo thẻ vào được.',
 } as const;
@@ -575,32 +575,26 @@ export function recurrenceText(r: {
 }
 
 export interface ProgressColumn {
-	metric: 'assigned' | 'cancelled' | 'done' | 'onTimeOriginal' | 'onTimeCurrent' | 'noDue' | 'overdueOpen' | 'returned' | 'points' | 'quality';
+	metric: 'assigned' | 'cancelled' | 'done' | 'noDue' | 'overdueOpen' | 'returned' | 'points' | 'quality';
 	label: string;
 	hint: string;
 	/** Tỷ lệ đi kèm (trường `…Pct`). */
-	pct?: 'donePct' | 'onTimeOriginalPct' | 'onTimeCurrentPct';
+	pct?: 'donePct';
 }
 
 /** Cột báo cáo tiến độ, đúng thứ tự và cách tính của bridge mục 16. */
 export const PROGRESS_COLUMNS: ProgressColumn[] = [
-	{ metric: 'assigned', label: 'Được giao', hint: 'Việc người khác giao, hạn ban đầu trong khoảng, kể cả việc đã huỷ.' },
+	// Sau UAT 01/12/2026: báo cáo của phòng đếm mọi việc, kể cả việc tự giao; KPI vẫn không đếm việc tự giao.
+	{
+		metric: 'assigned',
+		label: 'Được giao',
+		hint: 'Mọi việc hạn ban đầu trong khoảng (việc chưa có hạn thì tạo trong khoảng), gồm việc người khác giao, việc tự giao và việc đã huỷ.',
+	},
 	{ metric: 'cancelled', label: 'Đã huỷ', hint: 'Việc được giao rồi bị huỷ, tính riêng.' },
 	{ metric: 'done', label: 'Hoàn thành', hint: 'Đã nghiệm thu.', pct: 'donePct' },
-	// Sau UAT 27/11/2026 (bridge mục 31): việc chưa có hạn không còn tính là đúng hạn, tỷ lệ chỉ chia cho việc có hạn.
-	{
-		metric: 'onTimeOriginal',
-		label: 'Báo xong đúng hạn ban đầu',
-		hint: 'Báo xong lần đầu không muộn hơn hạn lúc giao. Tỷ lệ chỉ tính việc có hạn ban đầu.',
-		pct: 'onTimeOriginalPct',
-	},
-	{
-		metric: 'onTimeCurrent',
-		label: 'Báo xong đúng hạn hiện tại',
-		hint: 'Báo xong lần đầu không muộn hơn hạn sau khi đổi. Tỷ lệ chỉ tính việc có hạn.',
-		pct: 'onTimeCurrentPct',
-	},
-	{ metric: 'noDue', label: 'Chưa có hạn', hint: 'Việc chưa có hạn: không tính đúng hạn, không vào tỷ lệ đúng hạn.' },
+	// Sau UAT 01/12/2026: bỏ hai cột Báo xong đúng hạn ban đầu, hiện tại khỏi bảng (khó đọc, bảng quá rộng). Máy chủ vẫn
+	// tính hai ô đó cho phiếu KPI.
+	{ metric: 'noDue', label: 'Chưa có hạn', hint: 'Việc chưa đặt hạn.' },
 	{ metric: 'overdueOpen', label: 'Quá hạn còn mở', hint: 'Chưa báo xong mà hạn đã qua tại cuối khoảng.' },
 	{ metric: 'returned', label: 'Bị trả lại', hint: 'Đã bị trả lại hoặc mở lại ít nhất một lần.' },
 	{ metric: 'points', label: 'Khối lượng', hint: 'Tổng điểm việc nghiệm thu trong khoảng.' },

@@ -6,17 +6,20 @@
 	import TaskProjectFormModal from '~/components/modules/tasks/TaskProjectFormModal.vue';
 	import TaskProjectMembers from '~/components/modules/tasks/TaskProjectMembers.vue';
 	import TaskProjectOverview from '~/components/modules/tasks/TaskProjectOverview.vue';
+	import TaskProjectPhases from '~/components/modules/tasks/TaskProjectPhases.vue';
 	import TaskProjectSettings from '~/components/modules/tasks/TaskProjectSettings.vue';
+	import TaskProjectStatusBadge from '~/components/modules/tasks/TaskProjectStatusBadge.vue';
 	import TaskSprintPlanner from '~/components/modules/tasks/TaskSprintPlanner.vue';
 	import { useAuthStore } from '~/stores/auth';
 	import { useTasksService } from '~/services/tasks.service';
 	import { tasksSprintTour } from '~/tours/tasks';
 	import type { TaskDetail, TaskProjectDetail } from '~/types/tasks.types';
-	import { taskErrorInfo } from '~/utils/tasks.utils';
+	import { shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
 
 	/**
-	 * UI-04 Một dự án: phần quản lý. Thẻ Việc chờ xếp và Đợt khi dự án bật đợt; Tổng quan; Thành viên; Cài
-	 * đặt cho quản lý dự án. Xem và làm việc của dự án nằm ở trang Công việc, phạm vi dự án
+	 * UI-04 Một dự án: phần quản lý. Thẻ Giai đoạn (mặc định từ 01/12/2026: giai đoạn có thời gian, trọng số, tiến độ);
+	 * Việc chờ xếp và Đợt khi dự án bật đợt; Tổng quan; Thành viên; Cài đặt cho quản lý dự án. Trạng thái dự án: Đang
+	 * chạy, Tạm dừng, Hoàn thành; đang chạy mà qua hạn chót thì hiện Quá hạn. Xem và làm việc của dự án nằm ở trang Công việc, phạm vi dự án
 	 * (`/cong-viec?scope=project&project=HQ`): thẻ Việc ở đây chuyển sang đó, và đường dẫn cũ không có `tab`
 	 * (thẻ Việc là thẻ mặc định trước đây, cả link của trợ lý AI) cũng được chuyển sang, kèm bộ lọc.
 	 * Đường dẫn mang MÃ dự án (`/cong-viec/du-an/HQ`); `GET /task-projects/:id` nhận cả mã, còn route con
@@ -71,12 +74,12 @@
 		else loading.value = false;
 	});
 
-	type Tab = 'tasks' | 'sprints' | 'overview' | 'members' | 'settings';
+	type Tab = 'tasks' | 'phases' | 'sprints' | 'overview' | 'members' | 'settings';
 	const tab = computed<Tab>(() => {
-		const t = String(route.query.tab ?? 'overview');
-		if (t === 'sprints' && !project.value?.useSprints) return 'overview';
-		if (t === 'settings' && !(project.value?.canManage && !readOnly.value)) return 'overview';
-		return (['sprints', 'overview', 'members', 'settings'] as Tab[]).includes(t as Tab) ? (t as Tab) : 'overview';
+		const t = String(route.query.tab ?? 'phases');
+		if (t === 'sprints' && !project.value?.useSprints) return 'phases';
+		if (t === 'settings' && !(project.value?.canManage && !readOnly.value)) return 'phases';
+		return (['phases', 'sprints', 'overview', 'members', 'settings'] as Tab[]).includes(t as Tab) ? (t as Tab) : 'phases';
 	});
 
 	/** Trang Công việc, phạm vi dự án này; `query` thêm bộ lọc hay việc cần mở. */
@@ -90,7 +93,10 @@
 	}
 	const tabs = computed(() => {
 		const p = project.value;
-		const list: Array<{ key: Tab; label: string }> = [{ key: 'tasks', label: 'Việc' }];
+		const list: Array<{ key: Tab; label: string }> = [
+			{ key: 'phases', label: 'Giai đoạn' },
+			{ key: 'tasks', label: 'Việc' },
+		];
 		if (p?.useSprints) list.push({ key: 'sprints', label: 'Việc chờ xếp và Đợt' });
 		list.push({ key: 'overview', label: 'Tổng quan' });
 		list.push({ key: 'members', label: `Thành viên (${p?.members.length ?? 0})` });
@@ -118,27 +124,53 @@
 	}
 
 	const showEdit = ref(false);
+	/** Gợi ý loại hình khi sửa dự án; tải lúc mở form, hỏng thì không gợi ý. */
+	const categories = ref<string[]>([]);
+	watch(showEdit, async open => {
+		if (!open || categories.value.length) return;
+		categories.value = await service.projectCategories().catch(() => []);
+	});
 	function onSaved(p: TaskProjectDetail) {
 		showEdit.value = false;
 		project.value = p;
 	}
 
-	const confirmClose = ref(false);
+	// ─── Trạng thái dự án ───────────────────────────────────────────────────
+	/** Tạm dừng và Hoàn thành hỏi lại trước; Chạy lại làm luôn. */
+	type StatusMove = 'pause' | 'close' | 'reopen';
+	const STATUS_MOVES: Record<StatusMove, { title: string; description: string; confirm: string; done: string }> = {
+		pause: {
+			title: 'Tạm dừng dự án',
+			description: 'Dự án tạm dừng thì không thêm việc mới được, việc đang có vẫn làm tiếp. Bạn cho chạy lại bất cứ lúc nào.',
+			confirm: 'Tạm dừng',
+			done: 'Đã tạm dừng dự án',
+		},
+		close: {
+			title: 'Hoàn thành dự án',
+			description: 'Dự án hoàn thành thì không thêm việc mới được, việc đang có vẫn làm tiếp. Bạn mở lại được bất cứ lúc nào.',
+			confirm: 'Hoàn thành dự án',
+			done: 'Đã chuyển dự án sang Hoàn thành',
+		},
+		reopen: { title: '', description: '', confirm: '', done: 'Dự án đã chạy lại' },
+	};
+	const confirmMove = ref<StatusMove | null>(null);
 	const busy = ref(false);
-	async function closeOrReopen() {
+	async function moveStatus(move: StatusMove) {
 		const p = project.value;
 		if (!p) return;
 		busy.value = true;
 		try {
-			project.value = p.status === 'ACTIVE' ? await service.closeProject(p.id) : await service.reopenProject(p.id);
-			toast.success(p.status === 'ACTIVE' ? 'Đã đóng dự án' : 'Đã mở lại dự án');
+			project.value =
+				move === 'pause' ? await service.pauseProject(p.id) : move === 'close' ? await service.closeProject(p.id) : await service.reopenProject(p.id);
+			toast.success(STATUS_MOVES[move].done);
 		} catch (err) {
 			toast.error(taskErrorInfo(err).message);
 		} finally {
 			busy.value = false;
-			confirmClose.value = false;
+			confirmMove.value = null;
 		}
 	}
+	const today = vnToday();
 
 	// ─── Dự án mẫu ──────────────────────────────────────────────────────────
 	const canDeleteSample = computed(
@@ -166,8 +198,8 @@
 	function closeInstead() {
 		confirmDelete.value = false;
 		deleteBlocked.value = '';
-		// Dự án đã đóng sẵn thì không mở hộp (bấm sẽ thành Mở lại).
-		if (project.value?.status === 'ACTIVE') confirmClose.value = true;
+		// Dự án đã hoàn thành sẵn thì không mở hộp.
+		if (project.value?.status !== 'CLOSED') confirmMove.value = 'close';
 	}
 
 	const counts = computed(() => project.value?.taskCounts);
@@ -183,9 +215,15 @@
 
 <template>
 	<div class="space-y-4 pb-24">
-		<NuxtLink to="/cong-viec/du-an" class="inline-flex items-center gap-1 text-sm text-gray-600 hover:text-brand-600 dark:text-gray-300">
-			<Icon name="heroicons:arrow-left" class="h-4 w-4" />Dự án
-		</NuxtLink>
+		<nav class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400" aria-label="Đường dẫn">
+			<NuxtLink to="/cong-viec/du-an" class="inline-flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400">
+				<Icon name="heroicons:folder" class="h-4 w-4" aria-hidden="true" />Dự án
+			</NuxtLink>
+			<template v-if="project">
+				<Icon name="heroicons:chevron-right" class="h-3.5 w-3.5" aria-hidden="true" />
+				<span class="truncate text-gray-700 dark:text-gray-200">{{ project.name }}</span>
+			</template>
+		</nav>
 
 		<div v-if="loading" class="space-y-3" aria-busy="true">
 			<div class="h-8 w-1/2 animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
@@ -218,15 +256,23 @@
 				>
 					Xoá dự án mẫu
 				</CommonAppButton>
-				<CommonAppButton
-					v-if="project.canManage && !readOnly"
-					:variant="project.status === 'ACTIVE' ? 'danger_outline' : 'outline'"
-					:loading="busy && !confirmDelete"
-					data-testid="project-close-toggle"
-					@click="project.status === 'ACTIVE' ? (confirmClose = true) : closeOrReopen()"
-				>
-					{{ project.status === 'ACTIVE' ? 'Đóng dự án' : 'Mở lại dự án' }}
-				</CommonAppButton>
+				<template v-if="project.canManage && !readOnly">
+					<CommonAppButton v-if="project.status === 'ACTIVE'" variant="outline" data-testid="project-pause" @click="confirmMove = 'pause'">
+						<Icon name="heroicons:pause" class="mr-1 h-4 w-4" />Tạm dừng
+					</CommonAppButton>
+					<CommonAppButton
+						v-if="project.status !== 'ACTIVE'"
+						variant="outline"
+						:loading="busy && !confirmMove && !confirmDelete"
+						data-testid="project-reopen"
+						@click="moveStatus('reopen')"
+					>
+						<Icon name="heroicons:play" class="mr-1 h-4 w-4" />{{ project.status === 'ON_HOLD' ? 'Tiếp tục' : 'Mở lại dự án' }}
+					</CommonAppButton>
+					<CommonAppButton v-if="project.status !== 'CLOSED'" variant="danger_outline" data-testid="project-close-toggle" @click="confirmMove = 'close'">
+						Hoàn thành dự án
+					</CommonAppButton>
+				</template>
 			</UiPageHeader>
 			<CommonAppModuleNotice module="TASKS" />
 
@@ -239,23 +285,27 @@
 				>
 					Dự án mẫu
 				</span>
-				<span
-					class="rounded-full px-2 py-0.5 text-xs"
-					:class="project.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400'"
-					data-testid="project-status"
-				>
-					{{ project.statusLabel }}
+				<TaskProjectStatusBadge :project="project" />
+				<span v-if="project.category">Loại: {{ project.category }}</span>
+				<span v-if="project.startDate || project.endDate" :class="project.overdue ? 'font-medium text-rose-600 dark:text-rose-400' : ''">
+					{{ shortDate(project.startDate, today) }} – {{ shortDate(project.endDate, today) }}
 				</span>
 				<span v-if="project.viaDepartment">Bạn xem với tư cách trưởng phòng</span>
 				<span v-else-if="project.myRoleLabel">Bạn là {{ project.myRoleLabel.toLowerCase() }}</span>
 				<span v-if="project.department">{{ project.department.name }}</span>
+				<span class="flex items-center gap-2" :title="`${project.progress.taskDone}/${project.progress.taskTotal} việc xong`">
+					<span class="h-1.5 w-24 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+						<span class="block h-full rounded-full bg-brand-500" :style="{ width: `${project.progress.percent}%` }" />
+					</span>
+					<span class="font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ project.progress.percent }}%</span>
+				</span>
 				<span v-if="counts">{{ counts.TODO }} chưa làm · {{ counts.IN_PROGRESS }} đang làm · {{ counts.IN_REVIEW }} chờ nghiệm thu · {{ counts.DONE }} hoàn thành</span>
 			</div>
 			<p v-if="project.isSample" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
 				Đây là dự án để thử. Việc trong dự án đều giao cho chính bạn nên không ai nhận thông báo, và không tính vào báo cáo. Thử xong thì xoá đi.
 			</p>
-			<p v-if="project.status === 'CLOSED'" class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300">
-				Dự án đã đóng nên không thêm việc mới được. Việc đang có vẫn làm tiếp bình thường.
+			<p v-if="project.status !== 'ACTIVE'" class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300">
+				Dự án {{ project.status === 'ON_HOLD' ? 'đang tạm dừng' : 'đã hoàn thành' }} nên không thêm việc mới được. Việc đang có vẫn làm tiếp bình thường.
 			</p>
 			<!-- Trưởng phòng của một thành viên, không là thành viên (bridge mục 24): chỉ đọc. -->
 			<p v-else-if="project.viaDepartment" class="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-900/20 dark:text-sky-100" data-testid="project-via-department">
@@ -281,8 +331,9 @@
 				</button>
 			</div>
 
+			<TaskProjectPhases v-if="tab === 'phases'" :project="project" :read-only="readOnly" @changed="load(true)" />
 			<TaskSprintPlanner
-				v-if="tab === 'sprints'"
+				v-else-if="tab === 'sprints'"
 				:project="project"
 				:read-only="readOnly"
 				:can-plan="isContributor"
@@ -295,15 +346,15 @@
 			<TaskProjectMembers v-else :project="project" :read-only="readOnly" @changed="load(true)" />
 
 			<TaskCreateModal v-if="showCreate" :project-id="project.id" @close="showCreate = false" @created="onCreated" />
-			<TaskProjectFormModal v-if="showEdit" :project="project" @close="showEdit = false" @saved="onSaved" />
+			<TaskProjectFormModal v-if="showEdit" :project="project" :categories="categories" @close="showEdit = false" @saved="onSaved" />
 			<RecruitConfirmModal
-				v-if="confirmClose"
-				title="Đóng dự án"
-				description="Dự án đóng thì không thêm việc mới được, việc đang có vẫn làm tiếp. Bạn mở lại được bất cứ lúc nào."
-				confirm-label="Đóng dự án"
+				v-if="confirmMove && confirmMove !== 'reopen'"
+				:title="STATUS_MOVES[confirmMove].title"
+				:description="STATUS_MOVES[confirmMove].description"
+				:confirm-label="STATUS_MOVES[confirmMove].confirm"
 				:loading="busy"
-				@confirm="closeOrReopen"
-				@close="confirmClose = false"
+				@confirm="confirmMove && moveStatus(confirmMove)"
+				@close="confirmMove = null"
 			/>
 			<RecruitConfirmModal
 				v-if="confirmDelete && !deleteBlocked"
@@ -318,7 +369,7 @@
 				v-if="confirmDelete && deleteBlocked"
 				title="Không xoá được dự án mẫu"
 				:description="deleteBlocked"
-				:confirm-label="project.status === 'ACTIVE' ? 'Đóng dự án' : 'Đã hiểu'"
+				:confirm-label="project.status !== 'CLOSED' ? 'Hoàn thành dự án' : 'Đã hiểu'"
 				@confirm="closeInstead"
 				@close="confirmDelete = false; deleteBlocked = ''"
 			/>

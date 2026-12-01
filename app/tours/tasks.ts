@@ -18,13 +18,13 @@ export interface TasksMyTourContext {
 export function tasksMyTour(ctx: TasksMyTourContext): TourDefinition {
 	return {
 		id: 'tasks-my',
-		version: 2,
+		version: 3,
 		steps: [
 			{
 				id: 'scope',
 				target: '[data-tour="task-scope"]',
 				title: 'Một trang cho mọi việc',
-				body: 'Chọn xem việc **Tôi làm**, **Tôi giao**, **Tôi theo dõi**, việc của phòng bạn, hoặc chọn một dự án ở ô bên cạnh.',
+				body: 'Chọn xem việc **Tôi làm**, **Tôi giao**, **Tôi theo dõi**, **Tôi nghiệm thu**, việc của phòng bạn, hoặc chọn một dự án ở ô bên cạnh.',
 				onEnter: () => ctx.showMine(),
 			},
 			{
@@ -37,7 +37,7 @@ export function tasksMyTour(ctx: TasksMyTourContext): TourDefinition {
 				id: 'review',
 				target: '[data-tour="task-review"]',
 				title: 'Chờ bạn nghiệm thu',
-				body: 'Việc người khác báo xong cho bạn nằm ở đây. Ổn thì **Nghiệm thu**, chưa ổn thì **Trả lại** kèm lý do.',
+				body: 'Dòng này nhắc số việc người khác báo xong cho bạn. Bấm **Mở danh sách** để xem hết, mở từng việc rồi **Nghiệm thu** hoặc **Trả lại** kèm lý do.',
 				when: () => ctx.hasReview(),
 			},
 			{

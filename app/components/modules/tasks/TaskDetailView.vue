@@ -823,23 +823,23 @@
 								<dd class="mt-1 text-gray-900 dark:text-gray-100">{{ task.project.name }}</dd>
 							</div>
 							<div v-if="task.project && !task.parent && (task.group || projectGroups.length)">
-								<dt class="text-xs text-gray-500 dark:text-gray-400" :title="TASK_HINTS.group">Nhóm việc</dt>
+								<dt class="text-xs text-gray-500 dark:text-gray-400" :title="TASK_HINTS.group">Giai đoạn</dt>
 								<dd class="mt-1">
 									<select
 										v-if="canEditPlacement && projectGroups.length"
 										:value="task.group?.id ?? ''"
-										aria-label="Nhóm việc"
+										aria-label="Giai đoạn"
 										data-testid="task-detail-group"
 										class="w-full rounded-md border border-gray-200 bg-white px-1.5 py-1 text-xs dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
 										@change="e => onGroup((e.target as HTMLSelectElement).value)"
 									>
-										<option value="">Chưa có nhóm</option>
+										<option value="">Chưa có giai đoạn</option>
 										<option v-if="task.group && !editableGroups.some(g => g.id === task!.group!.id)" :value="task.group.id" disabled>
 											{{ task.group.name }} (đã cất)
 										</option>
 										<option v-for="g in editableGroups" :key="g.id" :value="g.id">{{ g.name }}</option>
 									</select>
-									<span v-else class="text-gray-900 dark:text-gray-100" data-testid="task-detail-group-text">{{ task.group?.name ?? 'Chưa có nhóm' }}</span>
+									<span v-else class="text-gray-900 dark:text-gray-100" data-testid="task-detail-group-text">{{ task.group?.name ?? 'Chưa có giai đoạn' }}</span>
 								</dd>
 							</div>
 							<div v-if="task.project && !task.parent && (task.sprint || useSprints)">

@@ -9,6 +9,14 @@ import { pointsQuery } from '~/utils/tasks.utils';
  */
 export type TaskViewMode = 'list' | 'board' | 'timeline' | 'calendar';
 export const TASK_VIEW_MODES: TaskViewMode[] = ['list', 'board', 'timeline', 'calendar'];
+export type TaskListGroupBy = 'none' | 'project' | 'taskGroup' | 'sprint' | 'status' | 'assignee' | 'due';
+export const TASK_LIST_GROUPS: TaskListGroupBy[] = ['none', 'project', 'taskGroup', 'sprint', 'status', 'assignee', 'due'];
+
+/**
+ * Phiên bản bản lưu trong trình duyệt. Lên 2 ngày 01/12/2026: mặc định đổi từ nhóm theo hạn sang không nhóm, nên bản lưu
+ * cũ bỏ cách nhóm (bản cũ luôn lưu cả giá trị mặc định, không phân biệt được người dùng tự chọn hay không).
+ */
+const SAVED_VERSION = 2;
 
 export interface TaskFilterState {
 	/** Bốn chế độ xem dùng chung thanh lọc (UI-04): Danh sách, Bảng việc, Tiến độ, Lịch. */
@@ -18,8 +26,11 @@ export interface TaskFilterState {
 	due: '' | TaskDueFilter;
 	priority: string;
 	assignee: string;
-	/** Cách nhóm ở Danh sách (không phải nhóm việc). */
-	group: 'status' | 'assignee' | 'due' | 'taskGroup' | 'none';
+	/**
+	 * Cách nhóm ở Danh sách (không phải nhóm việc). Sửa 01/12/2026 theo kiểu Jira: mặc định không nhóm, việc con lồng
+	 * dưới việc cha; nhóm được theo dự án, nhóm việc (epic), đợt (sprint), trạng thái, người làm, hạn.
+	 */
+	group: TaskListGroupBy;
 	cancelled: boolean;
 	/** Lô 2: lọc theo nhóm việc (id, hoặc rỗng). */
 	taskGroup: string;
@@ -36,7 +47,7 @@ const DEFAULTS: TaskFilterState = {
 	due: '',
 	priority: '',
 	assignee: '',
-	group: 'status',
+	group: 'none',
 	cancelled: false,
 	taskGroup: '',
 	sprint: '',
@@ -55,6 +66,7 @@ function fromQuery(query: Record<string, unknown>, base: TaskFilterState): TaskF
 		else (s as Record<string, unknown>)[key] = v;
 	}
 	if (!TASK_VIEW_MODES.includes(s.mode)) s.mode = base.mode;
+	if (!TASK_LIST_GROUPS.includes(s.group)) s.group = base.group;
 	return s;
 }
 
@@ -82,8 +94,12 @@ export function useTaskFilters(storageKey: () => string, overrides: Partial<Task
 		let base = { ...defaults };
 		if (!hasQuery()) {
 			try {
-				const saved = localStorage.getItem(storageKey());
-				if (saved) base = { ...base, ...(JSON.parse(saved) as Partial<TaskFilterState>) };
+				const raw = localStorage.getItem(storageKey());
+				if (raw) {
+					const { v, ...saved } = JSON.parse(raw) as Partial<TaskFilterState> & { v?: number };
+					if (v !== SAVED_VERSION) delete saved.group;
+					base = { ...base, ...saved };
+				}
 			} catch {
 				// bỏ qua bản lưu hỏng
 			}
@@ -97,7 +113,7 @@ export function useTaskFilters(storageKey: () => string, overrides: Partial<Task
 		for (const k of KEYS) if (state[k] === defaults[k]) delete query[k];
 		router.replace({ query });
 		try {
-			localStorage.setItem(storageKey(), JSON.stringify(state));
+			localStorage.setItem(storageKey(), JSON.stringify({ ...state, v: SAVED_VERSION }));
 		} catch {
 			// bộ nhớ bị chặn
 		}
