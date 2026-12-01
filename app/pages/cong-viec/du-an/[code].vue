@@ -8,22 +8,34 @@
 	import TaskProjectOverview from '~/components/modules/tasks/TaskProjectOverview.vue';
 	import TaskProjectSettings from '~/components/modules/tasks/TaskProjectSettings.vue';
 	import TaskSprintPlanner from '~/components/modules/tasks/TaskSprintPlanner.vue';
-	import TaskWorkspace from '~/components/modules/tasks/TaskWorkspace.vue';
 	import { useAuthStore } from '~/stores/auth';
 	import { useTasksService } from '~/services/tasks.service';
-	import { tasksBoardTour, tasksSprintTour, tasksTimelineTour } from '~/tours/tasks';
-	import type { TaskDetail, TaskGroup, TaskProjectDetail, TaskSprint } from '~/types/tasks.types';
+	import { tasksSprintTour } from '~/tours/tasks';
+	import type { TaskDetail, TaskProjectDetail } from '~/types/tasks.types';
 	import { taskErrorInfo } from '~/utils/tasks.utils';
 
 	/**
-	 * UI-04 Một dự án. Thẻ Việc có bốn chế độ xem Danh sách, Bảng việc, Tiến độ, Lịch dùng chung thanh
-	 * lọc; thẻ Việc chờ xếp và Đợt khi dự án bật đợt; Tổng quan; Thành viên; Cài đặt cho quản lý dự án.
+	 * UI-04 Một dự án: phần quản lý. Thẻ Việc chờ xếp và Đợt khi dự án bật đợt; Tổng quan; Thành viên; Cài
+	 * đặt cho quản lý dự án. Xem và làm việc của dự án nằm ở trang Công việc, phạm vi dự án
+	 * (`/cong-viec?scope=project&project=HQ`): thẻ Việc ở đây chuyển sang đó, và đường dẫn cũ không có `tab`
+	 * (thẻ Việc là thẻ mặc định trước đây, cả link của trợ lý AI) cũng được chuyển sang, kèm bộ lọc.
 	 * Đường dẫn mang MÃ dự án (`/cong-viec/du-an/HQ`); `GET /task-projects/:id` nhận cả mã, còn route con
 	 * của dự án chỉ nhận id số nên trang dùng `project.id` cho chúng.
 	 *
 	 * Dự án mẫu (D-Q4) có nhãn "Dự án mẫu" và nút Xoá cho người tạo; xoá bị chặn vì đã có dữ liệu người
 	 * khác (409 `TASK_SAMPLE_HAS_OTHERS`) thì hộp hiện câu của máy chủ và gợi ý Đóng dự án.
 	 */
+	definePageMeta({
+		middleware: to => {
+			const { tab, ...rest } = to.query;
+			if (tab && tab !== 'tasks') return;
+			return navigateTo(
+				{ path: '/cong-viec', query: { ...rest, scope: 'project', project: String(to.params.code ?? '') } },
+				{ replace: true },
+			);
+		},
+	});
+
 	const route = useRoute();
 	const router = useRouter();
 	const authStore = useAuthStore();
@@ -38,21 +50,6 @@
 	const loading = ref(true);
 	const loadError = ref('');
 	const notFound = ref(false);
-	const groups = ref<TaskGroup[]>([]);
-	const sprints = ref<TaskSprint[]>([]);
-
-	async function loadExtras() {
-		const p = project.value;
-		if (!p) return;
-		try {
-			const [g, s] = await Promise.all([service.listGroups(p.id), p.useSprints ? service.listSprints(p.id) : Promise.resolve([] as TaskSprint[])]);
-			groups.value = g;
-			sprints.value = s;
-		} catch {
-			groups.value = [];
-			sprints.value = [];
-		}
-	}
 
 	async function load(silent = false) {
 		if (!silent) loading.value = true;
@@ -61,7 +58,6 @@
 		try {
 			// Lần đầu mở theo mã trên đường dẫn (máy chủ nhận cả mã lẫn id); tải lại sau thao tác thì dùng id.
 			project.value = await service.getProject(project.value?.id ?? codeParam.value);
-			loadExtras();
 		} catch (err) {
 			const info = taskErrorInfo(err, 'Chưa tải được dự án.');
 			if (info.code === 'TASK_PROJECT_NOT_FOUND' || info.status === 404) notFound.value = true;
@@ -75,27 +71,22 @@
 		else loading.value = false;
 	});
 
-	/** Việc trong thẻ Việc vừa đổi trạng thái, người làm, hạn: chỉ cần số đếm mới, nhóm và đợt giữ nguyên. */
-	async function refreshCounts() {
-		const p = project.value;
-		if (!p) return;
-		try {
-			project.value = await service.getProject(p.id);
-		} catch {
-			// Giữ số cũ; lần tải sau sẽ đúng.
-		}
-	}
-
 	type Tab = 'tasks' | 'sprints' | 'overview' | 'members' | 'settings';
 	const tab = computed<Tab>(() => {
-		const t = String(route.query.tab ?? 'tasks');
-		if (t === 'sprints' && !project.value?.useSprints) return 'tasks';
-		if (t === 'settings' && !(project.value?.canManage && !readOnly.value)) return 'tasks';
-		return (['tasks', 'sprints', 'overview', 'members', 'settings'] as Tab[]).includes(t as Tab) ? (t as Tab) : 'tasks';
+		const t = String(route.query.tab ?? 'overview');
+		if (t === 'sprints' && !project.value?.useSprints) return 'overview';
+		if (t === 'settings' && !(project.value?.canManage && !readOnly.value)) return 'overview';
+		return (['sprints', 'overview', 'members', 'settings'] as Tab[]).includes(t as Tab) ? (t as Tab) : 'overview';
 	});
+
+	/** Trang Công việc, phạm vi dự án này; `query` thêm bộ lọc hay việc cần mở. */
+	function openTasks(query: Record<string, string> = {}) {
+		const p = project.value;
+		router.push({ path: '/cong-viec', query: { scope: 'project', project: p?.code ?? codeParam.value, ...query } });
+	}
 	function setTab(t: Tab) {
-		// Đổi thẻ thì đóng khung việc đang mở (thẻ khác không có khung).
-		router.replace({ query: { ...route.query, tab: t === 'tasks' ? undefined : t, task: undefined } });
+		if (t === 'tasks') openTasks();
+		else router.replace({ query: { ...route.query, tab: t } });
 	}
 	const tabs = computed(() => {
 		const p = project.value;
@@ -107,25 +98,22 @@
 		return list;
 	});
 
-	/** Bấm một ô trên Tổng quan: sang thẻ Việc, Danh sách, đã lọc sẵn. */
+	/** Bấm một ô trên Tổng quan: sang trang Công việc của dự án, Danh sách, đã lọc sẵn. */
 	function applyFilter(patch: Record<string, string>) {
-		router.replace({ query: { mode: undefined, q: undefined, status: undefined, due: undefined, assignee: undefined, taskGroup: undefined, sprint: undefined, ...patch, tab: undefined } });
+		openTasks({ mode: 'list', ...patch });
 	}
 
 	const isAdmin = computed(() => authStore.user?.role === 'ADMIN');
 	const isContributor = computed(() => project.value?.myRole === 'MANAGER' || project.value?.myRole === 'MEMBER' || isAdmin.value);
 	const canCreateTask = computed(() => !readOnly.value && project.value?.status === 'ACTIVE' && isContributor.value);
-	const canReorder = computed(() => isContributor.value);
 
-	const workspaceRef = ref<InstanceType<typeof TaskWorkspace> | null>(null);
 	const panel = useTaskPanel();
 	const showCreate = ref(false);
 	function onCreated(t: TaskDetail) {
 		showCreate.value = false;
-		workspaceRef.value?.reload();
-		// Thẻ Tổng quan, Thành viên, Cài đặt không có khung việc: sang thẻ Việc rồi mở khung.
-		if (tab.value === 'tasks' || tab.value === 'sprints') panel.open(t.code);
-		else router.push({ query: { ...route.query, tab: undefined, task: t.code } });
+		// Thẻ Đợt có khung việc; các thẻ khác thì sang trang Công việc của dự án rồi mở khung.
+		if (tab.value === 'sprints') panel.open(t.code);
+		else openTasks({ task: t.code });
 		load(true);
 	}
 
@@ -133,7 +121,6 @@
 	function onSaved(p: TaskProjectDetail) {
 		showEdit.value = false;
 		project.value = p;
-		loadExtras();
 	}
 
 	const confirmClose = ref(false);
@@ -185,19 +172,8 @@
 
 	const counts = computed(() => project.value?.taskCounts);
 
-	// Hướng dẫn mở từ tab bên phải: bước đầu mỗi tour chuyển sang đúng thẻ và chế độ xem. Tiến độ và Đợt bắt
-	// đầu ở danh sách Dự án (bấm mở một dự án) rồi chạy tiếp ở đây.
-	const showTasksMode = (mode: 'board' | 'timeline') => router.replace({ query: { ...route.query, tab: undefined, task: undefined, mode } });
-	usePageTour(
-		'tasks-board',
-		() => tasksBoardTour({ showBoard: () => showTasksMode('board') }),
-		() => canUse('TASKS') && !!project.value && tab.value === 'tasks' && route.query.mode === 'board',
-	);
-	usePageTour(
-		'tasks-timeline',
-		() => tasksTimelineTour({ showTimeline: () => showTasksMode('timeline') }),
-		() => canUse('TASKS') && !!project.value && tab.value === 'tasks' && route.query.mode === 'timeline',
-	);
+	// Hướng dẫn mở từ tab bên phải: Đợt bắt đầu ở danh sách Dự án (bấm mở một dự án) rồi chạy tiếp ở đây.
+	// Bảng việc và Tiến độ chạy ở trang Công việc.
 	usePageTour(
 		'tasks-sprints',
 		() => tasksSprintTour({ useSprints: () => project.value?.useSprints ?? true, showSprints: () => setTab('sprints') }),
@@ -305,27 +281,8 @@
 				</button>
 			</div>
 
-			<TaskWorkspace
-				v-if="tab === 'tasks'"
-				ref="workspaceRef"
-				:base="{ view: 'project', projectId: project.id }"
-				:storage-key="`tasks-filters:project:${project.id}`"
-				:reorder="canReorder"
-				:quick-create="canCreateTask ? { projectId: project.id, defaultAssigneeId: authStore.user?.id ?? null } : null"
-				:realtime-project-id="project.id"
-				:read-only="readOnly"
-				:task-groups="groups"
-				:sprints="project.useSprints ? sprints : null"
-				:can-contribute="isContributor && !readOnly"
-				:wip-limits="project.wipLimits"
-				empty-title="Dự án chưa có việc nào"
-				empty-description="Tạo việc đầu tiên và giao cho thành viên, kèm hạn và điểm."
-				:empty-action="canCreateTask ? 'Tạo việc đầu tiên' : undefined"
-				@empty-action="showCreate = true"
-				@changed="refreshCounts"
-			/>
 			<TaskSprintPlanner
-				v-else-if="tab === 'sprints'"
+				v-if="tab === 'sprints'"
 				:project="project"
 				:read-only="readOnly"
 				:can-plan="isContributor"
@@ -334,7 +291,7 @@
 				@changed="load(true)"
 			/>
 			<TaskProjectOverview v-else-if="tab === 'overview'" :project-id="project.id" @filter="applyFilter" />
-			<TaskProjectSettings v-else-if="tab === 'settings'" :project="project" :read-only="readOnly" @saved="onSaved" @groups-changed="loadExtras" />
+			<TaskProjectSettings v-else-if="tab === 'settings'" :project="project" :read-only="readOnly" @saved="onSaved" />
 			<TaskProjectMembers v-else :project="project" :read-only="readOnly" @changed="load(true)" />
 
 			<TaskCreateModal v-if="showCreate" :project-id="project.id" @close="showCreate = false" @created="onCreated" />

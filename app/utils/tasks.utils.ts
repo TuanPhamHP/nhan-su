@@ -163,11 +163,16 @@ export function needsChecklistWarning(action: TaskAction, checklist: { total: nu
 /**
  * Một đến hai nút chính cho đầu khung chi tiết và dòng Việc của tôi, xếp theo việc người xem
  * hay làm nhất. Huỷ và Về Chưa làm là thao tác hiếm, nằm trong menu ba chấm.
+ *
+ * Còn Bắt đầu được (việc đang Chưa làm) thì Bắt đầu đứng đầu: đó là bước kế tiếp tự nhiên. Trước đây
+ * việc tự giao cho mình ở Chưa làm có cả Báo xong lẫn Đóng việc, hai nút đó chiếm hết chỗ và Bắt đầu
+ * bị cất vào menu ba chấm.
  */
 const PRIMARY_ORDER: TaskAction[] = ['accept', 'return', 'submit', 'self_close', 'start', 'reopen', 'withdraw'];
 
 export function primaryActions(allowed: TaskAction[], max = 2): TaskAction[] {
-	return PRIMARY_ORDER.filter(a => allowed.includes(a)).slice(0, max);
+	const order: TaskAction[] = allowed.includes('start') ? ['start', ...PRIMARY_ORDER.filter(a => a !== 'start')] : PRIMARY_ORDER;
+	return order.filter(a => allowed.includes(a)).slice(0, max);
 }
 
 /** Thao tác còn lại cho menu ba chấm (sau khi đã bày nút chính). */

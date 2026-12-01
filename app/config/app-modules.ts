@@ -488,8 +488,9 @@ export const APP_MODULES: AppScreensDef[] = [
 		/**
 		 * TSK — Công việc và KPI, lô 1 (module bán riêng `TASKS`). Mọi mục là `personal` vì ai cũng giao
 		 * việc, tạo dự án (Q-07, Q-20): máy chủ quyết theo vai trên từng việc, không theo vai trò hệ
-		 * thống. "Việc của phòng" chỉ hiện khi `GET /v1/tasks/scope` cho biết người xem làm trưởng phòng
-		 * hoặc xem mọi việc (`showWhen`).
+		 * thống. "Công việc" là một trang cho mọi phạm vi (Tôi làm, Tôi giao, Tôi theo dõi, Phòng, Dự án);
+		 * phạm vi Phòng chỉ hiện khi `GET /v1/tasks/scope` cho biết người xem làm trưởng phòng hoặc xem mọi
+		 * việc. "Dự án" là nơi tạo và quản lý dự án.
 		 * Lô 2 thêm Việc định kỳ và Báo cáo công việc (`showWhen: 'taskReports'`).
 		 * Lô 3 thêm KPI: KPI của tôi (mọi người), Đánh giá nhân viên (`showWhen: 'kpiReviewer'`, huy hiệu
 		 * `kpiReviews`), Kết quả KPI cho giám đốc, trưởng phòng, `kpi:manage` (`showWhen: 'kpiResults'`); Kỳ đánh giá và Cài
@@ -500,7 +501,7 @@ export const APP_MODULES: AppScreensDef[] = [
 		routes: ['/cong-viec', '/kpi', '/management/kpi'],
 		items: [
 			{
-				label: 'Việc của tôi',
+				label: 'Công việc',
 				route: '/cong-viec',
 				icon: 'M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
 				module: 'TASKS',
@@ -511,14 +512,6 @@ export const APP_MODULES: AppScreensDef[] = [
 				label: 'Dự án',
 				route: '/cong-viec/du-an',
 				icon: 'M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z',
-				module: 'TASKS',
-				scope: 'personal',
-			},
-			{
-				label: 'Việc của phòng',
-				route: '/cong-viec/phong',
-				showWhen: 'taskDepartments',
-				icon: 'M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z',
 				module: 'TASKS',
 				scope: 'personal',
 			},

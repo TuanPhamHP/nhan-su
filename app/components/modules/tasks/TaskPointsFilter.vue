@@ -87,7 +87,7 @@
 			data-popover-trigger
 			:aria-expanded="open"
 			aria-haspopup="dialog"
-			class="flex h-[38px] w-full items-center gap-1.5 rounded-lg border px-3 text-left text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+			class="flex h-9 w-full items-center gap-1.5 rounded-lg border px-2.5 text-left text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
 			:class="conditions.length ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200'"
 			@click="toggle"
 		>

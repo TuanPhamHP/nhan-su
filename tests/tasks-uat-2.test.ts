@@ -10,6 +10,7 @@ import {
 	isTaskRef,
 	needsBlockerWarning,
 	primaryActions,
+	secondaryActions,
 	waitingText,
 } from '~/utils/tasks.utils';
 
@@ -23,6 +24,14 @@ describe('UI-7a: rút lại báo xong', () => {
 		expect(primaryActions(['withdraw'])).toEqual(['withdraw']);
 		// Người nghiệm thu: Nghiệm thu, Trả lại đứng trước, không có Rút lại.
 		expect(primaryActions(['accept', 'return'])).toEqual(['accept', 'return']);
+	});
+
+	it('việc đang Chưa làm thì Bắt đầu là nút đầu, kể cả việc tự giao có cả Báo xong và Đóng việc', () => {
+		expect(primaryActions(['start', 'submit', 'self_close', 'cancel'])).toEqual(['start', 'submit']);
+		expect(secondaryActions(['start', 'submit', 'self_close', 'cancel'])).toEqual(['self_close', 'cancel']);
+		expect(primaryActions(['start', 'submit'], 1)).toEqual(['start']);
+		// Đang làm thì không còn Bắt đầu: Báo xong đứng đầu như cũ.
+		expect(primaryActions(['submit', 'self_close', 'back_to_todo'])).toEqual(['submit', 'self_close']);
 	});
 });
 

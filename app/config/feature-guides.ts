@@ -189,8 +189,8 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		audience: 'staff',
 		title: 'Đổi hạn trên biểu đồ Tiến độ',
 		description: 'Kéo thanh việc để đổi hạn và nối hai việc phải chờ nhau.',
-		// Tiến độ chỉ có trong dự án: bắt đầu ở danh sách Dự án với bước mở dự án đầu tiên.
-		to: '/cong-viec/du-an',
+		// Tiến độ có ở mọi phạm vi của trang Công việc; nối việc chỉ có khi đang xem một dự án.
+		to: '/cong-viec',
 		access: { module: 'TASKS' },
 	},
 	{

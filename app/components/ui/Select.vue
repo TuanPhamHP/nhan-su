@@ -23,8 +23,11 @@ const props = withDefaults(
 		 */
 		searchable?: boolean;
 		searchPlaceholder?: string;
-		/** `mini`: ô cao 24px, chữ nhỏ, dùng trong bảng (ô trạng thái, ưu tiên của Danh sách việc). */
-		size?: 'md' | 'mini';
+		/**
+		 * `sm`: ô cao 36px cho thanh công cụ dày (thanh lọc trang Công việc). `mini`: ô cao 24px, chữ nhỏ,
+		 * dùng trong bảng (ô trạng thái, ưu tiên của Danh sách việc).
+		 */
+		size?: 'md' | 'sm' | 'mini';
 		/**
 		 * Ô mang dáng nhãn: nền, chữ và viền lấy theo lớp màu này (VD `STATUS_TONE[status].badge`),
 		 * chữ nằm giữa. Bỏ trống thì là ô chọn thường.
@@ -175,7 +178,11 @@ onUnmounted(() => {
 					'flex items-center w-full transition-colors',
 					'focus:outline-none focus:ring-2 focus:ring-offset-0',
 					'disabled:opacity-50 disabled:cursor-not-allowed',
-					size === 'mini' ? 'h-6 rounded-md px-2 text-xs font-medium' : 'rounded-lg px-3 py-2.5 text-sm',
+					size === 'mini'
+						? 'h-6 rounded-md px-2 text-xs font-medium'
+						: size === 'sm'
+							? 'h-9 rounded-lg px-2.5 text-sm'
+							: 'rounded-lg px-3 py-2.5 text-sm',
 					tone
 						? ['justify-center border-0 ring-1 ring-inset focus:ring-brand-500', tone, isOpen ? 'ring-2 ring-brand-500' : '']
 						: [

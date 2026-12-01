@@ -97,8 +97,11 @@
 		}
 	}
 	// ─── Hướng dẫn ──────────────────────────────────────────────────────────
-	/** Hướng dẫn chạy trong một dự án: bắt đầu ở đây bằng bước mở dự án đầu tiên, trang dự án chạy tiếp. */
-	const PROJECT_TOURS = ['tasks-timeline', 'tasks-sprints'];
+	/**
+	 * Hướng dẫn chạy trong trang một dự án: bắt đầu ở đây bằng bước mở dự án đầu tiên, trang dự án chạy tiếp.
+	 * Tiến độ không còn ở đây: nó chạy ở trang Công việc, phạm vi nào cũng có.
+	 */
+	const PROJECT_TOURS = ['tasks-sprints'];
 	const tour = useTour();
 	const openTourContext = { hasProjects: () => projects.value.length > 0, isLoading: () => loading.value };
 	for (const id of PROJECT_TOURS) useGuideTour(id, () => tasksProjectOpenTour(id, openTourContext));
@@ -107,6 +110,16 @@
 	function handOffTour() {
 		const id = tour.state.value?.tour.id;
 		if (id && PROJECT_TOURS.includes(id)) tour.pending.value = id;
+	}
+
+	/**
+	 * Bấm một dự án là xem việc của nó ở trang Công việc. Riêng lúc đang chạy hướng dẫn Đợt thì mở thẻ Đợt
+	 * của trang dự án, nơi hướng dẫn chạy tiếp.
+	 */
+	function projectLink(code: string) {
+		return tour.state.value?.tour.id === 'tasks-sprints'
+			? `/cong-viec/du-an/${code}?tab=sprints`
+			: `/cong-viec?scope=project&project=${encodeURIComponent(code)}`;
 	}
 
 	function onSaved(p: TaskProjectDetail) {
@@ -184,12 +197,20 @@
 			Dự án mẫu có sẵn nhóm việc, việc phụ và việc phải chờ để bạn thử đủ bốn cách xem. Thử xong thì xoá.
 		</p>
 		<ul v-else class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="project-list">
-			<li v-for="(p, idx) in projects" :key="p.id">
+			<!--
+				Bấm thân thẻ là xem việc của dự án ở trang Công việc (lối dùng nhiều nhất). Chân thẻ có thêm
+				Tổng quan để mở trang dự án: số liệu, thành viên, cài đặt.
+			-->
+			<li
+				v-for="(p, idx) in projects"
+				:key="p.id"
+				class="flex h-full flex-col rounded-xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md dark:border-gray-700 dark:bg-gray-900"
+			>
 				<NuxtLink
-					:to="`/cong-viec/du-an/${p.code}`"
+					:to="projectLink(p.code)"
 					:data-tour="idx === 0 ? 'project-card' : undefined"
 					@click="handOffTour"
-					class="block h-full rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-900"
+					class="block flex-1 rounded-t-xl p-4 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500"
 				>
 					<div class="flex items-center justify-between gap-2">
 						<span class="flex items-center gap-1.5">
@@ -210,6 +231,22 @@
 					<p v-if="p.viaDepartment" class="mt-1 text-xs text-gray-500 dark:text-gray-400">Bạn xem với tư cách trưởng phòng</p>
 					<p v-else-if="p.myRoleLabel" class="mt-1 text-xs text-gray-500 dark:text-gray-400">Bạn là {{ p.myRoleLabel.toLowerCase() }}</p>
 				</NuxtLink>
+				<div class="flex border-t border-gray-100 text-xs font-medium dark:border-gray-800">
+					<NuxtLink
+						:to="projectLink(p.code)"
+						class="flex flex-1 items-center justify-center gap-1.5 rounded-bl-xl py-2 text-gray-600 hover:bg-gray-50 hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-brand-300"
+						@click="handOffTour"
+					>
+						<Icon name="heroicons:view-columns" class="h-4 w-4" aria-hidden="true" />Xem việc
+					</NuxtLink>
+					<NuxtLink
+						:to="`/cong-viec/du-an/${p.code}?tab=overview`"
+						class="flex flex-1 items-center justify-center gap-1.5 rounded-br-xl border-l border-gray-100 py-2 text-gray-600 hover:bg-gray-50 hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-brand-300"
+						:data-testid="`project-overview-${p.code}`"
+					>
+						<Icon name="heroicons:chart-pie" class="h-4 w-4" aria-hidden="true" />Tổng quan
+					</NuxtLink>
+				</div>
 			</li>
 		</ul>
 		<div v-if="projects.length < total && !loading" class="text-center">

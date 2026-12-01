@@ -217,10 +217,10 @@ Một trang có thể đăng ký nhiều tour (trang Cài đặt hành chính c�
 | `tsk` | `kpi-review` | Chấm KPI nhân viên | `/kpi/danh-gia` | `TASKS` + `showWhen: 'kpiReviewer'`; chưa có phiếu thì tour giải thích | `kpi.ts` (tour trang, tự bật) |
 | `tsk` | `kpi-periods` | Mở kỳ đánh giá KPI | `/management/kpi/ky` | `TASKS` + `kpi:manage`; chưa có kỳ thì tour giải thích | `kpi.ts` (tour trang, tự bật) |
 | `tsk` | `kpi-settings` | Cài đặt chỉ tiêu KPI | `/management/kpi/cai-dat` | `TASKS` + `kpi:manage` | `kpi.ts` (tour trang, tự bật) |
-| `tsk` | `tasks-my` | Làm việc được giao | `/cong-viec` (bước đầu chuyển về Danh sách) | mọi nhân viên, gói `TASKS` | `tasks.ts` (tour trang, tự bật) |
-| `tsk` | `tasks-board` | Kéo việc trên Bảng việc | `/cong-viec` (Bảng việc là chế độ mặc định); đang ở thẻ Việc của một dự án thì chạy trên bảng của dự án | như trên | `tasks.ts` (tour trang, tự bật) |
-| `tsk` | `tasks-timeline` | Đổi hạn trên biểu đồ Tiến độ | `/cong-viec/du-an` (bước bấm mở dự án đầu tiên), chạy tiếp ở trang dự án; đang ở một dự án thì chạy thẳng | như trên | `tasks.ts` (`tasksProjectOpenTour` nửa đầu, `tasksTimelineTour` nửa sau) |
-| `tsk` | `tasks-sprints` | Xếp việc vào đợt | như trên; dự án chưa bật đợt thì tour giải thích | như trên | `tasks.ts` (`tasksProjectOpenTour`, `tasksSprintTour`) |
+| `tsk` | `tasks-my` | Làm việc được giao | `/cong-viec` (bước đầu chuyển về phạm vi Tôi làm, Bảng việc) | mọi nhân viên, gói `TASKS` | `tasks.ts` |
+| `tsk` | `tasks-board` | Kéo việc trên Bảng việc | `/cong-viec`, chạy trên phạm vi đang chọn (Bảng việc là chế độ mặc định) | như trên | `tasks.ts` |
+| `tsk` | `tasks-timeline` | Đổi hạn trên biểu đồ Tiến độ | `/cong-viec`, chạy trên phạm vi đang chọn; bước nối việc chỉ hiện ở phạm vi dự án với thành viên | như trên | `tasks.ts` (`tasksTimelineTour`) |
+| `tsk` | `tasks-sprints` | Xếp việc vào đợt | `/cong-viec/du-an` (bước bấm mở dự án đầu tiên, mở thẳng thẻ Đợt), chạy tiếp ở trang dự án; dự án chưa bật đợt thì tour giải thích | như trên | `tasks.ts` (`tasksProjectOpenTour`, `tasksSprintTour`) |
 | `tsk` | `tasks-recurrences` | Đặt việc định kỳ | `/cong-viec/dinh-ky` | như trên | `tasks.ts` (tour trang, tự bật) |
 | `tsk` | `kpi-my` | Xem KPI của tôi | `/kpi` | như trên; chưa có phiếu thì tour giải thích | `kpi.ts` (tour trang, tự bật) |
 | `ast` | `asset-list` | Quản lý tài sản | `/management/assets` | quản lý + `asset:read` | `asset-list.ts` (tour trang, tự bật) |
@@ -244,9 +244,9 @@ Mốc `data-tour` đang dùng:
 | `office/supplies.vue` (và `components/modules/office/SupplyContactPicker.vue`) | `supply-period-bar`, `supply-contact`, `supply-contact-pick`, `supply-contact-form` (popover neo nút Đổi), `supply-request-tabs` (thẻ phiếu đang đăng ký, hoặc nút Phiếu khác khi chỉ có một phiếu mở), `supply-copy-previous`, `supply-toolbar`, `supply-lines` (dòng đầu tiên của nhóm đầu: cả nhóm vài chục dòng thì ô sáng không chỉ được gì), `supply-custom`, `supply-footer` |
 | `office/rooms.vue` | `room-tabs`, `room-filters`, `room-calendar`, `room-book` |
 | `management/announcements/index.vue` | `ann-create-open`, `ann-search`, `ann-date`, `ann-reset`, `ann-row` (dòng đầu), `ann-status`, `ann-recall`, `ann-recall-menu` (ba mốc sau chỉ ở thông báo chưa thu hồi đầu tiên) |
-| `cong-viec/index.vue` (và `TaskFilterBar`, `TaskMyRow`, `TaskBoard`) | `task-create`, `task-review`, `task-groups`, `task-row` (dòng đầu), `task-board-tab`, `task-board`; bước kéo thẻ trỏ `[data-sortable-id]` |
+| `cong-viec/index.vue` (trang Công việc; và `TaskScopeBar`, `TaskFilterBar`, `TaskMyRow`, `TaskBoard`, `TaskTimeline`) | `task-create`, `task-scope` (thanh phạm vi, đầu hàng lọc), `task-review`, `task-row` (dòng đầu khối nghiệm thu), `task-board-tab`, `task-board`, `task-timeline`; bước kéo thẻ trỏ `[data-sortable-id]` |
 | `cong-viec/du-an/index.vue` | `project-card` (thẻ dự án đầu tiên) |
-| `cong-viec/du-an/[code].vue` (`TaskTimeline`, `TaskSprintPlanner`) | `task-timeline`, `task-sprint`, `task-backlog`, cùng các mốc bảng việc ở trên |
+| `cong-viec/du-an/[code].vue` (`TaskSprintPlanner`) | `task-sprint`, `task-backlog` |
 | `cong-viec/dinh-ky.vue` | `task-recurrence-create`, `task-recurrence-row` |
 | `cong-viec/bao-cao.vue` | `task-report-filters`, `task-report-table`, `task-report-export` |
 | `kpi/index.vue`, `kpi/danh-gia.vue` | `kpi-periods`, `kpi-review-list`, `kpi-next`; các bước còn lại trỏ `data-testid` `kpi-score`, `kpi-lines`, `kpi-feedback-box`, `kpi-submit-box` |
