@@ -29,6 +29,8 @@
 
 	const reason = ref('');
 	const quality = ref<number | null>(null);
+	/** Sao đang trỏ chuột: sáng từ sao 1 tới đây để xem trước mức sẽ chấm. */
+	const hoverQuality = ref<number | null>(null);
 	const dueDate = ref<string | undefined>(undefined);
 	const assignee = ref<number[]>([]);
 	const reviewer = ref<number[]>([]);
@@ -39,6 +41,7 @@
 	watch(dialog, req => {
 		reason.value = '';
 		quality.value = null;
+		hoverQuality.value = null;
 		touched.value = false;
 		dueDate.value = req?.kind === 'due' ? (req.presetDate ?? req.task.dueDate ?? undefined) : undefined;
 		assignee.value = req?.kind === 'reassign' ? [req.task.assignee.id] : [];
@@ -137,6 +140,9 @@
 
 	/** Chữ dưới năm sao của hộp Nghiệm thu, để người chấm biết mỗi mức nghĩa là gì. */
 	const QUALITY_LABELS = ['Kém', 'Chưa đạt', 'Đạt', 'Tốt', 'Rất tốt'] as const;
+
+	/** Mức đang hiện trên hàng sao: mức đang trỏ chuột, không trỏ thì mức đã chọn. */
+	const shownQuality = computed(() => hoverQuality.value ?? quality.value);
 
 	/**
 	 * Đổi người làm mà người nghiệm thu vẫn là người bị đổi đi (việc tự làm tự nghiệm thu, hoặc người cũ
@@ -279,7 +285,12 @@
 						<p class="text-sm text-gray-700 dark:text-gray-300">
 							Chấm chất lượng nếu muốn, không chấm vẫn nghiệm thu được.
 						</p>
-						<div class="flex gap-1" role="radiogroup" aria-label="Điểm chất lượng">
+						<div
+							class="flex w-full gap-1"
+							role="radiogroup"
+							aria-label="Điểm chất lượng"
+							@mouseleave="hoverQuality = null"
+						>
 							<button
 								v-for="n in 5"
 								:key="n"
@@ -288,17 +299,36 @@
 								:aria-checked="quality === n"
 								:aria-label="`${n} sao, ${QUALITY_LABELS[n - 1]}`"
 								:data-autofocus="n === 1 ? '' : undefined"
-								class="flex w-14 flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500"
-								:class="quality != null && n <= quality ? 'text-amber-500' : 'text-gray-300 hover:text-amber-400 dark:text-gray-600'"
+								class="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-lg px-1 py-2 transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500"
+								@mouseenter="hoverQuality = n"
 								@click="quality = quality === n ? null : n"
 							>
-								<Icon name="heroicons:star-solid" class="h-7 w-7" />
+								<span class="relative flex h-10 w-10 items-center justify-center">
+									<Icon
+										name="heroicons:star-solid"
+										class="h-10 w-10 transition-colors"
+										:class="{
+											'text-amber-500': shownQuality != null && n <= shownQuality,
+											'text-gray-300 dark:text-gray-600': shownQuality == null || n > shownQuality,
+										}"
+									/>
+									<span
+										class="absolute inset-0 flex items-center justify-center pt-1 text-xs font-bold"
+										:class="{
+											'text-white': shownQuality != null && n <= shownQuality,
+											'text-gray-600 dark:text-gray-300': shownQuality == null || n > shownQuality,
+										}"
+										aria-hidden="true"
+									>
+										{{ n }}
+									</span>
+								</span>
 								<span
-									class="text-[11px] leading-tight"
-									:class="quality === n ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400'"
+									class="whitespace-nowrap text-xs leading-tight"
+									:class="shownQuality === n ? 'font-semibold text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400'"
 									data-testid="task-quality-label"
 								>
-									{{ n }} {{ QUALITY_LABELS[n - 1] }}
+									{{ QUALITY_LABELS[n - 1] }}
 								</span>
 							</button>
 						</div>
