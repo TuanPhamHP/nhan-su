@@ -378,7 +378,6 @@
 			<UiPageHeader
 				title="Tài sản của tôi"
 				description="Thiết bị được cấp phát cho bạn, báo hỏng và báo mất bạn đã gửi, cùng dịch vụ bạn phụ trách."
-				tour="asset-my"
 			/>
 		</div>
 

@@ -52,9 +52,9 @@ describe('Công việc lô 1: chia nhóm Việc của tôi', () => {
 		expect(quickDueOptions('2026-11-24').map(o => o.label)).toEqual(['Hôm nay', 'Ngày mai', 'Thứ sáu này', 'Tuần sau']);
 	});
 
-	it('việc không có hạn: chữ "Chưa có hạn", màu thường, nằm nhóm cuối', () => {
+	it('việc không có hạn: chữ "Chưa có hạn nộp", màu thường, nằm nhóm cuối', () => {
 		const noDue = { dueDate: null, status: 'TODO' as const, overdue: false };
-		expect(taskDueText(noDue, '2026-11-26')).toBe('Chưa có hạn');
+		expect(taskDueText(noDue, '2026-11-26')).toBe('Chưa có hạn nộp');
 		expect(dueTone(noDue, '2026-11-26')).toBe('normal');
 		const g = groupMyTasks([noDue, t('2026-11-26')], '2026-11-26');
 		expect(g.noDue).toHaveLength(1);

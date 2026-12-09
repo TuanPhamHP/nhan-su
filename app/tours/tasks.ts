@@ -8,44 +8,36 @@ import type { TourDefinition } from '~/types/tour.types';
  * trang: bước đầu mỗi tour gọi hàm `show…` của trang để chuyển về đúng chỗ.
  */
 export interface TasksMyTourContext {
-	hasRows: () => boolean;
 	hasReview: () => boolean;
 	canCreate: () => boolean;
-	/** Chuyển Việc của tôi về chế độ Danh sách, thẻ Tôi làm. */
-	showList: () => void;
+	/** Chuyển trang Công việc về phạm vi Tôi làm. */
+	showMine: () => void;
 }
 
-/** "Làm việc được giao" ở Việc của tôi. */
+/** "Làm việc được giao" ở trang Công việc. */
 export function tasksMyTour(ctx: TasksMyTourContext): TourDefinition {
 	return {
 		id: 'tasks-my',
-		version: 1,
+		version: 3,
 		steps: [
 			{
-				id: 'intro',
-				title: 'Việc của tôi',
-				body: 'Đây là mọi việc bạn làm, việc bạn giao và việc bạn theo dõi, xếp theo hạn.',
-				onEnter: () => ctx.showList(),
+				id: 'scope',
+				target: '[data-tour="task-scope"]',
+				title: 'Một trang cho mọi việc',
+				body: 'Chọn xem việc **Tôi làm**, **Tôi giao**, **Tôi theo dõi**, **Tôi nghiệm thu**, việc của phòng bạn, hoặc chọn một dự án ở ô bên cạnh.',
+				onEnter: () => ctx.showMine(),
 			},
 			{
-				id: 'groups',
-				target: '[data-tour="task-groups"]',
-				title: 'Việc của bạn',
-				body: 'Việc chia theo hạn: **Quá hạn**, **Hôm nay**, **Sắp tới**, **Sau đó**. Làm từ trên xuống là kịp.',
-				when: () => ctx.hasRows(),
-			},
-			{
-				id: 'row-action',
-				target: '[data-tour="task-row"]',
-				title: 'Làm xong thì bấm luôn',
-				body: 'Làm xong bấm **Báo xong** ngay trên dòng, người giao sẽ nghiệm thu.',
-				when: () => ctx.hasRows(),
+				id: 'board',
+				target: '[data-tour="task-board"]',
+				title: 'Làm xong thì kéo qua cột',
+				body: 'Mỗi cột là một trạng thái. Làm xong kéo thẻ sang **Chờ nghiệm thu**, người giao sẽ nghiệm thu.',
 			},
 			{
 				id: 'review',
 				target: '[data-tour="task-review"]',
 				title: 'Chờ bạn nghiệm thu',
-				body: 'Việc người khác báo xong cho bạn nằm ở đây. Ổn thì **Nghiệm thu**, chưa ổn thì **Trả lại** kèm lý do.',
+				body: 'Dòng này nhắc số việc người khác báo xong cho bạn. Bấm **Mở danh sách** để xem hết, mở từng việc rồi **Nghiệm thu** hoặc **Trả lại** kèm lý do.',
 				when: () => ctx.hasReview(),
 			},
 			{
@@ -56,10 +48,10 @@ export function tasksMyTour(ctx: TasksMyTourContext): TourDefinition {
 				when: () => ctx.canCreate(),
 			},
 			{
-				id: 'board',
+				id: 'views',
 				target: '[data-tour="task-board-tab"]',
-				title: 'Bảng việc',
-				body: 'Thích kéo thẻ qua cột thì chuyển sang **Bảng việc**.',
+				title: 'Đổi cách xem',
+				body: 'Gạt sang **Danh sách** để xem việc theo dòng, hoặc mở thẻ **Tiến độ**, **Lịch** ở trên. Bộ lọc giữ nguyên.',
 			},
 		],
 	};
@@ -128,7 +120,7 @@ export function tasksProjectOpenTour(id: string, ctx: TasksProjectOpenTourContex
 }
 
 /** "Đổi hạn trên biểu đồ Tiến độ", ở thẻ Việc của một dự án. */
-export function tasksTimelineTour(ctx: { showTimeline: () => void }): TourDefinition {
+export function tasksTimelineTour(ctx: { showTimeline: () => void; canLink?: () => boolean }): TourDefinition {
 	return {
 		id: 'tasks-timeline',
 		version: 1,
@@ -149,6 +141,8 @@ export function tasksTimelineTour(ctx: { showTimeline: () => void }): TourDefini
 				id: 'link',
 				title: 'Nối việc phải chờ',
 				body: 'Kéo chấm tròn cuối thanh này thả lên thanh khác: việc kia sẽ chờ việc này. Đường nối đỏ là việc trước đang trễ.',
+				// Nối việc chỉ có khi đang xem một dự án và là thành viên của dự án đó.
+				when: () => ctx.canLink?.() ?? true,
 			},
 		],
 	};
@@ -208,7 +202,7 @@ export function tasksReportTour(ctx: { showProgress: () => void }): TourDefiniti
 				id: 'filters',
 				target: '[data-tour="task-report-filters"]',
 				title: 'Chọn khoảng và phạm vi',
-				body: 'Chọn khoảng ngày, phòng hoặc dự án. Việc tính theo hạn ban đầu nằm trong khoảng.',
+				body: 'Chọn khoảng ngày, phòng hoặc dự án. Việc tính theo hạn nộp ban đầu nằm trong khoảng.',
 				onEnter: () => ctx.showProgress(),
 			},
 			{
@@ -244,7 +238,7 @@ export function tasksRecurrenceTour(ctx: { canCreate: () => boolean; hasRows: ()
 				id: 'row',
 				target: '[data-tour="task-recurrence-row"]',
 				title: 'Lần tới',
-				body: 'Mỗi dòng ghi hạn lần tới và ngày việc hiện ra. Bấm vào để xem năm hạn sắp tới.',
+				body: 'Mỗi dòng ghi hạn nộp lần tới và ngày việc hiện ra. Bấm vào để xem năm hạn nộp sắp tới.',
 				when: () => ctx.hasRows(),
 			},
 			{

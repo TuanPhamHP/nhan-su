@@ -10,6 +10,7 @@
 	import TaskPriorityBadge from '~/components/modules/tasks/TaskPriorityBadge.vue';
 	import TaskQuickCreate from '~/components/modules/tasks/TaskQuickCreate.vue';
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
+	import TaskBadgeSelect from '~/components/modules/tasks/TaskBadgeSelect.vue';
 	import { TASK_PROJECT_CONTEXT, useTaskDetailCache } from '~/composables/useTaskDetailCache';
 	import type { TaskProjectBits } from '~/composables/useTaskDetailCache';
 	import { useAuthStore } from '~/stores/auth';
@@ -42,6 +43,7 @@
 		primaryActions,
 		lateBlockerText,
 		shortDate,
+		subtaskBlockReason,
 		TASK_HINTS,
 		taskDueText,
 		taskErrorInfo,
@@ -117,7 +119,7 @@
 		if (result.ok) {
 			setTask(result.task);
 			activityRef.value?.historyChanged();
-		} else if (result.conflict) {
+		} else if (result.conflict || result.stale) {
 			load(true);
 		}
 	}
@@ -134,6 +136,8 @@
 	}
 
 	const primary = computed(() => (task.value && !readOnly.value ? primaryActions(task.value.allowedActions) : []));
+	/** Nút báo xong, nghiệm thu, đóng việc, mở lại bị ẩn vì luật việc cha và việc con: câu của máy chủ, hiện dưới hàng nút. */
+	const blockReason = computed(() => (task.value && !readOnly.value ? subtaskBlockReason(task.value) : null));
 
 	// ─── Realtime ────────────────────────────────────────────────────────────
 	const { subscribe } = useTaskRealtime();
@@ -318,8 +322,14 @@
 
 	// ─── Việc phụ ───────────────────────────────────────────────────────────
 	const showSubtaskForm = ref(false);
+	/** Việc đang Chờ nghiệm thu: hỏi lại trước khi thêm việc phụ, vì việc sẽ về Đang làm (bridge mục 3.3a). */
+	function confirmSubtask(): Promise<boolean> {
+		return task.value ? actions.confirmAddChild(task.value) : Promise.resolve(true);
+	}
 	function onSubtaskCreated() {
+		// Việc có thể vừa tự về Đang làm: tải lại cả nút lẫn nhật ký.
 		load(true);
+		activityRef.value?.historyChanged();
 	}
 
 	// ─── File ───────────────────────────────────────────────────────────────
@@ -371,11 +381,35 @@
 	// ─── Người theo dõi ─────────────────────────────────────────────────────
 	const me = computed(() => authStore.user?.id ?? 0);
 	const iWatch = computed(() => !!task.value?.watchers.some(w => w.id === me.value));
+
+	/**
+	 * Người giao, người thực hiện, người nghiệm thu luôn theo dõi việc: máy chủ gửi tin theo vai cho họ và
+	 * đưa họ vào kênh thời gian thực cùng người theo dõi. Họ không nằm trong `watchers` (ghi vào thì ngăn Tôi
+	 * theo dõi lặp lại việc mình làm, mình giao, và đổi người làm thì người cũ kẹt lại), nên ô Người theo dõi
+	 * hiện họ trước, gộp một người nhiều vai thành một dòng, không có nút bỏ.
+	 */
+	const roleFollowers = computed(() => {
+		const t = task.value;
+		if (!t) return [];
+		const rows: Array<{ id: number; fullName: string; avatarUrl: string | null; roles: string[] }> = [];
+		const add = (p: typeof t.assignee, role: string) => {
+			const row = rows.find(r => r.id === p.id);
+			if (row) row.roles.push(role);
+			else rows.push({ id: p.id, fullName: p.fullName, avatarUrl: p.avatarUrl ?? null, roles: [role] });
+		};
+		add(t.assigner, 'giao');
+		add(t.assignee, 'làm');
+		add(t.reviewer, 'nghiệm thu');
+		return rows;
+	});
+	const roleIds = computed(() => new Set(roleFollowers.value.map(r => r.id)));
+	/** Người theo dõi thêm, trừ người đã theo dõi sẵn nhờ vai. */
+	const extraWatchers = computed(() => task.value?.watchers.filter(w => !roleIds.value.has(w.id)) ?? []);
 	const addingWatchers = ref(false);
 	const watcherPick = ref<number[]>([]);
 	const people = computed<PickablePerson[]>(() =>
 		taskPickablePeople(
-			employees.value.filter(e => !task.value?.watchers.some(w => w.id === e.id)),
+			employees.value.filter(e => !roleIds.value.has(e.id) && !task.value?.watchers.some(w => w.id === e.id)),
 			departments.value,
 		),
 	);
@@ -666,6 +700,15 @@
 						/>
 					</div>
 				</div>
+				<!-- Vì sao không có nút Báo xong, Nghiệm thu, Đóng việc, Mở lại: luật việc cha và việc con (bridge mục 3.3a). -->
+				<p
+					v-if="blockReason"
+					class="mt-2 flex items-start gap-1.5 text-sm text-amber-800 dark:text-amber-300"
+					data-testid="task-block-reason"
+				>
+					<Icon name="heroicons:information-circle" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+					<span>{{ blockReason }}</span>
+				</p>
 
 				<!-- Phiếu xin dời hạn đang chờ (bridge mục 25): người xin huỷ được, người có quyền đổi hạn duyệt ngay ở đây. -->
 				<div
@@ -711,9 +754,16 @@
 
 			<!-- Thân khung: cuộn riêng, ô bình luận dính đáy -->
 			<div class="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5" data-testid="task-detail-body">
-				<div class="grid gap-5 py-4" :class="mode === 'page' ? 'lg:grid-cols-[minmax(0,1fr)_16rem]' : 'sm:grid-cols-[minmax(0,1fr)_13rem]'">
-					<!-- Cột thông tin: màn hẹp lên trên -->
-					<aside class="space-y-3 text-sm sm:order-2" aria-label="Thông tin việc">
+				<div class="grid gap-5 py-4" :class="mode === 'page' ? 'lg:grid-cols-[minmax(0,1fr)_17rem]' : 'sm:grid-cols-[minmax(0,1fr)_14rem]'">
+					<!--
+						Cột thông tin: màn hẹp lên trên. Hai cột đứng cạnh nhau thì có đường kẻ mờ bên trái ngăn với
+						phần mô tả, việc phụ; cột rộng thêm đúng phần đệm `pl-4` để tên người không bị cắt thêm.
+					-->
+					<aside
+						class="space-y-3 border-gray-200/70 text-sm sm:order-2 dark:border-gray-700/60"
+						:class="mode === 'page' ? 'lg:border-l lg:pl-4' : 'sm:border-l sm:pl-4'"
+						aria-label="Thông tin việc"
+					>
 						<dl class="space-y-3">
 							<div>
 								<dt class="text-xs text-gray-500 dark:text-gray-400">Người thực hiện</dt>
@@ -737,82 +787,6 @@
 									<span class="text-gray-900 dark:text-gray-100">{{ task.reviewer.fullName }}</span>
 								</dd>
 							</div>
-							<div>
-								<dt class="text-xs text-gray-500 dark:text-gray-400">Hạn</dt>
-								<dd class="mt-1" data-testid="task-due">
-									<span :class="DUE_TONE_CLASS[dueTone(task, today)]">
-										<template v-if="!task.dueDate">{{ taskDueText(task, today) }}</template>
-									<template v-else>
-										{{ shortDate(task.dueDate, today) }}<template v-if="taskDueText(task, today) !== shortDate(task.dueDate, today)"> · {{ taskDueText(task, today) }}</template>
-									</template>
-									</span>
-									<button
-										v-if="task.permissions.changeDue && !readOnly"
-										type="button"
-										class="ml-2 text-xs text-brand-600 hover:underline dark:text-brand-400"
-										data-testid="task-change-due"
-										@click="changeDue"
-									>
-										{{ task.dueDate ? 'Đổi hạn' : 'Đặt hạn' }}
-									</button>
-									<button
-										v-else-if="task.permissions.requestDue && !readOnly && !task.pendingDueRequest"
-										type="button"
-										class="ml-2 text-xs text-brand-600 hover:underline dark:text-brand-400"
-										data-testid="task-request-due"
-										@click="requestDue"
-									>
-										Xin dời hạn
-									</button>
-									<p v-if="task.dueChangeCount" class="mt-0.5 text-xs text-amber-700 dark:text-amber-400">
-										hạn ban đầu {{ shortDate(task.originalDueDate, today) }}, đã đổi {{ task.dueChangeCount }} lần
-									</p>
-									<ul v-if="task.dueChanges.length" class="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
-										<li v-for="(d, i) in task.dueChanges" :key="i">
-											{{ shortDate(d.oldDueDate, today) }} sang {{ shortDate(d.newDueDate, today) }}: {{ d.reason }} ({{ d.changedBy.fullName }})
-										</li>
-									</ul>
-								</dd>
-							</div>
-							<div v-if="task.startDate">
-								<dt class="text-xs text-gray-500 dark:text-gray-400">Ngày bắt đầu</dt>
-								<dd class="mt-1 text-gray-900 dark:text-gray-100">{{ shortDate(task.startDate, today) }}</dd>
-							</div>
-							<div class="grid grid-cols-2 gap-3">
-								<div>
-									<dt class="text-xs text-gray-500 dark:text-gray-400">Ưu tiên</dt>
-									<dd class="mt-1">
-										<select
-											v-if="task.permissions.edit && !readOnly"
-											:value="task.priority"
-											aria-label="Ưu tiên"
-											class="w-full cursor-pointer rounded-md border-0 py-1 pl-2 pr-7 text-xs font-medium ring-1 ring-inset focus:outline-none focus:ring-2 focus:ring-brand-500 [&>option]:bg-white [&>option]:text-gray-900 dark:[&>option]:bg-gray-800 dark:[&>option]:text-gray-100"
-											:class="PRIORITY_TONE[task.priority].badge"
-											@change="e => onPriority((e.target as HTMLSelectElement).value)"
-										>
-											<option v-for="(label, key) in PRIORITY_LABELS" :key="key" :value="key">{{ label }}</option>
-										</select>
-										<TaskPriorityBadge v-else :priority="task.priority" />
-									</dd>
-								</div>
-								<div>
-									<dt class="text-xs text-gray-500 dark:text-gray-400" title="Điểm khối lượng: việc càng nặng điểm càng cao">Điểm</dt>
-									<dd class="mt-1">
-										<select
-											v-if="task.permissions.edit && !readOnly"
-											:value="task.points ?? ''"
-											aria-label="Điểm khối lượng"
-											class="w-full rounded-md border border-gray-200 bg-white px-1.5 py-1 text-xs dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
-											@change="e => onPoints((e.target as HTMLSelectElement).value)"
-										>
-											<option value="">Chưa có</option>
-											<option v-for="p in POINT_SCALE" :key="p" :value="p">{{ p }}</option>
-										</select>
-										<span v-else class="text-gray-900 dark:text-gray-100">{{ task.points ?? 'Chưa có' }}</span>
-										<span v-if="subtaskDone.total" class="mt-0.5 block text-[11px] text-gray-500">việc phụ {{ subtaskDone.points }} điểm</span>
-									</dd>
-								</div>
-							</div>
 							<div v-if="task.qualityScore">
 								<dt class="text-xs text-gray-500 dark:text-gray-400">Chất lượng</dt>
 								<dd class="mt-1 text-amber-500" :aria-label="`${task.qualityScore} sao`">
@@ -825,8 +799,17 @@
 									<button v-if="task.permissions.manageWatchers && !readOnly" type="button" class="text-brand-600 hover:underline dark:text-brand-400" @click="openWatcherPicker">Thêm</button>
 								</dt>
 								<dd class="mt-1 space-y-1">
-									<p v-if="!task.watchers.length" class="text-xs text-gray-400">Chưa có ai</p>
-									<div v-for="w in task.watchers" :key="w.id" class="flex items-center gap-2">
+									<div
+										v-for="r in roleFollowers"
+										:key="`role-${r.id}`"
+										class="flex items-center gap-2"
+										title="Theo dõi sẵn vì có vai trong việc này, luôn nhận tin"
+									>
+										<CommonAppAvatar :src="r.avatarUrl" :name="r.fullName" size="xs" />
+										<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">{{ r.fullName }}</span>
+										<span class="shrink-0 text-xs text-gray-400">{{ r.roles.join(', ') }}</span>
+									</div>
+									<div v-for="w in extraWatchers" :key="w.id" class="flex items-center gap-2">
 										<CommonAppAvatar :src="w.avatarUrl" :name="w.fullName" size="xs" />
 										<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">{{ w.fullName }}</span>
 										<button
@@ -844,7 +827,7 @@
 										<CommonAppButton size="sm" :disabled="!watcherPick.length" @click="addWatchers">Thêm người theo dõi</CommonAppButton>
 									</div>
 									<button
-										v-if="!readOnly && task.assignee.id !== me && task.assigner.id !== me"
+										v-if="!readOnly && !roleIds.has(me)"
 										type="button"
 										class="text-xs text-brand-600 hover:underline dark:text-brand-400"
 										@click="toggleWatch"
@@ -858,23 +841,23 @@
 								<dd class="mt-1 text-gray-900 dark:text-gray-100">{{ task.project.name }}</dd>
 							</div>
 							<div v-if="task.project && !task.parent && (task.group || projectGroups.length)">
-								<dt class="text-xs text-gray-500 dark:text-gray-400" :title="TASK_HINTS.group">Nhóm việc</dt>
+								<dt class="text-xs text-gray-500 dark:text-gray-400" :title="TASK_HINTS.group">Giai đoạn</dt>
 								<dd class="mt-1">
 									<select
 										v-if="canEditPlacement && projectGroups.length"
 										:value="task.group?.id ?? ''"
-										aria-label="Nhóm việc"
+										aria-label="Giai đoạn"
 										data-testid="task-detail-group"
 										class="w-full rounded-md border border-gray-200 bg-white px-1.5 py-1 text-xs dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
 										@change="e => onGroup((e.target as HTMLSelectElement).value)"
 									>
-										<option value="">Chưa có nhóm</option>
+										<option value="">Chưa có giai đoạn</option>
 										<option v-if="task.group && !editableGroups.some(g => g.id === task!.group!.id)" :value="task.group.id" disabled>
 											{{ task.group.name }} (đã cất)
 										</option>
 										<option v-for="g in editableGroups" :key="g.id" :value="g.id">{{ g.name }}</option>
 									</select>
-									<span v-else class="text-gray-900 dark:text-gray-100" data-testid="task-detail-group-text">{{ task.group?.name ?? 'Chưa có nhóm' }}</span>
+									<span v-else class="text-gray-900 dark:text-gray-100" data-testid="task-detail-group-text">{{ task.group?.name ?? 'Chưa có giai đoạn' }}</span>
 								</dd>
 							</div>
 							<div v-if="task.project && !task.parent && (task.sprint || useSprints)">
@@ -930,6 +913,7 @@
 									v-model="descDraft"
 									placeholder="Mô tả việc cần làm, kết quả mong đợi"
 									no-headings
+									compact
 									autofocus
 									submit-on-mod-enter
 									@submit="saveDesc"
@@ -959,6 +943,93 @@
 								</template>
 								<p v-else class="text-sm text-gray-400">{{ canEditDesc ? 'Bấm để thêm mô tả' : 'Chưa có mô tả.' }}</p>
 							</div>
+						</section>
+
+						<!--
+							Hạn nộp, ưu tiên, điểm: ngay dưới mô tả, cùng một hàng, mỗi ô nhãn nhỏ ở trên, giá trị ở dưới (cao 24px
+							như nhãn trạng thái). Lịch sử đổi hạn nằm dưới cả hàng vì có thể dài.
+						-->
+						<section aria-label="Hạn nộp, ưu tiên và điểm" data-testid="task-priority-points">
+							<div class="flex flex-wrap gap-x-8 gap-y-3">
+								<div>
+									<p class="text-xs text-gray-500 dark:text-gray-400">Hạn nộp</p>
+									<div class="mt-1 flex h-6 items-center gap-1.5 text-sm" data-testid="task-due">
+										<span :class="DUE_TONE_CLASS[dueTone(task, today)]">
+											<template v-if="!task.dueDate">{{ taskDueText(task, today) }}</template>
+											<template v-else>
+												{{ shortDate(task.dueDate, today)
+												}}<template v-if="taskDueText(task, today) !== shortDate(task.dueDate, today)"> · {{ taskDueText(task, today) }}</template>
+											</template>
+										</span>
+										<button
+											v-if="task.permissions.changeDue && !readOnly"
+											type="button"
+											class="inline-flex h-6 w-6 items-center justify-center rounded-md bg-brand-50 text-brand-600 transition-colors hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-brand-900/30 dark:text-brand-300 dark:hover:bg-brand-900/50"
+											:title="task.dueDate ? 'Đổi hạn' : 'Đặt hạn'"
+											:aria-label="task.dueDate ? 'Đổi hạn' : 'Đặt hạn'"
+											data-testid="task-change-due"
+											@click="changeDue"
+										>
+											<Icon name="heroicons:calendar-days" class="h-4 w-4" aria-hidden="true" />
+										</button>
+										<button
+											v-else-if="task.permissions.requestDue && !readOnly && !task.pendingDueRequest"
+											type="button"
+											class="text-xs text-brand-600 hover:underline dark:text-brand-400"
+											data-testid="task-request-due"
+											@click="requestDue"
+										>
+											Xin dời hạn
+										</button>
+									</div>
+								</div>
+								<div v-if="task.startDate">
+									<p class="text-xs text-gray-500 dark:text-gray-400">Bắt đầu</p>
+									<p class="mt-1 flex h-6 items-center text-sm text-gray-900 dark:text-gray-100">{{ shortDate(task.startDate, today) }}</p>
+								</div>
+								<div>
+									<p class="text-xs text-gray-500 dark:text-gray-400">Ưu tiên</p>
+									<div class="mt-1 w-32">
+										<TaskBadgeSelect
+											v-if="task.permissions.edit && !readOnly"
+											:value="task.priority"
+											:options="Object.entries(PRIORITY_LABELS).map(([value, label]) => ({ value, label }))"
+											:tone="PRIORITY_TONE[task.priority].badge"
+											aria-label="Ưu tiên"
+											@change="onPriority"
+										/>
+										<TaskPriorityBadge v-else :priority="task.priority" fill />
+									</div>
+								</div>
+								<div>
+									<p class="text-xs text-gray-500 dark:text-gray-400" title="Điểm khối lượng: việc càng nặng điểm càng cao">Điểm</p>
+									<div class="mt-1 flex items-center gap-2">
+										<div class="w-28">
+											<UiSelect
+												v-if="task.permissions.edit && !readOnly"
+												size="mini"
+												tone="bg-white text-gray-700 ring-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:ring-gray-700"
+												:model-value="task.points == null ? '' : String(task.points)"
+												:options="[{ value: '', label: 'Chưa có' }, ...POINT_SCALE.map(p => ({ value: String(p), label: `${p} điểm` }))]"
+												aria-label="Điểm khối lượng"
+												@update:model-value="v => onPoints(v == null ? '' : String(v))"
+											/>
+											<span v-else class="flex h-6 items-center text-sm text-gray-900 dark:text-gray-100">{{
+												task.points == null ? 'Chưa có' : `${task.points} điểm`
+											}}</span>
+										</div>
+										<span v-if="subtaskDone.total" class="text-xs text-gray-500">việc phụ {{ subtaskDone.points }} điểm</span>
+									</div>
+								</div>
+							</div>
+							<p v-if="task.dueChangeCount" class="mt-2 text-xs text-amber-700 dark:text-amber-400">
+								Hạn nộp ban đầu {{ shortDate(task.originalDueDate, today) }}, đã đổi {{ task.dueChangeCount }} lần
+							</p>
+							<ul v-if="task.dueChanges.length" class="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
+								<li v-for="(d, i) in task.dueChanges" :key="i">
+									{{ shortDate(d.oldDueDate, today) }} sang {{ shortDate(d.newDueDate, today) }}: {{ d.reason }} ({{ d.changedBy.fullName }})
+								</li>
+							</ul>
 						</section>
 
 						<!-- Việc phụ -->
@@ -996,6 +1067,7 @@
 									:default-assignee-id="task.assignee.id"
 									:default-due-date="task.dueDate"
 									placeholder="Tiêu đề việc phụ"
+									:before-create="confirmSubtask"
 									@created="onSubtaskCreated"
 								/>
 							</div>
@@ -1038,7 +1110,7 @@
 										>
 											<span class="text-xs font-semibold text-gray-500">{{ r.code }}</span>
 											<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">{{ r.title }}</span>
-											<span class="text-xs text-gray-500">{{ r.dueDate ? `hạn ${shortDate(r.dueDate, today)}` : 'chưa có hạn' }}</span>
+											<span class="text-xs text-gray-500">{{ r.dueDate ? `hạn nộp ${shortDate(r.dueDate, today)}` : 'chưa có hạn nộp' }}</span>
 										</button>
 									</li>
 								</ul>
@@ -1163,14 +1235,22 @@
 							</ul>
 							<p v-else-if="!showUpload" class="mt-2 text-sm text-gray-400">Chưa có file.</p>
 						</section>
-
-						<TaskActivity
-							ref="activityRef"
-							:task="task"
-							:disabled="readOnly"
-							:composer-to="`#${composerId}`"
-							@task-changed="setTask" @open-file="openFile" />
 					</div>
+				</div>
+
+				<!--
+					Hoạt động nằm dưới cả hai cột, rộng hết khung, ngay trên ô bình luận dính đáy: đọc bình luận và gõ
+					trả lời ở cùng một chỗ, không bị kẹt trong cột trái cách xa ô gõ.
+				-->
+				<div class="border-t border-gray-200/70 py-4 dark:border-gray-700/60">
+					<TaskActivity
+						ref="activityRef"
+						:task="task"
+						:disabled="readOnly"
+						:composer-to="`#${composerId}`"
+						@task-changed="setTask"
+						@open-file="openFile"
+					/>
 				</div>
 			</div>
 			<footer

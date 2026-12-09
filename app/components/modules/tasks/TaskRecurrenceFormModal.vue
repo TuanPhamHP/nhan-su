@@ -122,7 +122,7 @@
 		taskPickablePeople(employees.value, departments.value),
 	);
 	const projectOptions = computed(() => [
-		{ value: '', label: 'Việc lẻ (không thuộc dự án)' },
+		{ value: '', label: 'Không thuộc dự án' },
 		...projects.value.map(p => ({ value: String(p.id), label: `${p.code} · ${p.name}` })),
 	]);
 	const frequencyOptions = Object.entries(FREQUENCY_LABELS).map(([value, label]) => ({ value, label }));
@@ -360,7 +360,7 @@
 						</div>
 						<p class="rounded-lg bg-teal-50 px-3 py-2 text-sm text-teal-800 dark:bg-teal-900/20 dark:text-teal-200" data-testid="rec-summary">
 							{{ summary }}<template v-if="leadDays">, hiện trước {{ leadDays }} ngày</template>.
-							<span class="block text-xs text-teal-700 dark:text-teal-300">Lưu xong bạn sẽ thấy năm hạn sắp tới.</span>
+							<span class="block text-xs text-teal-700 dark:text-teal-300">Lưu xong bạn sẽ thấy năm hạn nộp sắp tới.</span>
 						</p>
 					</fieldset>
 

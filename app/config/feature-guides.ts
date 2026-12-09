@@ -180,7 +180,7 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		title: 'Kéo việc trên Bảng việc',
 		description: 'Đổi trạng thái việc bằng cách kéo thẻ sang cột khác.',
 		// Đang ở thẻ Việc của một dự án thì chạy luôn trên bảng của dự án đó.
-		to: '/cong-viec?mode=board',
+		to: '/cong-viec',
 		access: { module: 'TASKS' },
 	},
 	{
@@ -189,8 +189,8 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		audience: 'staff',
 		title: 'Đổi hạn trên biểu đồ Tiến độ',
 		description: 'Kéo thanh việc để đổi hạn và nối hai việc phải chờ nhau.',
-		// Tiến độ chỉ có trong dự án: bắt đầu ở danh sách Dự án với bước mở dự án đầu tiên.
-		to: '/cong-viec/du-an',
+		// Tiến độ có ở mọi phạm vi của trang Công việc; nối việc chỉ có khi đang xem một dự án.
+		to: '/cong-viec',
 		access: { module: 'TASKS' },
 	},
 	{
@@ -265,6 +265,16 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		audience: 'manage',
 		title: 'Quản lý tài sản',
 		description: 'Xem nhanh, tìm tài sản và thêm tài sản mới.',
+		to: '/management/assets',
+		access: { management: true, permission: 'asset:read', module: 'ASSET' },
+	},
+	{
+		tourId: 'asset-detail',
+		app: 'ast',
+		audience: 'manage',
+		title: 'Xem chi tiết tài sản',
+		description: 'Mở một tài sản, xem ai đang giữ, lịch sử và các tác vụ cấp phát, thu hồi.',
+		// Bắt đầu ở danh sách với bước bấm mở một tài sản; đang ở trang chi tiết thì chạy thẳng ở đó.
 		to: '/management/assets',
 		access: { management: true, permission: 'asset:read', module: 'ASSET' },
 	},

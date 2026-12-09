@@ -96,7 +96,7 @@
 								<span class="min-w-0 flex-1">
 									<span class="block truncate text-sm text-gray-900 dark:text-gray-100">{{ t.title }}</span>
 									<span class="text-xs text-gray-500">
-										{{ t.assignee.fullName }} · {{ t.dueDate ? `hạn ${shortDate(t.dueDate, today)}` : 'chưa có hạn' }}<template v-if="t.dueChangeCount && t.originalDueDate"> (ban đầu {{ shortDate(t.originalDueDate, today) }})</template>
+										{{ t.assignee.fullName }} · {{ t.dueDate ? `hạn nộp ${shortDate(t.dueDate, today)}` : 'chưa có hạn nộp' }}<template v-if="t.dueChangeCount && t.originalDueDate"> (ban đầu {{ shortDate(t.originalDueDate, today) }})</template>
 										· {{ t.points == null ? 'chưa có điểm' : `${t.points} điểm` }}<template v-if="t.qualityScore"> · {{ t.qualityScore }} sao</template>
 									</span>
 								</span>

@@ -224,7 +224,7 @@
 						<p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
 							{{ r.assignee.fullName }}<span v-if="r.assignee.inactive" class="text-rose-600"> (đã nghỉ)</span>
 							· {{ r.points }} điểm
-							<template v-if="r.isActive && r.nextDueDate"> · hạn tới {{ shortDate(r.nextDueDate, today) }}, hiện từ {{ shortDate(r.nextAppearDate, today) }}</template>
+							<template v-if="r.isActive && r.nextDueDate"> · hạn nộp tới {{ shortDate(r.nextDueDate, today) }}, hiện từ {{ shortDate(r.nextAppearDate, today) }}</template>
 							· đã giao {{ r.taskCount }} lần
 						</p>
 						<p v-if="!r.isActive && r.pausedReason" class="mt-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="recurrence-paused-reason">

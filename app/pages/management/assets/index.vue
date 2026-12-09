@@ -14,7 +14,7 @@
 	} from '~/utils/asset.utils';
 	import { formatDate } from '~/utils/date';
 	import { useAuthStore } from '~/stores/auth';
-	import { assetListTour } from '~/tours/asset-list';
+	import { assetDetailOpenTour, assetListTour } from '~/tours/asset-list';
 	import {
 		ASSET_KIND_LABELS,
 		ASSET_STATUS_LABELS,
@@ -491,11 +491,18 @@
 			}),
 		() => canUse('ASSET') && !loading.value && !loadError.value,
 	);
+	useGuideTour('asset-detail', () => assetDetailOpenTour({ hasAssets: () => assets.value.length > 0 }));
+
+	const tour = useTour();
+	/** Đổi trang là tour tắt: đang chạy "Xem chi tiết tài sản" thì xếp hàng chờ để trang chi tiết chạy tiếp. */
+	function handOffTour() {
+		if (tour.state.value?.tour.id === 'asset-detail') tour.pending.value = 'asset-detail';
+	}
 </script>
 
 <template>
 	<div class="space-y-5 pb-40 sm:pb-24">
-		<UiPageHeader title="Quản lý tài sản" :description="pageDescription" tour="asset-list">
+		<UiPageHeader title="Quản lý tài sản" :description="pageDescription">
 				<CommonAppButton
 					v-if="canPrintLabels"
 					variant="outline"
@@ -628,7 +635,7 @@
 
 			<!-- Thẻ trên điện thoại: bảng bảy cột bóp vào 390 px thì chữ bẻ vụn và phải vuốt ngang (M4). -->
 			<ul v-else data-tour="asset-list" class="divide-y divide-gray-100 sm:hidden dark:divide-gray-800">
-				<li v-for="asset in assets" :key="asset.id" class="flex items-start">
+				<li v-for="(asset, idx) in assets" :key="asset.id" class="flex items-start">
 					<label
 						v-if="canPrintLabels"
 						class="flex min-h-11 min-w-11 flex-shrink-0 cursor-pointer items-start justify-center pl-3 pt-4"
@@ -641,7 +648,12 @@
 							@change="toggleSelected(asset.id)"
 						/>
 					</label>
-					<NuxtLink :to="`/management/assets/${asset.id}`" class="block min-w-0 flex-1 space-y-1.5 p-4 active:bg-gray-50 dark:active:bg-gray-800/40">
+					<NuxtLink
+						:to="`/management/assets/${asset.id}`"
+						:data-tour="idx === 0 ? 'asset-row-open' : undefined"
+						class="block min-w-0 flex-1 space-y-1.5 p-4 active:bg-gray-50 dark:active:bg-gray-800/40"
+						@click="handOffTour"
+					>
 						<div class="flex items-start justify-between gap-2">
 							<div class="min-w-0">
 								<p class="font-medium text-gray-900 dark:text-white">{{ asset.name }}</p>
@@ -737,7 +749,9 @@
 									</svg>
 									<NuxtLink
 										:to="`/management/assets/${asset.id}`"
+										:data-tour="asset.id === assets[0]?.id ? 'asset-row-open' : undefined"
 										class="font-medium text-gray-900 hover:text-brand-600 dark:text-white dark:hover:text-brand-400"
+										@click="handOffTour"
 									>
 										{{ asset.name }}
 									</NuxtLink>

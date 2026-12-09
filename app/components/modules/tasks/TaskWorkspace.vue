@@ -21,9 +21,10 @@
 	import { taskErrorInfo } from '~/utils/tasks.utils';
 
 	/**
-	 * Bốn chế độ xem Danh sách, Bảng việc, Tiến độ, Lịch trên cùng một tập việc, dùng chung một thanh
-	 * lọc (UI-04 dự án, UI-05 việc của phòng). Đổi chế độ xem giữ nguyên bộ lọc; bộ lọc nằm trên đường
-	 * dẫn và được nhớ theo `storageKey` (mỗi dự án một khoá).
+	 * Bốn chế độ xem Danh sách, Bảng việc (hai kiểu của thẻ Việc), Tiến độ, Lịch trên cùng một tập việc, dùng
+	 * chung một thanh lọc. Trang Công việc dùng nó cho mọi phạm vi (Tôi làm, Tôi giao, Tôi theo dõi, Phòng, Dự án), phạm
+	 * vi nằm trong `base`. Đổi chế độ xem giữ nguyên bộ lọc; bộ lọc nằm trên đường dẫn và được nhớ theo
+	 * `storageKey` (mỗi phạm vi một khoá).
 	 */
 	const props = withDefaults(
 		defineProps<{
@@ -45,8 +46,20 @@
 			/** Được đổi nhóm việc trên dòng, nối phụ thuộc trên biểu đồ (thành viên Quản lý, Thành viên; ADMIN). */
 			canContribute?: boolean;
 			wipLimits?: TaskWipLimits | null;
+			/** `my`: Bảng việc của riêng người xem (Tôi làm), thứ tự kéo thả là của người đó. */
+			boardKind?: 'my' | 'shared';
+			/** Bộ lọc mặc định của phạm vi này, VD Tôi làm mở Bảng việc và nhóm Danh sách theo hạn. */
+			filterDefaults?: Partial<TaskFilterState>;
+			/**
+			 * Chế độ xem mang sang từ phạm vi trước (trang Công việc đổi phạm vi): đè lên chế độ đã nhớ của phạm vi
+			 * này, các bộ lọc khác vẫn lấy theo phạm vi này.
+			 */
+			initialMode?: TaskFilterState['mode'] | null;
 		}>(),
 		{
+			initialMode: null,
+			boardKind: 'shared',
+			filterDefaults: () => ({}),
 			quickCreate: null,
 			showProject: false,
 			realtimeProjectId: null,
@@ -72,7 +85,7 @@
 				: null,
 		),
 	);
-	const filters = useTaskFilters(() => props.storageKey);
+	const filters = useTaskFilters(() => props.storageKey, props.filterDefaults);
 	const { state } = filters;
 
 	const tasks = ref<TaskListItem[]>([]);
@@ -134,6 +147,7 @@
 	let ready = false;
 	onMounted(() => {
 		filters.init();
+		if (props.initialMode) state.mode = props.initialMode;
 		nextTick(() => {
 			ready = true;
 			load();
@@ -194,9 +208,10 @@
 		const old = shownRow(t.id);
 		const i = tasks.value.findIndex(x => x.id === t.id);
 		if (i >= 0) tasks.value.splice(i, 1, t);
-		for (const c of board.value?.columns ?? []) {
-			const j = c.tasks.findIndex(x => x.id === t.id);
-			if (j >= 0) c.tasks.splice(j, 1, t);
+		// `TaskBoard` chép cột ra bản riêng khi `board` đổi tham chiếu: thay thẻ rồi đổi tham chiếu để nó dựng lại.
+		const b = board.value;
+		if (b?.columns.some(c => c.tasks.some(x => x.id === t.id))) {
+			board.value = { columns: b.columns.map(c => ({ ...c, tasks: c.tasks.map(x => (x.id === t.id ? t : x)) })) };
 		}
 		if (affectsSummary(old, t)) emit('changed');
 		return old;
@@ -245,8 +260,14 @@
 			:is-default="filters.isDefault.value"
 			:task-groups="taskGroups"
 			:sprints="sprints"
+			:show-project-group="showProject"
+			:default-work-mode="filters.defaults.mode === 'list' ? 'list' : 'board'"
 			@reset="filters.reset()"
-		/>
+		>
+			<!-- Trang chứa đặt thanh phạm vi đầu hàng lọc, khối riêng của phạm vi ngay dưới hàng lọc. -->
+			<template #start><slot name="filters-start" /></template>
+		</TaskFilterBar>
+		<slot name="before-content" />
 
 		<div v-if="loading" aria-busy="true" data-testid="task-skeleton">
 			<div v-if="state.mode === 'board'" class="flex gap-3 overflow-hidden">
@@ -280,7 +301,7 @@
 		<TaskBoard
 			v-else-if="state.mode === 'board'"
 			:board="board"
-			board-kind="shared"
+			:board-kind="boardKind"
 			:reorder="reorder"
 			:show-cancelled="state.cancelled"
 			:quick-create="readOnly ? null : quickCreate"

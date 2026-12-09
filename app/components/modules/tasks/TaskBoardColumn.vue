@@ -55,14 +55,14 @@
 
 <template>
 	<section
-		class="relative flex w-[78vw] max-w-[20rem] shrink-0 snap-start flex-col rounded-xl bg-gray-50 transition-opacity sm:w-64 2xl:w-72 dark:bg-gray-800/40"
+		class="relative flex w-[78vw] max-w-[20rem] shrink-0 snap-start flex-col border-x border-gray-200/70 bg-gray-50 transition-opacity sm:min-h-0 sm:w-auto sm:min-w-[16rem] sm:max-w-none sm:flex-1 sm:basis-0 dark:border-gray-700/50 dark:bg-gray-800/40"
 		:class="blockedReason ? 'opacity-50' : ''"
 		:aria-label="`Cột ${label}, ${total} việc`"
 		:data-column="status"
 	>
 		<header class="flex items-center justify-between gap-2 px-3 pb-2 pt-3">
 			<h3
-				class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-semibold ring-1 ring-inset"
+				class="inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-sm font-semibold ring-1 ring-inset"
 				:class="STATUS_TONE[status].badge"
 				:data-testid="`column-title-${status}`"
 			>
@@ -71,7 +71,11 @@
 			</h3>
 			<span
 				class="rounded-full px-2 py-0.5 text-xs font-medium"
-				:class="overLimit ? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'"
+				:class="
+					overLimit
+						? 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
+						: 'bg-white border text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+				"
 				:title="wipLimit != null ? `Giới hạn ${wipLimit} thẻ` : undefined"
 				:data-testid="`column-count-${status}`"
 			>
@@ -93,7 +97,7 @@
 		<div
 			ref="listRef"
 			:data-sortable-zone="status"
-			class="flex min-h-[4rem] flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3"
+			class="flex min-h-[4rem] flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3 sm:min-h-0"
 		>
 			<TaskCard
 				v-for="t in tasks"
@@ -109,10 +113,26 @@
 				@change-due="emit('changeDue', t)"
 				@reassign="emit('reassign', t)"
 			/>
-			<p v-if="!tasks.length && !isSource" class="py-4 text-center text-xs text-gray-400 dark:text-gray-500" data-no-drag>
+			<p
+				v-if="!tasks.length && !isSource"
+				class="py-4 text-center text-xs text-gray-400 dark:text-gray-500"
+				data-no-drag
+			>
 				Chưa có việc
 			</p>
-			<slot name="footer" />
+			<!--
+				Chân cột (ô Thêm việc, "Còn n việc") dính đáy khung cuộn của cột: cột dài thì luôn thấy ô thêm việc
+				mà không phải cuộn hết, cột ngắn thì nằm ngay dưới thẻ cuối. Nền cùng màu cột để thẻ cuộn qua sau
+				không lộ ra. Không có gì để hiện thì ẩn hẳn (`empty:hidden`), khỏi chừa một khoảng trống.
+				`-bottom-3`: trình duyệt tính mép dính trừ phần đệm dưới `pb-3` của khung cuộn, `bottom-0` thì chân
+				cột dừng cách đáy 12px và thẻ lộ ra ở khe đó.
+			-->
+			<div
+				data-no-drag
+				class="sticky -bottom-3 z-10 -mx-3 -mb-3 space-y-2 bg-gray-50 px-3 pb-3 pt-1 empty:hidden dark:bg-gray-900"
+			>
+				<slot name="footer" />
+			</div>
 		</div>
 	</section>
 </template>

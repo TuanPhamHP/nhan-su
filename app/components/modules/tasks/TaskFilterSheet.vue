@@ -26,7 +26,7 @@
 <template>
 	<button
 		type="button"
-		class="flex h-[38px] shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-brand-500 sm:hidden"
+		class="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-brand-500 sm:hidden"
 		:class="count ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300' : 'border-gray-200 bg-white text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200'"
 		:aria-expanded="open"
 		data-testid="task-filter-sheet-open"
@@ -44,7 +44,9 @@
 				open
 					? 'fixed inset-x-0 bottom-0 z-[56] grid grid-cols-2 gap-2 rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl dark:bg-gray-900'
 					: 'hidden',
-				'sm:static sm:z-auto sm:flex sm:flex-wrap sm:items-center sm:gap-2 sm:rounded-none sm:bg-transparent sm:p-0 sm:shadow-none sm:dark:bg-transparent',
+				// Màn rộng: `contents` để các ô lọc thành phần tử của chính hàng chứa (cùng hàng với ô tìm), tự
+				// xuống dòng khi hết chỗ, thay vì thành một khối riêng chiếm thêm một hàng.
+				'sm:contents',
 			]"
 			data-testid="task-filter-sheet"
 		>

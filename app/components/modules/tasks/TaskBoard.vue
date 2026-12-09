@@ -139,7 +139,7 @@
 			return;
 		}
 		if (before) cols.value = before;
-		if (result.conflict) emit('reload');
+		if (result.conflict || result.stale) emit('reload');
 	}
 
 	async function move(task: TaskListItem, toStatus: TaskStatus, beforeId: number | null, afterId: number | null) {
@@ -209,6 +209,53 @@
 		emit('created', task);
 	}
 
+	// ─── Cao vừa khung, mỗi cột tự cuộn ─────────────────────────────────────
+	/**
+	 * Màn rộng: bảng cao đúng phần còn lại của khung cuộn trang (`main` của layout) tính từ mép trên bảng,
+	 * nên kéo dài một cột chỉ cuộn cột đó, tiêu đề cột và thanh lọc đứng yên. Đo lại khi đổi cỡ cửa sổ
+	 * hoặc khi phần phía trên đổi cao (khối nghiệm thu hiện ra, hàng lọc xuống dòng). Điện thoại để bảng
+	 * cao theo nội dung như cũ, vuốt ngang từng cột.
+	 */
+	const rootRef = ref<HTMLElement | null>(null);
+	const fitHeight = ref<number | null>(null);
+	const MIN_BOARD_HEIGHT = 320;
+	let frame = 0;
+	let observer: ResizeObserver | null = null;
+
+	function fit() {
+		const el = rootRef.value;
+		if (!el || !window.matchMedia('(min-width: 640px)').matches) {
+			fitHeight.value = null;
+			return;
+		}
+		const main = el.closest('main');
+		if (!main) return;
+		const mainTop = main.getBoundingClientRect().top;
+		const top = el.getBoundingClientRect().top - mainTop + main.scrollTop;
+		const padBottom = parseFloat(getComputedStyle(main).paddingBottom) || 0;
+		fitHeight.value = Math.max(MIN_BOARD_HEIGHT, Math.floor(main.clientHeight - top - padBottom));
+	}
+	function scheduleFit() {
+		cancelAnimationFrame(frame);
+		frame = requestAnimationFrame(fit);
+	}
+	onMounted(() => {
+		nextTick(fit);
+		window.addEventListener('resize', scheduleFit);
+		// Trang chứa đổi cao phía trên bảng thì mép trên bảng dời: đo lại. Đo xong chiều cao bảng đổi nhưng
+		// mép trên giữ nguyên nên lần đo sau ra cùng số, không lặp vô hạn.
+		const page = rootRef.value?.closest('main')?.firstElementChild;
+		if (page && typeof ResizeObserver !== 'undefined') {
+			observer = new ResizeObserver(scheduleFit);
+			observer.observe(page);
+		}
+	});
+	onBeforeUnmount(() => {
+		window.removeEventListener('resize', scheduleFit);
+		observer?.disconnect();
+		cancelAnimationFrame(frame);
+	});
+
 	defineExpose({ applyServer });
 </script>
 
@@ -219,8 +266,10 @@
 		hai mép màn (`-mx-4 px-4`): ngón tay kéo tới mép màn vẫn nằm trong bảng nên bảng mới tự cuộn ngang.
 	-->
 	<div
+		ref="rootRef"
 		class="-mx-4 flex scroll-px-4 gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:snap-none sm:px-0"
 		:class="dragging ? 'snap-none' : 'snap-x snap-mandatory'"
+		:style="fitHeight ? { height: `${fitHeight}px` } : undefined"
 		data-testid="task-board"
 		data-tour="task-board"
 	>

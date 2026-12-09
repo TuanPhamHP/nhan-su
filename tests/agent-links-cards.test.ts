@@ -244,6 +244,35 @@ describe('AgentTableBlock — dạng thẻ', () => {
 		expect(cards[1]!.findAll('dd').map((d) => d.text())).toEqual(['Nộp chứng từ', '—', '', '/cong-viec?task=CV-3']);
 	});
 
+	it('TC16b: cột đầu lặp thành tiêu đề nhóm, cột giống nhau mọi dòng ghi một lần, không mất ô nào', () => {
+		const mine: AgentTable = {
+			title: 'Việc của tôi',
+			columns: [
+				{ key: 'bucket', label: 'Nhóm' },
+				{ key: 'code', label: 'Số hiệu' },
+				{ key: 'title', label: 'Việc' },
+				{ key: 'status', label: 'Trạng thái' },
+				{ key: 'who', label: 'Người làm' },
+				{ key: 'project', label: 'Dự án' },
+			],
+			rows: [
+				{ bucket: 'Tuần này', code: 'MAU-1', title: 'Khảo sát mặt bằng', status: 'Chưa làm', who: 'Đỗ Hồng Hạnh', project: 'MAU' },
+				{ bucket: 'Tuần này', code: 'MAU-7', title: 'Đi thực tế', status: 'Đang làm', who: 'Đỗ Hồng Hạnh', project: 'MAU' },
+				{ bucket: 'Sau đó', code: 'MAU-3', title: 'Đặt bàn ghế', status: 'Chưa làm', who: 'Đỗ Hồng Hạnh', project: 'MAU' },
+			],
+		};
+		const w = mount(AgentTableBlock, { props: { table: mine, cards: true } });
+		expect(w.get('[data-testid="agent-table-shared"]').text()).toBe('Người làmĐỗ Hồng HạnhDự ánMAU');
+		const items = w.findAll('[data-testid="agent-table-cards"] li').map(li => li.text());
+		expect(items).toEqual([
+			'Tuần này',
+			'MAU-1ViệcKhảo sát mặt bằngTrạng tháiChưa làm',
+			'MAU-7ViệcĐi thực tếTrạng tháiĐang làm',
+			'Sau đó',
+			'MAU-3ViệcĐặt bàn ghếTrạng tháiChưa làm',
+		]);
+	});
+
 	it('TC17: link trong thẻ vẫn qua luật an toàn', () => {
 		const w = mount(AgentTableBlock, { props: { table: TASKS, cards: true, links: true } });
 		expect(w.findAll('a[data-agent-link]').map((a) => a.attributes('href'))).toEqual([

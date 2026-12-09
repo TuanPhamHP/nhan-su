@@ -23,9 +23,22 @@ const props = withDefaults(
 		 */
 		searchable?: boolean;
 		searchPlaceholder?: string;
+		/**
+		 * `sm`: ô cao 36px cho thanh công cụ dày (thanh lọc trang Công việc). `mini`: ô cao 24px, chữ nhỏ,
+		 * dùng trong bảng (ô trạng thái, ưu tiên của Danh sách việc).
+		 */
+		size?: 'md' | 'sm' | 'mini';
+		/**
+		 * Ô mang dáng nhãn: nền, chữ và viền lấy theo lớp màu này (VD `STATUS_TONE[status].badge`),
+		 * chữ nằm giữa. Bỏ trống thì là ô chọn thường.
+		 */
+		tone?: string;
 	}>(),
-	{ placeholder: 'Chọn...', searchable: false, searchPlaceholder: 'Tìm…' },
+	{ placeholder: 'Chọn...', searchable: false, searchPlaceholder: 'Tìm…', size: 'md', tone: '' },
 );
+
+/** Danh sách của ô mini không hẹp theo ô: ô trong bảng chỉ rộng vài chữ. */
+const MINI_LIST_MIN_WIDTH = 160;
 
 const emit = defineEmits<{
 	'update:modelValue': [value: string | number | undefined];
@@ -113,11 +126,12 @@ useEscapeLayer(() => isOpen.value, close);
 function updatePosition() {
 	if (!triggerRef.value) return;
 	const rect = triggerRef.value.getBoundingClientRect();
+	const width = props.size === 'mini' ? Math.max(rect.width, MINI_LIST_MIN_WIDTH) : rect.width;
 	dropdownStyle.value = {
 		position: 'fixed',
 		top: `${rect.bottom + 4}px`,
-		left: `${rect.left}px`,
-		width: `${rect.width}px`,
+		left: `${Math.min(rect.left, window.innerWidth - width - 8)}px`,
+		width: `${width}px`,
 		zIndex: '9999',
 	};
 }
@@ -161,22 +175,34 @@ onUnmounted(() => {
 				type="button"
 				:disabled="disabled"
 				:class="[
-					'flex items-center justify-between w-full rounded-lg border px-3 py-2.5 text-sm text-left transition-colors',
+					'flex items-center w-full transition-colors',
 					'focus:outline-none focus:ring-2 focus:ring-offset-0',
 					'disabled:opacity-50 disabled:cursor-not-allowed',
-					error
-						? 'border-red-400 focus:ring-red-300 bg-white dark:bg-gray-800'
-						: isOpen
-							? 'border-brand-500 ring-2 ring-brand-200 dark:ring-brand-800 bg-white dark:bg-gray-800'
-							: 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:border-gray-400 dark:hover:border-gray-500',
-					selectedLabel ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400 dark:text-gray-500',
+					size === 'mini'
+						? 'h-6 rounded-md px-2 text-xs font-medium'
+						: size === 'sm'
+							? 'h-9 rounded-lg px-2.5 text-sm'
+							: 'rounded-lg px-3 py-2.5 text-sm',
+					tone
+						? ['justify-center border-0 ring-1 ring-inset focus:ring-brand-500', tone, isOpen ? 'ring-2 ring-brand-500' : '']
+						: [
+								'justify-between border text-left',
+								error
+									? 'border-red-400 focus:ring-red-300 bg-white dark:bg-gray-800'
+									: isOpen
+										? 'border-brand-500 ring-2 ring-brand-200 dark:ring-brand-800 bg-white dark:bg-gray-800'
+										: 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:border-gray-400 dark:hover:border-gray-500',
+								selectedLabel ? 'text-gray-900 dark:text-gray-100' : 'text-gray-400 dark:text-gray-500',
+							],
 				]"
 				@click="open"
 			>
 				<span class="truncate">{{ selectedLabel ?? placeholder }}</span>
 				<svg
 					:class="[
-						'w-4 h-4 text-gray-400 flex-shrink-0 ml-2 transition-transform duration-150',
+						'flex-shrink-0 transition-transform duration-150',
+						size === 'mini' ? 'ml-1 h-3 w-3' : 'ml-2 h-4 w-4',
+						tone ? 'opacity-60' : 'text-gray-400',
 						isOpen ? 'rotate-180' : '',
 					]"
 					fill="none"
@@ -232,7 +258,8 @@ onUnmounted(() => {
 							:key="String(opt.value)"
 							type="button"
 							:class="[
-								'w-full text-left px-3 py-2 text-sm transition-colors flex items-center gap-2',
+								'w-full text-left px-3 transition-colors flex items-center gap-2',
+								size === 'mini' ? 'py-1.5 text-xs' : 'py-2 text-sm',
 								optionMatches(opt.value, modelValue)
 									? 'bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-300 font-medium'
 									: isEmpty(opt.value)

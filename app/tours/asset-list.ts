@@ -13,6 +13,38 @@ export interface AssetListTourContext {
 	closeForm: () => void;
 }
 
+export interface AssetDetailOpenTourContext {
+	hasAssets: () => boolean;
+}
+
+/**
+ * Nửa đầu của "Xem chi tiết tài sản": trang chi tiết có `[id]` nên hướng dẫn bắt đầu ở danh sách,
+ * bấm mở một tài sản rồi trang chi tiết chạy tiếp phần của nó (`asset-detail.ts`).
+ */
+export function assetDetailOpenTour(ctx: AssetDetailOpenTourContext): TourDefinition {
+	return {
+		id: 'asset-detail',
+		version: 1,
+		steps: [
+			{
+				id: 'open',
+				target: '[data-tour="asset-row-open"]',
+				mode: 'click',
+				title: 'Mở một tài sản',
+				body: 'Bấm vào tên một tài sản để mở trang chi tiết. Trang đó mở ra thì hướng dẫn đi tiếp ở đó.',
+				action: 'Bạn bấm vào tên tài sản ở dòng đầu tiên.',
+				when: () => ctx.hasAssets(),
+			},
+			{
+				id: 'empty',
+				title: 'Chưa có tài sản để mở',
+				body: 'Danh sách đang trống. Đang lọc thì bạn bỏ bớt điều kiện, hoặc thêm tài sản trước rồi mở lại hướng dẫn.',
+				when: () => !ctx.hasAssets(),
+			},
+		],
+	};
+}
+
 /**
  * Hướng dẫn trang Quản lý tài sản (`/management/assets`).
  *

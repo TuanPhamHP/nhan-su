@@ -13,7 +13,8 @@ export type TaskPoints = 1 | 2 | 3 | 5 | 8;
 /** `withdraw`: người thực hiện rút lại báo xong khi việc còn Chờ nghiệm thu (bridge mục 23). */
 export type TaskAction = 'start' | 'back_to_todo' | 'submit' | 'accept' | 'return' | 'self_close' | 'reopen' | 'cancel' | 'withdraw';
 export type TaskProjectRole = 'MANAGER' | 'MEMBER' | 'VIEWER';
-export type TaskProjectStatus = 'ACTIVE' | 'CLOSED';
+/** ON_HOLD (Tạm dừng) từ 01/12/2026; CLOSED nay ghi là Hoàn thành. Tạm dừng, Hoàn thành đều không thêm việc mới. */
+export type TaskProjectStatus = 'ACTIVE' | 'ON_HOLD' | 'CLOSED';
 
 /** `view` của danh sách và bảng việc (bridge mục 3.1). */
 export type TaskView = 'my' | 'assigned' | 'watching' | 'review' | 'department' | 'project';
@@ -57,7 +58,14 @@ export interface TaskColumnRule {
 	needsReason: boolean;
 	/** Câu lý do khi không thả được, hiện thẳng cho người dùng. */
 	reason: string | null;
+	/**
+	 * Mã lỗi API sẽ trả nếu vẫn thả vào cột này; `null` khi thả được (bridge mục 2.1, 3.3a). Dùng để biết cột bị chặn vì
+	 * luật việc cha, việc con hay vì sai người, không dò theo chữ của `reason`.
+	 */
+	code: TaskColumnRuleCode | null;
 }
+
+export type TaskColumnRuleCode = 'TASK_ACTION_NOT_ALLOWED' | 'TASK_STATUS_INVALID' | 'TASK_SUBTASKS_OPEN' | 'TASK_PARENT_CLOSED';
 
 export interface TaskPermissions {
 	edit: boolean;
@@ -189,7 +197,10 @@ export interface TaskDetail extends TaskListItem {
 	blockers: TaskDependency[];
 	/** Việc đang chờ việc này (việc sau). */
 	blocking: TaskDependency[];
-	/** Câu cảnh báo không chặn sau thao tác (VD báo xong khi còn việc con mở). */
+	/**
+	 * Câu cảnh báo không chặn sau thao tác, VD việc phải chờ chưa xong, hay việc cha tự về Đang làm khi thêm hoặc mở lại
+	 * việc con (bridge mục 3.3a). Từ 08/12/2026 báo xong khi còn việc con là lỗi 409, không còn là cảnh báo.
+	 */
 	warning: string | null;
 	/** Phiếu xin dời hạn đang chờ (bridge mục 25.3). */
 	pendingDueRequest: TaskDueRequest | null;
@@ -220,13 +231,19 @@ export interface TaskPersonLoad {
 	todo: number;
 	inProgress: number;
 	inReview: number;
+	/** Việc đã nghiệm thu hay tự đóng từ `doneSince`. */
+	done: number;
 	overdue: number;
 	/** Tổng điểm việc đang mở; việc chưa có điểm tính 0. */
 	openPoints: number;
+	/** Điểm theo trạng thái, Xong tính như `done`. */
+	points: { todo: number; inProgress: number; inReview: number; done: number };
 }
 
 export interface TaskDepartmentSummary {
 	department: { id: number; name: string };
+	/** Ngày đầu khoảng đếm cột Xong (`YYYY-MM-DD`, ngày 1 tháng hiện tại). */
+	doneSince: string;
 	people: TaskPersonLoad[];
 }
 
@@ -442,6 +459,17 @@ export interface TaskProject {
 	department: { id: number; name: string } | null;
 	status: TaskProjectStatus;
 	statusLabel: string;
+	/** Loại hình, gõ tự do (sửa 01/12/2026). */
+	category: string | null;
+	/** `YYYY-MM-DD`, không bắt buộc. */
+	startDate: string | null;
+	endDate: string | null;
+	/** Đang chạy mà đã qua hạn chót. */
+	overdue: boolean;
+	/** Tiến độ theo điểm; có giai đoạn đặt trọng số thì là trung bình theo trọng số. */
+	progress: { percent: number; taskTotal: number; taskDone: number };
+	/** Quản lý dự án (tối đa 5). */
+	managers: TaskPerson[];
 	createdBy: TaskPerson;
 	closedAt: string | null;
 	memberCount: number;
@@ -481,6 +509,9 @@ export interface CreateTaskProjectBody {
 	name: string;
 	description?: string;
 	departmentId?: number;
+	category?: string;
+	startDate?: string;
+	endDate?: string;
 	members?: Array<{ employeeId: number; role?: TaskProjectRole }>;
 }
 
@@ -488,11 +519,28 @@ export interface UpdateTaskProjectBody {
 	name?: string;
 	description?: string;
 	departmentId?: number | null;
+	/** Chuỗi rỗng để bỏ. */
+	category?: string;
+	/** null để bỏ. */
+	startDate?: string | null;
+	endDate?: string | null;
 	useSprints?: boolean;
 	wipLimits?: TaskWipLimits | null;
 }
 
-// ─── Lô 2: nhóm việc, đợt ──────────────────────────────────────────────────────
+/** Bốn thẻ đếm đầu danh sách dự án (`GET /task-projects/summary`). */
+export interface TaskProjectSummary {
+	total: number;
+	active: number;
+	onHold: number;
+	closed: number;
+	/** Đang chạy mà đã qua hạn chót (nằm trong `active`). */
+	overdue: number;
+}
+
+// ─── Giai đoạn (trước gọi là nhóm việc), đợt ───────────────────────────────────
+
+export type TaskPhaseState = 'NOT_STARTED' | 'IN_PROGRESS' | 'DONE' | 'OVERDUE';
 
 export interface TaskGroup {
 	id: number;
@@ -500,6 +548,15 @@ export interface TaskGroup {
 	name: string;
 	sortOrder: number;
 	archived: boolean;
+	/** `YYYY-MM-DD` (sửa 01/12/2026). */
+	startDate: string | null;
+	endDate: string | null;
+	/** Trọng số (%) trong tiến độ dự án; null tính 0. */
+	weight: number | null;
+	/** Tiến độ theo điểm (việc chưa có điểm tính 1), 0–100. */
+	percent: number;
+	state: TaskPhaseState;
+	stateLabel: string;
 	/** Chỉ đếm việc cấp trên chưa huỷ. */
 	taskCount: number;
 	doneCount: number;
@@ -649,6 +706,7 @@ export interface TaskReportPerson extends TaskPerson {
 }
 
 export interface TaskProgressCounts {
+	/** Gồm cả việc tự giao (sửa 01/12/2026). */
 	assigned: number;
 	cancelled: number;
 	done: number;
@@ -661,7 +719,10 @@ export interface TaskProgressCounts {
 	noDue?: number;
 	overdueOpen: number;
 	returned: number;
+	/** Khối lượng: điểm việc nghiệm thu trong khoảng. */
 	points: number;
+	/** Điểm việc được giao trừ huỷ, mọi trạng thái (biểu đồ điểm theo người, sửa 01/12/2026). BE cũ không có. */
+	assignedPoints?: number;
 	quality: number | null;
 	qualityCount: number;
 	onTimeOriginalPct: number | null;
@@ -675,6 +736,8 @@ export interface TaskProgressReport {
 	scope: { departmentNames: string[]; projectId: number | null; projectName: string | null };
 	rows: Array<{ person: TaskReportPerson; counts: TaskProgressCounts }>;
 	total: TaskProgressCounts;
+	/** Việc ở ô Được giao của dòng Tổng theo trạng thái hiện tại; cộng lại bằng `total.assigned`. Máy chủ cũ không có. */
+	statusCounts?: Record<TaskStatus, number>;
 }
 
 export interface TaskReportQuery {

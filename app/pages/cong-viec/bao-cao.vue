@@ -4,6 +4,9 @@
 	import TaskDetailPanel from '~/components/modules/tasks/TaskDetailPanel.vue';
 	import TaskEmptyState from '~/components/modules/tasks/TaskEmptyState.vue';
 	import TaskReportDrillModal from '~/components/modules/tasks/TaskReportDrillModal.vue';
+	import TaskReportPointsChart from '~/components/modules/tasks/TaskReportPointsChart.vue';
+	import TaskReportStatusChart from '~/components/modules/tasks/TaskReportStatusChart.vue';
+	import TaskReportTaskTable from '~/components/modules/tasks/TaskReportTaskTable.vue';
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
 	import { useDirectoryStore } from '~/stores/directory';
 	import { useTasksService } from '~/services/tasks.service';
@@ -48,8 +51,9 @@
 			return;
 		}
 		await taskScope.load(true);
+		// Danh bạ cho ô Nhân sự. Trưởng phòng có thể không đọc được danh bạ: ô đó vẫn có người lấy từ báo cáo.
+		await directoryStore.load().catch(() => {});
 		if (broad.value) {
-			await directoryStore.load().catch(() => {});
 			try {
 				const res = await service.listProjects({ limit: 100 });
 				allProjects.value = res.data.filter(p => !p.isSample).map(p => ({ id: p.id, code: p.code, name: p.name }));
@@ -91,10 +95,27 @@
 		if (v) return v;
 		return projectOnly.value ? (projectOptions.value[0]?.value ?? '') : '';
 	});
+	const assignee = computed(() => String(route.query.assignee ?? ''));
+	/** Bảng Tiến độ: tổng hợp theo người (mặc định) hay danh sách từng việc. */
+	const tableView = computed<'people' | 'tasks'>(() => (route.query.view === 'tasks' ? 'tasks' : 'people'));
+	const TABLE_VIEWS = [
+		{ key: 'people', label: 'Theo người', icon: 'heroicons:users' },
+		{ key: 'tasks', label: 'Theo công việc', icon: 'heroicons:queue-list' },
+	] as const;
+	/**
+	 * Ô khoảng ngày phát `from` rồi `to` liền nhau, lúc `route.query` chưa kịp đổi theo lần đầu. Mỗi lần gọi
+	 * tính lại từ `route.query` thì lần sau xoá mất `from` vừa chọn (đầu tự về ngày 1 tháng này, sau ngày
+	 * cuối, máy chủ báo "Ngày đầu phải trước hoặc bằng ngày cuối"). Nên gom các lần gọi tới khi đường dẫn
+	 * đổi xong.
+	 */
+	let pendingQuery: Record<string, string | undefined> = {};
 	function setQuery(patch: Record<string, string | undefined>) {
-		const q: Record<string, unknown> = { ...route.query, ...patch };
+		pendingQuery = { ...pendingQuery, ...patch };
+		const q: Record<string, unknown> = { ...route.query, ...pendingQuery };
 		for (const [k, v] of Object.entries(q)) if (v === undefined || v === '') delete q[k];
-		router.replace({ query: q as Record<string, string> });
+		router.replace({ query: q as Record<string, string> }).finally(() => {
+			pendingQuery = {};
+		});
 	}
 
 	const reportQuery = computed<TaskReportQuery>(() => ({
@@ -102,11 +123,34 @@
 		to: to.value,
 		departmentId: dept.value ? Number(dept.value) : undefined,
 		projectId: project.value ? Number(project.value) : undefined,
+		assigneeIds: assignee.value || undefined,
 	}));
 	const overdueQuery = computed<TaskReportQuery>(() => ({
 		departmentId: dept.value ? Number(dept.value) : undefined,
 		projectId: project.value ? Number(project.value) : undefined,
+		assigneeIds: assignee.value || undefined,
 	}));
+
+	/**
+	 * Ô Nhân sự: người của phòng đang chọn (phòng mình quản lý nếu chưa chọn) lấy từ danh bạ, cộng thêm mọi người đã hiện
+	 * trên báo cáo trong lượt xem này. Người từ báo cáo giữ cho ô vẫn đủ người khi danh bạ không đọc được, và khi đang lọc
+	 * một người (bảng chỉ còn một dòng).
+	 */
+	const seenPeople = ref(new Map<number, string>());
+	const personOptions = computed(() => {
+		const deptIds = dept.value
+			? [Number(dept.value)]
+			: broad.value
+				? null
+				: (scope.value?.managedDepartments ?? []).map(d => d.id);
+		const people = new Map<number, string>();
+		for (const e of directoryStore.employees) {
+			if (!deptIds || (e.department && deptIds.includes(e.department.id))) people.set(e.id, e.fullName);
+		}
+		for (const [id, name] of seenPeople.value) if (!people.has(id)) people.set(id, name);
+		const list = [...people].sort((a, b) => a[1].localeCompare(b[1], 'vi'));
+		return [{ value: '', label: 'Mọi người' }, ...list.map(([id, name]) => ({ value: String(id), label: name }))];
+	});
 
 	// ─── Dữ liệu ─────────────────────────────────────────────────────────────
 	const report = ref<TaskProgressReport | null>(null);
@@ -128,6 +172,9 @@
 		try {
 			if (tab.value === 'progress') {
 				report.value = await service.progressReport(reportQuery.value);
+				const seen = new Map(seenPeople.value);
+				for (const r of report.value.rows) seen.set(r.person.id, r.person.fullName);
+				seenPeople.value = seen;
 			} else {
 				const next = more ? overduePage.value + 1 : 1;
 				const res = await service.overdueReport({ ...overdueQuery.value, page: next, limit: 50 });
@@ -202,14 +249,14 @@
 		return s.departmentNames.length ? `Phòng ${s.departmentNames.join(', ')}` : 'Mọi phòng';
 	});
 
-	usePageTour('tasks-report', () => tasksReportTour({ showProgress: () => setQuery({ tab: undefined }) }), () => !checking.value && allowed.value && !loading.value && !loadError.value && tab.value === 'progress');
+	usePageTour('tasks-report', () => tasksReportTour({ showProgress: () => setQuery({ tab: undefined, view: undefined }) }), () => !checking.value && allowed.value && !loading.value && !loadError.value && tab.value === 'progress');
 </script>
 
 <template>
 	<div class="space-y-4 pb-24">
 		<UiPageHeader
 			title="Báo cáo công việc"
-			description="Tiến độ theo từng người trong khoảng ngày: được giao, hoàn thành, đúng hạn, quá hạn, khối lượng và chất lượng. Việc tự giao, việc phụ và dự án mẫu không tính."
+			description="Tiến độ theo từng người trong khoảng ngày: được giao, hoàn thành, quá hạn, khối lượng và chất lượng. Báo cáo tính mọi việc của người trong phạm vi, kể cả việc tự giao. Việc phụ và dự án mẫu không tính."
 		>
 			<CommonAppButton
 				v-if="allowed && !checking"
@@ -255,7 +302,7 @@
 
 			<div class="grid gap-2 sm:flex sm:flex-wrap sm:items-end" data-tour="task-report-filters">
 				<div v-if="tab === 'progress'" class="sm:w-72">
-					<span class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Hạn ban đầu trong khoảng</span>
+					<span class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Hạn nộp ban đầu trong khoảng</span>
 					<UiDateRangePicker
 						:from-date="from"
 						:to-date="to"
@@ -271,7 +318,7 @@
 					:options="deptOptions"
 					searchable
 					data-testid="report-dept"
-					@update:model-value="v => setQuery({ dept: v == null ? undefined : String(v) })"
+					@update:model-value="v => setQuery({ dept: v == null ? undefined : String(v), assignee: undefined })"
 				/>
 				<UiSelect
 					v-if="projectOptions.length"
@@ -283,6 +330,17 @@
 					data-testid="report-project"
 					@update:model-value="v => setQuery({ project: v == null ? undefined : String(v) })"
 				/>
+				<UiSelect
+					v-if="personOptions.length > 1"
+					class="sm:w-56"
+					label="Nhân sự"
+					:model-value="assignee"
+					:options="personOptions"
+					searchable
+					search-placeholder="Tìm theo tên"
+					data-testid="report-assignee"
+					@update:model-value="v => setQuery({ assignee: v == null ? undefined : String(v) })"
+				/>
 			</div>
 
 			<div v-if="loading" class="h-64 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" aria-busy="true" />
@@ -293,13 +351,13 @@
 				:description="loadError"
 				:action-label="forbidden ? 'Xem phạm vi của tôi' : 'Thử lại'"
 				data-testid="report-error"
-				@action="forbidden ? setQuery({ dept: undefined, project: undefined }) : load()"
+				@action="forbidden ? setQuery({ dept: undefined, project: undefined, assignee: undefined }) : load()"
 			/>
 
 			<!-- Tiến độ -->
 			<template v-else-if="tab === 'progress' && report">
 				<p class="text-sm text-gray-600 dark:text-gray-300">
-					{{ scopeText }} · hạn ban đầu từ {{ shortDate(report.from, today) }} tới {{ shortDate(report.to, today) }} · bấm vào số để xem việc
+					{{ scopeText }} · hạn nộp ban đầu từ {{ shortDate(report.from, today) }} tới {{ shortDate(report.to, today) }}
 				</p>
 				<TaskEmptyState
 					v-if="!report.rows.length"
@@ -307,8 +365,42 @@
 					title="Không có việc nào được giao trong khoảng này"
 					description="Bạn chọn khoảng ngày khác hoặc phòng, dự án khác."
 				/>
+				<div v-if="report.rows.length" class="grid gap-4 lg:grid-cols-2 2xl:max-w-6xl">
+					<TaskReportStatusChart v-if="report.statusCounts" :counts="report.statusCounts" />
+					<TaskReportPointsChart :rows="report.rows" />
+				</div>
 				<div
-					v-if="report.rows.length && hintCol"
+					v-if="report.rows.length"
+					class="inline-flex rounded-lg bg-gray-100 p-0.5 text-sm dark:bg-gray-800"
+					role="tablist"
+					aria-label="Cách xem bảng"
+					data-testid="report-table-view"
+				>
+					<button
+						v-for="v in TABLE_VIEWS"
+						:key="v.key"
+						type="button"
+						role="tab"
+						:aria-selected="tableView === v.key"
+						class="flex h-8 items-center gap-1.5 rounded-md px-3 font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+						:class="
+							tableView === v.key
+								? 'bg-white text-gray-900 shadow-sm dark:bg-gray-900 dark:text-white'
+								: 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'
+						"
+						:data-testid="`report-view-${v.key}`"
+						@click="setQuery({ view: v.key === 'people' ? undefined : v.key })"
+					>
+						<Icon :name="v.icon" class="h-4 w-4" aria-hidden="true" />{{ v.label }}
+					</button>
+				</div>
+				<TaskReportTaskTable
+					v-if="report.rows.length && tableView === 'tasks'"
+					:query="reportQuery"
+					@open="code => panel.open(code)"
+				/>
+				<div
+					v-if="report.rows.length && tableView === 'people' && hintCol"
 					class="flex items-start gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900 dark:border-brand-800 dark:bg-brand-900/20 dark:text-brand-100"
 					role="note"
 					data-testid="report-col-hint"
@@ -324,74 +416,86 @@
 						<Icon name="heroicons:x-mark" class="h-4 w-4" />
 					</button>
 				</div>
-				<div v-if="report.rows.length" class="overflow-x-auto rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900" data-tour="task-report-table">
-					<table class="w-full min-w-[72rem] text-sm" data-testid="report-table">
-						<thead class="bg-gray-50 text-left text-xs font-medium text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
+				<!--
+					Bảng gọn: tên người một dòng, số đậm bấm được (rê chuột mới gạch chân), số 0 mờ, tỷ lệ hoàn thành nằm cùng
+					dòng với số. Giải thích cột mở bằng nút ⓘ nhỏ cạnh tên cột.
+				-->
+				<div
+					v-if="report.rows.length && tableView === 'people'"
+					class="overflow-x-auto rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
+					data-tour="task-report-table"
+				>
+					<table class="w-full min-w-[48rem] text-sm tabular-nums" data-testid="report-table">
+						<thead class="border-b border-gray-200 bg-gray-50 text-xs font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-400">
 							<tr>
-								<th class="sticky left-0 z-10 bg-gray-50 px-3 py-2 dark:bg-gray-800">Người thực hiện</th>
-								<th v-for="col in PROGRESS_COLUMNS" :key="col.metric" class="whitespace-nowrap px-3 py-2 text-right" :title="col.hint">
-									{{ col.label }}
-									<button
-										type="button"
-										class="-my-1 ml-0.5 inline-flex h-6 w-6 items-center justify-center rounded-full align-middle text-gray-400 hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-										:class="hintCol?.metric === col.metric ? 'bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300' : ''"
-										:aria-label="`Giải thích cột ${col.label}`"
-										:aria-expanded="hintCol?.metric === col.metric"
-										:data-testid="`report-col-info-${col.metric}`"
-										@click="toggleHint(col)"
-									>
-										<Icon name="heroicons:information-circle" class="h-4 w-4" />
-									</button>
+								<th class="sticky left-0 z-10 bg-gray-50 px-4 py-2.5 text-left dark:bg-gray-800">Người thực hiện</th>
+								<th v-for="col in PROGRESS_COLUMNS" :key="col.metric" class="whitespace-nowrap px-3 py-2.5 text-right" :title="col.hint">
+									<span class="inline-flex items-center gap-0.5">
+										{{ col.label }}
+										<button
+											type="button"
+											class="inline-flex h-5 w-5 items-center justify-center rounded-full text-gray-300 hover:bg-gray-200 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+											:class="hintCol?.metric === col.metric ? 'bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300' : ''"
+											:aria-label="`Giải thích cột ${col.label}`"
+											:aria-expanded="hintCol?.metric === col.metric"
+											:data-testid="`report-col-info-${col.metric}`"
+											@click="toggleHint(col)"
+										>
+											<Icon name="heroicons:information-circle" class="h-3.5 w-3.5" />
+										</button>
+									</span>
 								</th>
 							</tr>
 						</thead>
-						<tbody>
-							<tr v-for="r in report.rows" :key="r.person.id" class="border-t border-gray-100 dark:border-gray-800">
-								<td class="sticky left-0 z-10 bg-white px-3 py-2 dark:bg-gray-900">
-									<p class="font-medium text-gray-900 dark:text-gray-100">
+						<tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+							<tr v-for="r in report.rows" :key="r.person.id" class="group hover:bg-gray-50 dark:hover:bg-gray-800/40">
+								<td class="sticky left-0 z-10 min-w-[13rem] bg-white px-4 py-2.5 group-hover:bg-gray-50 dark:bg-gray-900 dark:group-hover:bg-gray-800">
+									<p class="whitespace-nowrap font-medium text-gray-900 dark:text-gray-100">
 										{{ r.person.fullName }}<span v-if="r.person.inactive" class="ml-1 text-xs font-normal text-gray-400">(đã nghỉ)</span>
 									</p>
-									<p class="text-xs text-gray-500">{{ [r.person.employeeCode, r.person.departmentName].filter(Boolean).join(' · ') }}</p>
+									<p class="truncate text-xs text-gray-500 dark:text-gray-400">
+										{{ [r.person.employeeCode, r.person.departmentName].filter(Boolean).join(' · ') }}
+									</p>
 								</td>
-								<td v-for="col in PROGRESS_COLUMNS" :key="col.metric" class="px-3 py-2 text-right">
+								<td v-for="col in PROGRESS_COLUMNS" :key="col.metric" class="whitespace-nowrap px-3 py-2.5 text-right">
 									<button
 										v-if="cellCount(r.counts, col) > 0"
 										type="button"
-										class="rounded px-1 font-medium text-brand-700 underline decoration-dotted underline-offset-2 hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-brand-300 dark:hover:bg-brand-900/30"
-										:class="col.metric === 'overdueOpen' ? 'text-rose-600 dark:text-rose-400' : ''"
+										class="rounded px-1 font-semibold underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+										:class="col.metric === 'overdueOpen' ? 'text-rose-600 dark:text-rose-400' : 'text-gray-900 hover:text-brand-700 dark:text-gray-100 dark:hover:text-brand-300'"
 										:data-testid="`report-cell-${r.person.id}-${col.metric}`"
 										@click="openDrill(col, r.person, r.counts)"
 									>
 										{{ cellText(r.counts, col) }}
 									</button>
-									<span v-else class="text-gray-400">{{ cellText(r.counts, col) }}</span>
-									<span v-if="col.pct" class="block text-[11px] text-gray-500">{{ pctText(r.counts[col.pct]) }}</span>
+									<span v-else class="px-1 text-gray-300 dark:text-gray-600">{{ cellText(r.counts, col) }}</span>
+									<span v-if="col.pct" class="ml-1 text-xs text-gray-500 dark:text-gray-400">{{ pctText(r.counts[col.pct]) }}</span>
 								</td>
 							</tr>
 						</tbody>
 						<tfoot>
-							<tr class="border-t-2 border-gray-200 bg-gray-50 font-semibold dark:border-gray-700 dark:bg-gray-800/60">
-								<td class="sticky left-0 z-10 bg-gray-50 px-3 py-2 dark:bg-gray-800">Tổng</td>
-								<td v-for="col in PROGRESS_COLUMNS" :key="col.metric" class="px-3 py-2 text-right">
+							<tr class="border-t border-gray-200 bg-gray-50 font-semibold dark:border-gray-700 dark:bg-gray-800/60">
+								<td class="sticky left-0 z-10 bg-gray-50 px-4 py-2.5 text-gray-900 dark:bg-gray-800 dark:text-gray-100">Tổng</td>
+								<td v-for="col in PROGRESS_COLUMNS" :key="col.metric" class="whitespace-nowrap px-3 py-2.5 text-right">
 									<button
 										v-if="cellCount(report.total, col) > 0"
 										type="button"
-										class="rounded px-1 text-brand-700 underline decoration-dotted underline-offset-2 hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-brand-300"
+										class="rounded px-1 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+										:class="col.metric === 'overdueOpen' ? 'text-rose-600 dark:text-rose-400' : 'text-gray-900 hover:text-brand-700 dark:text-gray-100 dark:hover:text-brand-300'"
 										:data-testid="`report-cell-total-${col.metric}`"
 										@click="openDrill(col, null, report.total)"
 									>
 										{{ cellText(report.total, col) }}
 									</button>
-									<span v-else class="text-gray-400">{{ cellText(report.total, col) }}</span>
-									<span v-if="col.pct" class="block text-[11px] font-normal text-gray-500">{{ pctText(report.total[col.pct]) }}</span>
+									<span v-else class="px-1 text-gray-300 dark:text-gray-600">{{ cellText(report.total, col) }}</span>
+									<span v-if="col.pct" class="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">{{ pctText(report.total[col.pct]) }}</span>
 								</td>
 							</tr>
 						</tfoot>
 					</table>
 				</div>
-				<p class="text-xs text-gray-500 dark:text-gray-400" data-testid="report-rate-note">
-					Tỷ lệ hoàn thành tính trên số việc được giao trừ việc đã huỷ. Tỷ lệ báo xong đúng hạn chỉ tính việc có hạn,
-					việc chưa có hạn đếm riêng ở cột Chưa có hạn. Đúng hạn tính theo lần báo xong đầu tiên.
+				<p v-if="tableView === 'people'" class="text-xs text-gray-500 dark:text-gray-400" data-testid="report-rate-note">
+					Bấm vào số để xem các việc làm nên số đó. Tỷ lệ hoàn thành tính trên số việc được giao trừ việc đã huỷ.
 				</p>
 			</template>
 
@@ -407,8 +511,8 @@
 								<th class="px-3 py-2">Tiêu đề</th>
 								<th class="px-3 py-2">Người thực hiện</th>
 								<th class="px-3 py-2">Người giao</th>
-								<th class="px-3 py-2">Hạn</th>
-								<th class="px-3 py-2">Hạn ban đầu</th>
+								<th class="px-3 py-2">Hạn nộp</th>
+								<th class="px-3 py-2">Hạn nộp ban đầu</th>
 								<th class="px-3 py-2 text-right">Quá hạn</th>
 								<th class="px-3 py-2">Trạng thái</th>
 							</tr>

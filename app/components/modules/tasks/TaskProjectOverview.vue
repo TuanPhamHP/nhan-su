@@ -67,12 +67,12 @@
 			</div>
 
 			<div class="grid gap-4 lg:grid-cols-2">
-				<section class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900" aria-label="Theo nhóm việc">
+				<section class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900" aria-label="Theo giai đoạn">
 					<h3 class="flex items-center gap-1 text-sm font-semibold text-gray-900 dark:text-white">
-						Theo nhóm việc
-						<span class="cursor-help text-xs font-normal text-gray-400" :title="TASK_HINTS.group" aria-label="Nhóm việc là gì">ⓘ</span>
+						Theo giai đoạn
+						<span class="cursor-help text-xs font-normal text-gray-400" :title="TASK_HINTS.group" aria-label="Giai đoạn là gì">ⓘ</span>
 					</h3>
-					<p v-if="!data.groups.length" class="mt-2 text-sm text-gray-500">Dự án chưa chia nhóm việc.</p>
+					<p v-if="!data.groups.length" class="mt-2 text-sm text-gray-500">Dự án chưa chia giai đoạn.</p>
 					<ul v-else class="mt-3 space-y-3" data-testid="overview-groups">
 						<li v-for="g in data.groups" :key="g.id">
 							<button
@@ -84,10 +84,10 @@
 									<span class="font-medium text-gray-800 dark:text-gray-200">
 										{{ g.name }}<span v-if="g.archived" class="ml-1 text-xs font-normal text-gray-400">(đã cất)</span>
 									</span>
-									<span class="text-gray-600 dark:text-gray-300" :data-testid="`overview-group-${g.id}`">{{ g.doneCount }}/{{ g.taskCount }} xong · {{ g.points }} điểm</span>
+									<span class="text-gray-600 dark:text-gray-300" :data-testid="`overview-group-${g.id}`">{{ g.doneCount }}/{{ g.taskCount }} xong · {{ g.points }} điểm · {{ g.percent ?? pct(g.doneCount, g.taskCount) }}%</span>
 								</div>
 								<div class="mt-1 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-									<div class="h-full rounded-full bg-emerald-500" :style="{ width: `${pct(g.doneCount, g.taskCount)}%` }" />
+									<div class="h-full rounded-full bg-emerald-500" :style="{ width: `${g.percent ?? pct(g.doneCount, g.taskCount)}%` }" />
 								</div>
 							</button>
 						</li>

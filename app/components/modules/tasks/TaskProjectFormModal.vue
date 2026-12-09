@@ -12,9 +12,13 @@
 
 	/**
 	 * Tạo hoặc sửa dự án. Ai cũng tạo được dự án (Q-20), người tạo thành Quản lý dự án. Mã dự án là
-	 * tiền tố số hiệu việc (`HQ-12`) nên không sửa được sau khi tạo.
+	 * tiền tố số hiệu việc (`HQ-12`) nên không sửa được sau khi tạo. Từ 01/12/2026 có loại hình (gõ tự do, gợi ý các
+	 * loại đã dùng) và thời gian dự án (ngày bắt đầu, hạn chót) để tính quá hạn.
 	 */
-	const props = withDefaults(defineProps<{ project?: TaskProject | null }>(), { project: null });
+	const props = withDefaults(defineProps<{ project?: TaskProject | null; categories?: string[] }>(), {
+		project: null,
+		categories: () => [],
+	});
 	const emit = defineEmits<{ close: []; saved: [project: TaskProjectDetail] }>();
 
 	const directoryStore = useDirectoryStore();
@@ -32,8 +36,14 @@
 				name: z.string({ required_error: 'Nhập tên dự án' }).trim().min(1, 'Nhập tên dự án').max(200, 'Tên tối đa 200 ký tự'),
 				description: z.string(),
 				departmentId: z.string(),
+				category: z.string().max(60, 'Loại hình tối đa 60 ký tự'),
+				startDate: z.string(),
+				endDate: z.string(),
 			})
 			.superRefine((v, ctx) => {
+				if (v.startDate && v.endDate && v.endDate < v.startDate) {
+					ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endDate'], message: 'Hạn chót phải từ ngày bắt đầu trở đi' });
+				}
 				if (isEdit.value) return;
 				const err = projectCodeError(v.code);
 				if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['code'], message: err });
@@ -47,12 +57,25 @@
 			name: props.project?.name ?? '',
 			description: props.project?.description ?? '',
 			departmentId: props.project?.department ? String(props.project.department.id) : '',
+			category: props.project?.category ?? '',
+			startDate: props.project?.startDate ?? '',
+			endDate: props.project?.endDate ?? '',
 		},
 	});
 	const [code] = defineField('code');
 	const [name] = defineField('name');
 	const [description] = defineField('description');
 	const [departmentId] = defineField('departmentId');
+	const [category] = defineField('category');
+	const [startDate] = defineField('startDate');
+	const [endDate] = defineField('endDate');
+
+	/** Gợi ý loại hình đã dùng, lọc theo chữ đang gõ (không dấu, không phân biệt hoa thường). */
+	const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+	const categorySuggestions = computed(() => {
+		const typed = fold(category.value.trim());
+		return props.categories.filter(c => c !== category.value && (!typed || fold(c).includes(typed))).slice(0, 8);
+	});
 
 	const deptOptions = computed(() => [
 		{ value: '', label: 'Không gắn phòng' },
@@ -66,12 +89,18 @@
 						name: v.name.trim(),
 						description: v.description.trim(),
 						departmentId: v.departmentId ? Number(v.departmentId) : null,
+						category: v.category.trim(),
+						startDate: v.startDate || null,
+						endDate: v.endDate || null,
 					})
 				: await service.createProject({
 						code: v.code.trim().toUpperCase(),
 						name: v.name.trim(),
 						description: v.description.trim() || undefined,
 						departmentId: v.departmentId ? Number(v.departmentId) : undefined,
+						category: v.category.trim() || undefined,
+						startDate: v.startDate || undefined,
+						endDate: v.endDate || undefined,
 					});
 			toast.success(isEdit.value ? 'Đã lưu dự án' : `Đã tạo dự án ${saved.code}`);
 			emit('saved', saved);
@@ -125,6 +154,43 @@
 							:class="errors.name ? 'border-rose-500' : 'border-gray-300 dark:border-gray-600'"
 						/>
 						<p v-if="errors.name" class="mt-1 text-xs text-rose-600">{{ errors.name }}</p>
+					</div>
+					<div>
+						<label for="project-category" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Loại hình</label>
+						<input
+							id="project-category"
+							v-model="category"
+							maxlength="60"
+							placeholder="VD: Phần mềm, Dữ liệu, Đào tạo"
+							autocomplete="off"
+							class="mt-1 w-full rounded-lg border bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-gray-800 dark:text-gray-100"
+							:class="errors.category ? 'border-rose-500' : 'border-gray-300 dark:border-gray-600'"
+							data-testid="project-form-category"
+						/>
+						<p v-if="errors.category" class="mt-1 text-xs text-rose-600">{{ errors.category }}</p>
+						<div v-if="categorySuggestions.length" class="mt-1.5 flex flex-wrap gap-1.5">
+							<button
+								v-for="c in categorySuggestions"
+								:key="c"
+								type="button"
+								class="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-700 hover:bg-brand-50 hover:text-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:bg-gray-800 dark:text-gray-300"
+								@click="category = c"
+							>
+								{{ c }}
+							</button>
+						</div>
+					</div>
+					<div>
+						<span class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Thời gian dự án</span>
+						<UiDateRangePicker
+							:from-date="startDate"
+							:to-date="endDate"
+							placeholder="Ngày bắt đầu – hạn chót"
+							@update:from-date="v => (startDate = v || '')"
+							@update:to-date="v => (endDate = v || '')"
+						/>
+						<p v-if="errors.endDate" class="mt-1 text-xs text-rose-600">{{ errors.endDate }}</p>
+						<p v-else class="mt-1 text-xs text-gray-500">Không bắt buộc. Qua hạn chót mà dự án còn chạy thì dự án hiện Quá hạn.</p>
 					</div>
 					<UiSelect :model-value="departmentId" label="Phòng chủ quản" :options="deptOptions" searchable @update:model-value="v => (departmentId = v == null ? '' : String(v))" />
 					<div>

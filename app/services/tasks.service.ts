@@ -28,6 +28,7 @@ import type {
 	TaskProjectOverview,
 	TaskProjectRole,
 	TaskProjectStatus,
+	TaskProjectSummary,
 	TaskRecurrence,
 	TaskRecurrenceBody,
 	TaskReportQuery,
@@ -259,13 +260,35 @@ export const useTasksService = () => {
 		// ─── Dự án ──────────────────────────────────────────────────────────────
 
 		async listProjects(query: {
-			status?: TaskProjectStatus;
+			/** `OVERDUE`: đang chạy mà đã qua hạn chót. */
+			status?: TaskProjectStatus | 'OVERDUE';
 			q?: string;
+			category?: string;
+			managerId?: number;
 			page?: number;
 			limit?: number;
 		}): Promise<{ data: TaskProject[]; meta: PaginatedMeta }> {
 			const res = await authFetch<ListResponse<TaskProject>>('/v1/task-projects', { params: cleanQuery(query) });
 			return { data: res.data, meta: res.meta };
+		},
+
+		/** Thẻ đếm đầu danh sách dự án, trong phạm vi người xem. */
+		async projectSummary(): Promise<TaskProjectSummary> {
+			const res = await authFetch<ApiResponse<TaskProjectSummary>>('/v1/task-projects/summary');
+			return res.data;
+		},
+
+		/** Loại hình đã dùng, để gợi ý khi nhập và lọc. */
+		async projectCategories(): Promise<string[]> {
+			const res = await authFetch<ApiResponse<string[]>>('/v1/task-projects/categories');
+			return res.data;
+		},
+
+		async pauseProject(id: number): Promise<TaskProjectDetail> {
+			const res = await authFetch<ApiResponse<TaskProjectDetail>>(`/v1/task-projects/${id}/pause`, {
+				method: 'POST',
+			});
+			return res.data;
 		},
 
 		/** Nhận id số hoặc mã dự án (`HQ`, không phân biệt hoa thường); route con vẫn chỉ nhận id. */
@@ -343,7 +366,10 @@ export const useTasksService = () => {
 			return res.data;
 		},
 
-		async createGroup(projectId: number, body: { name: string; sortOrder?: number }): Promise<TaskGroup> {
+		async createGroup(
+			projectId: number,
+			body: { name: string; sortOrder?: number; startDate?: string; endDate?: string; weight?: number },
+		): Promise<TaskGroup> {
 			const res = await authFetch<ApiResponse<TaskGroup>>(`/v1/task-projects/${projectId}/groups`, { method: 'POST', body });
 			return res.data;
 		},
@@ -351,7 +377,14 @@ export const useTasksService = () => {
 		async updateGroup(
 			projectId: number,
 			groupId: number,
-			body: { name?: string; sortOrder?: number; archived?: boolean },
+			body: {
+				name?: string;
+				sortOrder?: number;
+				archived?: boolean;
+				startDate?: string | null;
+				endDate?: string | null;
+				weight?: number | null;
+			},
 		): Promise<TaskGroup> {
 			const res = await authFetch<ApiResponse<TaskGroup>>(`/v1/task-projects/${projectId}/groups/${groupId}`, {
 				method: 'PATCH',
