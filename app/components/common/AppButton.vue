@@ -1,8 +1,13 @@
 <script setup lang="ts">
 	const props = withDefaults(
 		defineProps<{
-			variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'outline' | 'danger_outline' | 'primary_outline';
-			size?: 'sm' | 'md' | 'lg';
+			/**
+			 * `soft`: nút chữ phụ (Thêm…, Tải file lên, Đổi) có nền màu thương hiệu nhạt để thấy vùng bấm, rê chuột thì nền
+			 * đậm hơn một bậc, không gạch chân. Thường đi với `size="xs"`.
+			 */
+			variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'outline' | 'danger_outline' | 'primary_outline' | 'soft';
+			/** `xs`: nút chữ nhỏ cao 24px, đứng được trong hàng tiêu đề của từng khu mà không làm hàng cao thêm nhiều. */
+			size?: 'xs' | 'sm' | 'md' | 'lg';
 			loading?: boolean;
 			disabled?: boolean;
 			type?: 'button' | 'submit' | 'reset';
@@ -19,11 +24,22 @@
 	);
 
 	const baseClass =
-		'inline-flex items-center justify-center font-medium rounded-lg transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed';
+		'inline-flex items-center justify-center font-medium rounded-lg transition-all duration-200 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed';
+
+	/**
+	 * Vòng focus: nút `soft` chỉ hiện khi đi bằng bàn phím (`focus-visible`), bấm chuột không để lại vòng; các kiểu khác giữ
+	 * như cũ.
+	 */
+	const focusClass = computed(() =>
+		props.variant === 'soft'
+			? 'focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-gray-900'
+			: 'focus:ring-2 focus:ring-offset-2',
+	);
 
 	const sizeClass = computed(
 		() =>
 			({
+				xs: 'px-2 py-1 text-xs gap-1 whitespace-nowrap',
 				sm: 'px-3 py-1.5 text-sm gap-1.5',
 				md: 'px-4 py-2 text-sm gap-2',
 				lg: 'px-6 py-3 text-base gap-2',
@@ -44,6 +60,7 @@
 				danger_outline:
 					'border border-red-600 bg-transparent text-red-600 hover:bg-red-50 focus:ring-red-400 dark:border-red-600 dark:text-red-300 dark:hover:bg-red-700',
 				primary_outline: 'btn-theme-primary-outline bg-transparent',
+				soft: 'bg-brand-50 text-brand-700 hover:bg-brand-100 dark:bg-brand-900/30 dark:text-brand-300 dark:hover:bg-brand-900/50',
 			})[props.variant],
 	);
 </script>
@@ -52,7 +69,7 @@
 	<button
 		:type="type"
 		:disabled="disabled || loading"
-		:class="[baseClass, sizeClass, variantClass, fullWidth ? 'w-full' : '']"
+		:class="[baseClass, focusClass, sizeClass, variantClass, fullWidth ? 'w-full' : '']"
 	>
 		<svg
 			v-if="loading"

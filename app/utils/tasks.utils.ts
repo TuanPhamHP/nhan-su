@@ -530,6 +530,29 @@ export const TASK_FILE_ACCEPT =
 	'.pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip';
 export const TASK_FILE_MAX_MB = 20;
 
+// ─── Link đính kèm (bridge mục 4 "Link", 09/12/2026) ──────────────────────────
+
+/** Giới hạn của máy chủ: link tối đa 2.000 ký tự, tên hiển thị 255. */
+export const TASK_LINK_MAX = 2000;
+export const TASK_LINK_TITLE_MAX = 255;
+
+/**
+ * Link chỉ gắn vào `href` khi bắt đầu bằng `http://` hay `https://`. Máy chủ đã chuẩn hoá, nhưng giao diện vẫn chặn lần
+ * nữa để một link `javascript:` lọt qua cũng không chạy được.
+ */
+export function safeLinkHref(url: string | null | undefined): string | null {
+	return url && /^https?:\/\//i.test(url) ? url : null;
+}
+
+/** Tên miền bỏ `www.` để ghi nhỏ cạnh tên link; link không đọc được thì trả rỗng. */
+export function linkHost(url: string | null | undefined): string {
+	try {
+		return url ? new URL(url).hostname.replace(/^www\./, '') : '';
+	} catch {
+		return '';
+	}
+}
+
 /**
  * Mã dự án: 2–6 ký tự, chữ cái đầu rồi chữ cái hoặc chữ số (`HQ`, `L25`, `KT2`; bridge mục 29), `CV` dành
  * cho việc lẻ. Máy chủ viết hoa giúp.

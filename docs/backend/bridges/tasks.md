@@ -123,7 +123,8 @@ Giao diện **không tự tính** các luật này: dùng `allowedActions`, `col
                    "code": "TASK_ACTION_NOT_ALLOWED" }
   },
   "permissions": { "edit": false, "reassign": false, "changeDue": false, "cancel": false,
-                   "manageChecklist": true, "manageWatchers": true, "addSubtask": true, "comment": true },
+                   "manageChecklist": true, "manageWatchers": true, "addSubtask": true, "comment": true,
+                   "requestDue": true, "attach": true, "removeAttachments": false },
   "createdAt": "2026-11-20T03:00:00.000Z", "updatedAt": "2026-11-26T02:00:00.000Z"
 }
 ```
@@ -136,6 +137,9 @@ Giao diện **không tự tính** các luật này: dùng `allowedActions`, `col
   đi giữa hai cột, sai trạng thái), `TASK_SUBTASKS_OPEN`, `TASK_PARENT_CLOSED` (mục 3.3a). Chọn chỗ hiện câu theo `code`,
   không dò chữ trong `reason`.
 - `permissions`: ẩn hay hiện nút sửa, đổi người, Đổi hạn, Huỷ, mục kiểm tra, người theo dõi, Thêm việc con, ô bình luận.
+  Thêm 09/12/2026: `attach` (hiện Tải file lên, Thêm link, Gắn link; như `comment` nhưng việc đã huỷ thì false),
+  `removeAttachments` (gỡ được mọi file, link: người giao, ADMIN). Nút gỡ một mục hiện khi
+  `removeAttachments || attachment.uploadedBy.id === người xem`.
 - `avatarUrl` đã ký sẵn (1 giờ), null khi không có ảnh.
 
 ### 2.2 Chi tiết (`TaskDetailDto` = dòng việc + các trường sau)
@@ -145,9 +149,12 @@ Giao diện **không tự tính** các luật này: dùng `allowedActions`, `col
   "description": "<p>Đủ bản gốc và bản sao công chứng</p>",
   "watchers": [{ "id": 8, "fullName": "Trần Quốc Trưởng", "avatarUrl": null }],
   "checklistItems": [{ "id": 7, "content": "Bản gốc", "isDone": true, "doneAt": "…", "doneById": 6, "sortOrder": 1 }],
-  "attachments": [{ "id": 31, "fileName": "tờ khai 1052.pdf", "mimeType": "application/pdf", "size": 182044,
+  "attachments": [{ "id": 31, "kind": "FILE", "fileName": "tờ khai 1052.pdf", "linkUrl": null,
+                    "mimeType": "application/pdf", "size": 182044,
                     "commentId": null, "uploadedBy": { "id": 6, "fullName": "Đỗ Minh Đức", "avatarUrl": null },
-                    "createdAt": "…" }],
+                    "createdAt": "…" },
+                  { "id": 32, "kind": "LINK", "fileName": "Bản thiết kế", "linkUrl": "https://drive.google.com/drive/folders/abc",
+                    "mimeType": "text/uri-list", "size": 0, "commentId": null, "uploadedBy": { "…": "…" }, "createdAt": "…" }],
   "dueChanges": [{ "oldDueDate": "2026-11-25" /* null: đặt hạn lần đầu */, "newDueDate": "2026-11-28", "reason": "Khách gửi chứng từ muộn",
                    "changedBy": { "id": 5, "fullName": "Lê Thị Lan", "avatarUrl": null }, "createdAt": "…" }],
   "children": [ /* TaskListItemDto của việc con người xem xem được */ ],
@@ -160,7 +167,7 @@ Giao diện **không tự tính** các luật này: dùng `allowedActions`, `col
 - `warning`: câu báo không chặn sau thao tác. Có khi việc cha đang Chờ nghiệm thu quay về Đang làm vì vừa thêm hoặc mở lại
   việc con ("Việc cha CV-4 đã quay về Đang làm. Việc con xong hết thì người làm báo xong lại.", mục 3.3a), hoặc khi việc còn
   phải chờ việc khác chưa xong. Từ 08/12/2026 báo xong việc cha còn việc con chưa xong bị chặn (409), không còn là cảnh báo.
-- `attachments` gồm cả file trong bình luận (`commentId` khác null).
+- `attachments` gồm cả file và link trong bình luận (`commentId` khác null). `kind: "LINK"` là link (mục 4, "Link").
 
 ---
 
@@ -356,7 +363,7 @@ khác ngày thì ghi là từ chối kèm ghi chú). Chưa có API bỏ hạn.
 
 ---
 
-## 4. Bình luận, nhắc tên, file
+## 4. Bình luận, nhắc tên, file và link
 
 | Method | Path | Body | Trả |
 |---|---|---|---|
@@ -365,8 +372,9 @@ khác ngày thì ghi là từ chối kèm ghi chú). Chưa có API bỏ hạn.
 | DELETE | `/v1/tasks/:id/comments/:commentId` | | 204 (xoá mềm) |
 | GET | `/v1/tasks/:id/mentionable?q=` | | `[{ id, fullName, avatarUrl, departmentName, canView }]` tối đa 8 |
 | POST | `/v1/tasks/:id/attachments` | multipart `file` | 201 `TaskAttachmentDto` |
-| GET | `/v1/tasks/:id/attachments/:attachmentId/url` | | `{ url, expiresIn: 3600 }` |
-| DELETE | `/v1/tasks/:id/attachments/:attachmentId` | | 204 (xoá mềm) |
+| POST | `/v1/tasks/:id/links` | `{ url, title? }` | 201 `TaskAttachmentDto` (`kind: "LINK"`), thêm 09/12/2026 |
+| GET | `/v1/tasks/:id/attachments/:attachmentId/url` | | `{ url, expiresIn: 3600 }`; link thì trả nguyên link |
+| DELETE | `/v1/tasks/:id/attachments/:attachmentId` | | 204 (xoá mềm), file hay link đều được |
 
 ```json
 { "id": 88, "taskId": 41, "author": { "id": 5, "fullName": "Lê Thị Lan", "avatarUrl": null },
@@ -391,6 +399,18 @@ khác ngày thì ghi là từ chối kèm ghi chú). Chưa có API bỏ hạn.
   được file chính mình tải lên, chưa gắn bình luận nào → không thì 400 `TASK_ATTACHMENT_INVALID`.
 - Đường dẫn file **không** có trong response; bấm file thì gọi `…/url` để lấy link ký 1 giờ. Gỡ file: người tải lên, người
   giao, ADMIN.
+- **Link** (09/12/2026, giao diện gọi khu này là "File & link"):
+  - `POST …/links { url, title? }`. `url` chỉ http, https; dán thiếu giao thức ("drive.google.com/…") thì hiểu là https;
+    không nhận tên đăng nhập, mật khẩu trong link (`https://a@b`); tối đa 2.000 ký tự. Sai → 400 `TASK_LINK_INVALID`.
+    `title` tuỳ chọn, tối đa 255; để trống thì `fileName` là tên miền bỏ `www.`.
+  - Cùng luật với file: ai bình luận được thì gắn được (người xem dự án → 403), việc đã huỷ → 400 `TASK_NOT_EDITABLE`, tính
+    chung trần **50 file và link** mỗi việc (`TASK_FILE_LIMIT`). Gỡ: người thêm, người giao, ADMIN.
+  - Response: `kind: "LINK"`, `linkUrl` là link đã chuẩn hoá, mở thẳng ở **tab mới với `rel="noopener noreferrer"`**; chỉ
+    gắn `href` khi link bắt đầu bằng `http://` hoặc `https://`. `mimeType: "text/uri-list"`, `size: 0` để bản app cũ chưa
+    biết `kind` vẫn đọc được; app cũ bấm vào gọi `…/url` cũng nhận lại đúng link. File: `kind: "FILE"`, `linkUrl: null`.
+  - Gắn link vào bình luận: tạo link trước (`POST …/links`) rồi gửi id trong `attachmentIds`, như file.
+  - Máy chủ không tải link, không có ảnh xem trước. Thêm link không gửi thông báo (như thêm file); nhật ký
+    `ATTACHMENT_ADDED`, `ATTACHMENT_REMOVED` có `payload.kind: "LINK"` để giao diện ghi "thêm link …", "gỡ link …".
 
 ### 4.1 Hoạt động (`GET /tasks/:id/activity`)
 
@@ -532,7 +552,8 @@ Từ 27/11/2026 thêm `taskDueRequests`: số phiếu xin dời hạn đang ch�
 | `TASK_COMMENT_NOT_FOUND` | 404 | |
 | `TASK_ATTACHMENT_INVALID` | 400 | `attachmentIds` không hợp lệ |
 | `TASK_ATTACHMENT_NOT_FOUND` | 404 | |
-| `TASK_FILE_REQUIRED`, `TASK_FILE_TOO_LARGE`, `TASK_FILE_TYPE`, `TASK_FILE_LIMIT` | 400 | File |
+| `TASK_FILE_REQUIRED`, `TASK_FILE_TOO_LARGE`, `TASK_FILE_TYPE`, `TASK_FILE_LIMIT` | 400 | File; `TASK_FILE_LIMIT` tính chung file và link |
+| `TASK_LINK_INVALID` | 400 | Link không phải http, https, có tên đăng nhập, mật khẩu, hoặc không đọc được (09/12/2026) |
 | `TASK_CHECKLIST_NOT_FOUND` | 404 | |
 | `TASK_CHECKLIST_LIMIT` | 400 | Quá 100 mục |
 | `TASK_PROJECT_NOT_FOUND` | 404 | Dự án không có hoặc không là thành viên |

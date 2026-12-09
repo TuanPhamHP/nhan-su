@@ -248,6 +248,12 @@ export const useTasksService = () => {
 			return res.data;
 		},
 
+		/** Gắn một link vào việc (bridge mục 4 "Link"); gắn vào bình luận thì gửi id trả về trong `attachmentIds`. */
+		async addLink(id: number, body: { url: string; title?: string }): Promise<TaskAttachment> {
+			const res = await authFetch<ApiResponse<TaskAttachment>>(`/v1/tasks/${id}/links`, { method: 'POST', body });
+			return res.data;
+		},
+
 		async attachmentUrl(id: number, attachmentId: number): Promise<TaskSignedUrl> {
 			const res = await authFetch<ApiResponse<TaskSignedUrl>>(`/v1/tasks/${id}/attachments/${attachmentId}/url`);
 			return res.data;
