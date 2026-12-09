@@ -7,6 +7,8 @@
 	import EmployeePicker, { type PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
 	import TaskActivity from '~/components/modules/tasks/TaskActivity.vue';
 	import TaskCardMenu from '~/components/modules/tasks/TaskCardMenu.vue';
+	import TaskLinkForm from '~/components/modules/tasks/TaskLinkForm.vue';
+	import RecruitConfirmModal from '~/components/modules/recruitment/RecruitConfirmModal.vue';
 	import TaskPriorityBadge from '~/components/modules/tasks/TaskPriorityBadge.vue';
 	import TaskQuickCreate from '~/components/modules/tasks/TaskQuickCreate.vue';
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
@@ -42,6 +44,8 @@
 		isBlankHtml,
 		primaryActions,
 		lateBlockerText,
+		linkHost,
+		safeLinkHref,
 		shortDate,
 		subtaskBlockReason,
 		TASK_HINTS,
@@ -333,17 +337,77 @@
 	}
 
 	// ─── File ───────────────────────────────────────────────────────────────
-	const taskFiles = computed(() => task.value?.attachments.filter(a => a.commentId == null) ?? []);
+	/**
+	 * File, link đang chờ gửi kèm bình luận chưa có `commentId` nên máy chủ trả chúng như của việc; ẩn khỏi khu File & link
+	 * cho tới khi gửi (gửi xong chúng thuộc bình luận) hoặc bỏ.
+	 */
+	const commentPending = ref<number[]>([]);
+	const taskFiles = computed(
+		() => task.value?.attachments.filter(a => a.commentId == null && !commentPending.value.includes(a.id)) ?? [],
+	);
 	const fileModel = ref<File | File[] | null>(null);
 	const uploading = ref(false);
-	const showUpload = ref(false);
-	const dropzone = ref<{ openPicker: () => void } | null>(null);
-	/** Một lần bấm "Tải file lên" là mở ngay hộp chọn file; vùng thả vẫn hiện để kéo thả trên máy tính. */
-	async function startUpload() {
-		showUpload.value = true;
-		await nextTick();
+	/**
+	 * Khối thêm của khu File & link (sửa 09/12/2026 theo góp ý: hai nút trên tiêu đề cùng ô link và vùng thả to chồng lên
+	 * nhau nhìn rối): thanh tab "Tải file lên | Thêm link". Khối mặc định đóng, bấm "+ Thêm" trên tiêu đề mới mở (góp ý
+	 * lần sau: "hiển thị box nhập khi click vào nút thêm thôi"), luôn mở ở tab file. Đóng khi bấm lại, Esc trong khối,
+	 * thêm link hay tải file lên xong; lỗi thì giữ mở để thấy câu lỗi. Vùng thả nét đứt bỏ, cả khu nhận kéo thả kể cả khi
+	 * khối đang đóng.
+	 */
+	const attachOpen = ref(false);
+	const attachTab = ref<'file' | 'link'>('file');
+	const attachToggleRef = ref<{ $el: HTMLElement } | null>(null);
+	function toggleAttach() {
+		attachTab.value = 'file';
+		attachOpen.value = !attachOpen.value;
+	}
+	/** Esc trong khối: đóng và trả focus về nút "+ Thêm". */
+	function closeAttach(returnFocus = false) {
+		attachOpen.value = false;
+		if (returnFocus) nextTick(() => attachToggleRef.value?.$el?.focus());
+	}
+	// Đổi sang việc khác trong cùng khung: khối về đóng.
+	watch(
+		() => task.value?.id,
+		() => {
+			attachOpen.value = false;
+			attachTab.value = 'file';
+		},
+	);
+	/** `UiFileDropzone` không vẽ vùng thả (`zone: false`), chỉ giữ ô chọn file ẩn, việc kiểm file và câu báo lỗi. */
+	const dropzone = ref<{ openPicker: () => void; takeFiles: (files: FileList | File[] | null) => void } | null>(null);
+	function startUpload() {
 		dropzone.value?.openPicker();
 	}
+
+	/** Kéo file vào khu: đếm tầng vì `dragenter`/`dragleave` bắn cả khi con trỏ đi qua phần tử con. */
+	const dragging = ref(false);
+	let dragDepth = 0;
+	const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+	function onDragEnter(e: DragEvent) {
+		if (!canAttach.value || !hasFiles(e)) return;
+		e.preventDefault();
+		dragDepth += 1;
+		dragging.value = true;
+	}
+	function onDragOver(e: DragEvent) {
+		if (!canAttach.value || !hasFiles(e)) return;
+		e.preventDefault();
+		if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+	}
+	function onDragLeave() {
+		if (!dragging.value) return;
+		dragDepth = Math.max(0, dragDepth - 1);
+		if (dragDepth === 0) dragging.value = false;
+	}
+	function onDrop(e: DragEvent) {
+		if (!canAttach.value || !hasFiles(e)) return;
+		e.preventDefault();
+		dragDepth = 0;
+		dragging.value = false;
+		dropzone.value?.takeFiles(e.dataTransfer?.files ?? null);
+	}
+
 	watch(fileModel, async v => {
 		const t = task.value;
 		const files = Array.isArray(v) ? v : v ? [v] : [];
@@ -351,21 +415,69 @@
 		fileModel.value = null;
 		uploading.value = true;
 		markSelfChange();
+		let failed = false;
 		for (const f of files) {
 			try {
 				const a = await service.uploadAttachment(t.id, f);
 				t.attachments.push(a);
 				toast.success(`Đã tải lên ${a.fileName}`);
 			} catch (err) {
+				failed = true;
 				toast.error(taskErrorInfo(err).message);
 			}
 		}
 		uploading.value = false;
-		showUpload.value = false;
+		// Tải xong hết thì đóng khối; có file lỗi thì giữ mở để người dùng thử lại.
+		if (!failed) closeAttach();
 	});
+	// ─── Link (bridge mục 4 "Link", 09/12/2026): chung khu "File & link" với file ───────────────
+	/** Thêm file, link theo cờ của máy chủ (`permissions.attach`, bridge mục 2.1). */
+	const canAttach = computed(() => !!task.value?.permissions.attach && !readOnly.value);
+	function onLinkAdded(a: TaskAttachment) {
+		const t = task.value;
+		if (!t) return;
+		markSelfChange();
+		t.attachments.push(a);
+		toast.success(`Đã thêm link ${a.fileName}`);
+		activityRef.value?.historyChanged();
+		closeAttach();
+	}
+
+	/**
+	 * Nút gỡ một mục (bridge mục 2.1): `permissions.removeAttachments` (người giao, ADMIN gỡ được mọi mục) hoặc mục do chính
+	 * người xem thêm. Máy chủ vẫn kiểm, sai thì hiện câu lỗi của máy chủ.
+	 */
+	function canRemoveAttachment(a: TaskAttachment): boolean {
+		const t = task.value;
+		if (!t || readOnly.value) return false;
+		return t.permissions.removeAttachments || a.uploadedBy.id === me.value;
+	}
+	const confirmRemove = ref<TaskAttachment | null>(null);
+	async function removeAttachment() {
+		const t = task.value;
+		const a = confirmRemove.value;
+		confirmRemove.value = null;
+		if (!t || !a) return;
+		try {
+			markSelfChange();
+			await service.removeAttachment(t.id, a.id);
+			t.attachments = t.attachments.filter(x => x.id !== a.id);
+			toast.success(`Đã gỡ ${a.kind === 'LINK' ? 'link' : 'file'} ${a.fileName}`);
+			activityRef.value?.historyChanged();
+		} catch (err) {
+			toast.error(taskErrorInfo(err).message);
+		}
+	}
+
 	async function openFile(a: TaskAttachment) {
 		const t = task.value;
 		if (!t) return;
+		// Link mở thẳng (thẻ <a> ở khu File & link, chip bình luận); tới đây là nơi gọi cũ, vẫn mở tab mới an toàn.
+		if (a.kind === 'LINK') {
+			const href = safeLinkHref(a.linkUrl);
+			if (href) window.open(href, '_blank', 'noopener,noreferrer');
+			return;
+		}
 		// Mở cửa sổ trước khi chờ mạng, kẻo trình duyệt chặn cửa sổ bật lên.
 		const win = window.open('', '_blank');
 		try {
@@ -766,37 +878,37 @@
 					>
 						<dl class="space-y-3">
 							<div>
-								<dt class="text-xs text-gray-500 dark:text-gray-400">Người thực hiện</dt>
+								<dt class="text-sm font-semibold text-gray-900 dark:text-gray-100">Người thực hiện</dt>
 								<dd class="mt-1 flex items-center gap-2">
 									<CommonAppAvatar :src="task.assignee.avatarUrl" :name="task.assignee.fullName" size="xs" />
 									<span class="text-gray-900 dark:text-gray-100">{{ task.assignee.fullName }}</span>
-									<button v-if="task.permissions.reassign && !readOnly" type="button" class="ml-auto text-xs text-brand-600 hover:underline dark:text-brand-400" @click="reassign">Đổi</button>
+									<CommonAppButton v-if="task.permissions.reassign && !readOnly" variant="soft" size="xs" class="-my-0.5 ml-auto" @click="reassign">Đổi</CommonAppButton>
 								</dd>
 							</div>
 							<div>
-								<dt class="text-xs text-gray-500 dark:text-gray-400">Người giao</dt>
+								<dt class="text-sm font-semibold text-gray-900 dark:text-gray-100">Người giao</dt>
 								<dd class="mt-1 flex items-center gap-2">
 									<CommonAppAvatar :src="task.assigner.avatarUrl" :name="task.assigner.fullName" size="xs" />
 									<span class="text-gray-900 dark:text-gray-100">{{ task.assigner.fullName }}</span>
 								</dd>
 							</div>
 							<div>
-								<dt class="text-xs text-gray-500 dark:text-gray-400">Người nghiệm thu</dt>
+								<dt class="text-sm font-semibold text-gray-900 dark:text-gray-100">Người nghiệm thu</dt>
 								<dd class="mt-1 flex items-center gap-2">
 									<CommonAppAvatar :src="task.reviewer.avatarUrl" :name="task.reviewer.fullName" size="xs" />
 									<span class="text-gray-900 dark:text-gray-100">{{ task.reviewer.fullName }}</span>
 								</dd>
 							</div>
 							<div v-if="task.qualityScore">
-								<dt class="text-xs text-gray-500 dark:text-gray-400">Chất lượng</dt>
+								<dt class="text-sm font-semibold text-gray-900 dark:text-gray-100">Chất lượng</dt>
 								<dd class="mt-1 text-amber-500" :aria-label="`${task.qualityScore} sao`">
 									<Icon v-for="n in task.qualityScore" :key="n" name="heroicons:star-solid" class="h-4 w-4" />
 								</dd>
 							</div>
 							<div>
-								<dt class="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+								<dt class="flex items-center justify-between text-sm font-semibold text-gray-900 dark:text-gray-100">
 									Người theo dõi
-									<button v-if="task.permissions.manageWatchers && !readOnly" type="button" class="text-brand-600 hover:underline dark:text-brand-400" @click="openWatcherPicker">Thêm</button>
+									<CommonAppButton v-if="task.permissions.manageWatchers && !readOnly" variant="soft" size="xs" class="-my-0.5" @click="openWatcherPicker">Thêm</CommonAppButton>
 								</dt>
 								<dd class="mt-1 space-y-1">
 									<div
@@ -826,22 +938,17 @@
 										<EmployeePicker v-model="watcherPick" :people="people" />
 										<CommonAppButton size="sm" :disabled="!watcherPick.length" @click="addWatchers">Thêm người theo dõi</CommonAppButton>
 									</div>
-									<button
-										v-if="!readOnly && !roleIds.has(me)"
-										type="button"
-										class="text-xs text-brand-600 hover:underline dark:text-brand-400"
-										@click="toggleWatch"
-									>
+									<CommonAppButton v-if="!readOnly && !roleIds.has(me)" variant="soft" size="xs" @click="toggleWatch">
 										{{ iWatch ? 'Bỏ theo dõi' : 'Theo dõi việc này' }}
-									</button>
+									</CommonAppButton>
 								</dd>
 							</div>
 							<div v-if="task.project">
-								<dt class="text-xs text-gray-500 dark:text-gray-400">Dự án</dt>
+								<dt class="text-sm font-semibold text-gray-900 dark:text-gray-100">Dự án</dt>
 								<dd class="mt-1 text-gray-900 dark:text-gray-100">{{ task.project.name }}</dd>
 							</div>
 							<div v-if="task.project && !task.parent && (task.group || projectGroups.length)">
-								<dt class="text-xs text-gray-500 dark:text-gray-400" :title="TASK_HINTS.group">Giai đoạn</dt>
+								<dt class="text-sm font-semibold text-gray-900 dark:text-gray-100" :title="TASK_HINTS.group">Giai đoạn</dt>
 								<dd class="mt-1">
 									<select
 										v-if="canEditPlacement && projectGroups.length"
@@ -861,7 +968,7 @@
 								</dd>
 							</div>
 							<div v-if="task.project && !task.parent && (task.sprint || useSprints)">
-								<dt class="text-xs text-gray-500 dark:text-gray-400" :title="TASK_HINTS.sprint">Đợt</dt>
+								<dt class="text-sm font-semibold text-gray-900 dark:text-gray-100" :title="TASK_HINTS.sprint">Đợt</dt>
 								<dd class="mt-1">
 									<select
 										v-if="canEditPlacement && useSprints"
@@ -881,7 +988,7 @@
 								</dd>
 							</div>
 							<div>
-								<dt class="text-xs text-gray-500 dark:text-gray-400">Nguồn</dt>
+								<dt class="text-sm font-semibold text-gray-900 dark:text-gray-100">Nguồn</dt>
 								<dd class="mt-1 text-gray-700 dark:text-gray-300">
 									<NuxtLink
 										v-if="task.recurrenceId"
@@ -946,13 +1053,14 @@
 						</section>
 
 						<!--
-							Hạn nộp, ưu tiên, điểm: ngay dưới mô tả, cùng một hàng, mỗi ô nhãn nhỏ ở trên, giá trị ở dưới (cao 24px
+							Hạn nộp, ưu tiên, điểm: ngay dưới mô tả, cùng một hàng, mỗi ô nhãn ở trên (đậm như tiêu đề Danh sách kiểm tra, sửa
+							09/12/2026), giá trị ở dưới (cao 24px
 							như nhãn trạng thái). Lịch sử đổi hạn nằm dưới cả hàng vì có thể dài.
 						-->
 						<section aria-label="Hạn nộp, ưu tiên và điểm" data-testid="task-priority-points">
 							<div class="flex flex-wrap gap-x-8 gap-y-3">
 								<div>
-									<p class="text-xs text-gray-500 dark:text-gray-400">Hạn nộp</p>
+									<p class="text-sm font-semibold text-gray-900 dark:text-gray-100">Hạn nộp</p>
 									<div class="mt-1 flex h-6 items-center gap-1.5 text-sm" data-testid="task-due">
 										<span :class="DUE_TONE_CLASS[dueTone(task, today)]">
 											<template v-if="!task.dueDate">{{ taskDueText(task, today) }}</template>
@@ -972,23 +1080,23 @@
 										>
 											<Icon name="heroicons:calendar-days" class="h-4 w-4" aria-hidden="true" />
 										</button>
-										<button
+										<CommonAppButton
 											v-else-if="task.permissions.requestDue && !readOnly && !task.pendingDueRequest"
-											type="button"
-											class="text-xs text-brand-600 hover:underline dark:text-brand-400"
+											variant="soft"
+											size="xs"
 											data-testid="task-request-due"
 											@click="requestDue"
 										>
 											Xin dời hạn
-										</button>
+										</CommonAppButton>
 									</div>
 								</div>
 								<div v-if="task.startDate">
-									<p class="text-xs text-gray-500 dark:text-gray-400">Bắt đầu</p>
+									<p class="text-sm font-semibold text-gray-900 dark:text-gray-100">Bắt đầu</p>
 									<p class="mt-1 flex h-6 items-center text-sm text-gray-900 dark:text-gray-100">{{ shortDate(task.startDate, today) }}</p>
 								</div>
 								<div>
-									<p class="text-xs text-gray-500 dark:text-gray-400">Ưu tiên</p>
+									<p class="text-sm font-semibold text-gray-900 dark:text-gray-100">Ưu tiên</p>
 									<div class="mt-1 w-32">
 										<TaskBadgeSelect
 											v-if="task.permissions.edit && !readOnly"
@@ -1002,7 +1110,7 @@
 									</div>
 								</div>
 								<div>
-									<p class="text-xs text-gray-500 dark:text-gray-400" title="Điểm khối lượng: việc càng nặng điểm càng cao">Điểm</p>
+									<p class="text-sm font-semibold text-gray-900 dark:text-gray-100" title="Điểm khối lượng: việc càng nặng điểm càng cao">Điểm</p>
 									<div class="mt-1 flex items-center gap-2">
 										<div class="w-28">
 											<UiSelect
@@ -1039,14 +1147,17 @@
 									Việc phụ
 									<span v-if="subtaskDone.total" class="font-normal text-gray-500">{{ subtaskDone.done }}/{{ subtaskDone.total }}</span>
 								</h3>
-								<button
+								<CommonAppButton
 									v-if="task.permissions.addSubtask && !readOnly"
-									type="button"
-									class="text-xs text-brand-600 hover:underline dark:text-brand-400"
+									variant="soft"
+									size="xs"
+									class="-my-0.5"
+									:aria-expanded="showSubtaskForm"
+									data-testid="task-subtask-add"
 									@click="showSubtaskForm = !showSubtaskForm"
 								>
-									Thêm việc phụ
-								</button>
+									<Icon name="heroicons:plus" class="h-3.5 w-3.5" aria-hidden="true" />Thêm việc phụ
+								</CommonAppButton>
 							</div>
 							<ul v-if="task.children.length" class="mt-2 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-700">
 								<li v-for="c in task.children" :key="c.id" class="flex items-center gap-2 px-3 py-2">
@@ -1080,15 +1191,9 @@
 									Phụ thuộc
 									<span class="cursor-help text-xs font-normal text-gray-400" :title="TASK_HINTS.dependency" aria-label="Phụ thuộc là gì">ⓘ</span>
 								</h3>
-								<button
-									v-if="canLinkDeps"
-									type="button"
-									class="text-xs text-brand-600 hover:underline dark:text-brand-400"
-									data-testid="task-dep-add"
-									@click="openDepPicker"
-								>
-									Thêm việc phải chờ
-								</button>
+								<CommonAppButton v-if="canLinkDeps" variant="soft" size="xs" class="-my-0.5" data-testid="task-dep-add" @click="openDepPicker">
+									<Icon name="heroicons:plus" class="h-3.5 w-3.5" aria-hidden="true" />Thêm việc phải chờ
+								</CommonAppButton>
 							</div>
 							<div v-if="addingDep" class="mt-2 space-y-1.5 rounded-lg border border-gray-200 p-2 dark:border-gray-700">
 								<input
@@ -1202,39 +1307,174 @@
 							</form>
 						</section>
 
-						<!-- File -->
-						<section aria-label="File đính kèm">
-							<div class="flex items-center justify-between">
-								<h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">File</h3>
-								<button
-									v-if="task.permissions.comment && !readOnly"
-									type="button"
-									class="text-xs text-brand-600 hover:underline dark:text-brand-400"
-									data-testid="task-file-upload"
-									@click="startUpload"
+						<!--
+							File & link (09/12/2026): file và link chung một danh sách, link mở thẳng ở tab mới. Dưới danh sách là khối thêm
+							dạng tab; cả khu nhận kéo thả file, đang kéo thì phủ viền nét đứt "Thả file vào đây".
+						-->
+						<section
+							aria-label="File và link"
+							class="relative"
+							data-testid="task-files"
+							@dragenter="onDragEnter"
+							@dragover="onDragOver"
+							@dragleave="onDragLeave"
+							@drop="onDrop"
+						>
+							<div class="flex items-center justify-between gap-3">
+								<h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">File &amp; link</h3>
+								<!-- Đang mở thì nút thành "Đóng" (icon dấu x) để biết khối đang mở và bấm đâu để đóng. -->
+								<CommonAppButton
+									v-if="canAttach"
+									ref="attachToggleRef"
+									variant="soft"
+									size="xs"
+									class="-my-0.5"
+									:aria-expanded="attachOpen"
+									:aria-controls="`${composerId}-attach-box`"
+									data-testid="task-attach-toggle"
+									@click="toggleAttach"
 								>
-									Tải file lên
-								</button>
-							</div>
-							<div v-if="showUpload" class="mt-2">
-								<UiFileDropzone ref="dropzone" v-model="fileModel" :accept="TASK_FILE_ACCEPT" :max-size-mb="TASK_FILE_MAX_MB" multiple :disabled="uploading" />
+									<Icon :name="attachOpen ? 'heroicons:x-mark' : 'heroicons:plus'" class="h-3.5 w-3.5" aria-hidden="true" />{{
+										attachOpen ? 'Đóng' : 'Thêm'
+									}}
+								</CommonAppButton>
 							</div>
 							<ul v-if="taskFiles.length" class="mt-2 space-y-1">
-								<li v-for="a in taskFiles" :key="a.id">
+								<li v-for="a in taskFiles" :key="a.id" class="group flex items-center gap-1">
+									<!-- Link: thẻ <a> mở tab mới, chỉ có href khi là http(s). -->
+									<a
+										v-if="a.kind === 'LINK'"
+										:href="safeLinkHref(a.linkUrl) ?? undefined"
+										target="_blank"
+										rel="noopener noreferrer"
+										class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800"
+										:title="a.linkUrl ?? undefined"
+										:data-testid="`task-link-${a.id}`"
+									>
+										<Icon name="heroicons:link" class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+										<span class="min-w-0 flex-1 truncate text-brand-700 dark:text-brand-300">{{ a.fileName }}</span>
+										<span v-if="linkHost(a.linkUrl) !== a.fileName" class="max-w-[40%] shrink-0 truncate text-xs text-gray-500">{{ linkHost(a.linkUrl) }}</span>
+									</a>
 									<button
+										v-else
 										type="button"
-										class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800"
+										class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800"
 										:data-testid="`task-file-${a.id}`"
 										@click="openFile(a)"
 									>
-										<Icon name="heroicons:paper-clip" class="h-4 w-4 text-gray-400" />
+										<Icon name="heroicons:paper-clip" class="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
 										<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">{{ a.fileName }}</span>
-										<span class="text-xs text-gray-500">{{ taskFileSize(a.size) }}</span>
+										<span class="shrink-0 text-xs text-gray-500">{{ taskFileSize(a.size) }}</span>
+									</button>
+									<button
+										v-if="canRemoveAttachment(a)"
+										type="button"
+										class="shrink-0 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800"
+										:aria-label="`Gỡ ${a.kind === 'LINK' ? 'link' : 'file'} ${a.fileName}`"
+										:title="`Gỡ ${a.kind === 'LINK' ? 'link' : 'file'}`"
+										:data-testid="`task-attachment-remove-${a.id}`"
+										@click="confirmRemove = a"
+									>
+										<Icon name="heroicons:x-mark" class="h-4 w-4" aria-hidden="true" />
 									</button>
 								</li>
 							</ul>
-							<p v-else-if="!showUpload" class="mt-2 text-sm text-gray-400">Chưa có file.</p>
+							<p v-else class="mt-2 text-sm text-gray-400">Chưa có file hay link.</p>
+
+							<!--
+								Khối thêm, mặc định đóng: thanh tab cùng kiểu "Bình luận | Lịch sử" của Hoạt động; điện thoại hai tab chia đôi
+								bề ngang. Esc trong khối thì đóng (ô link trong tab không tự chặn Esc).
+							-->
+							<div
+								v-if="canAttach && attachOpen"
+								:id="`${composerId}-attach-box`"
+								class="mt-3 rounded-lg border border-gray-200 bg-gray-50/70 p-2.5 dark:border-gray-700 dark:bg-gray-800/40"
+								data-testid="task-attach-box"
+								@keydown.esc.stop="closeAttach(true)"
+							>
+								<div
+									class="grid grid-cols-2 rounded-lg bg-gray-100 p-0.5 text-xs sm:inline-grid dark:bg-gray-800"
+									role="tablist"
+									aria-label="Thêm file hoặc link"
+									@keydown.right.prevent="attachTab = 'link'"
+									@keydown.left.prevent="attachTab = 'file'"
+								>
+									<button
+										v-for="t in ([{ key: 'file', label: 'Tải file lên', icon: 'heroicons:arrow-up-tray' }, { key: 'link', label: 'Thêm link', icon: 'heroicons:link' }] as const)"
+										:id="`${composerId}-attach-tab-${t.key}`"
+										:key="t.key"
+										type="button"
+										role="tab"
+										:aria-selected="attachTab === t.key"
+										:aria-controls="`${composerId}-attach-panel`"
+										:tabindex="attachTab === t.key ? 0 : -1"
+										class="inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+										:class="attachTab === t.key ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-900 dark:text-white' : 'text-gray-600 dark:text-gray-400'"
+										:data-testid="`task-attach-tab-${t.key}`"
+										@click="attachTab = t.key"
+									>
+										<Icon :name="t.icon" class="h-3.5 w-3.5" aria-hidden="true" />{{ t.label }}
+									</button>
+								</div>
+								<div
+									:id="`${composerId}-attach-panel`"
+									role="tabpanel"
+									:aria-labelledby="`${composerId}-attach-tab-${attachTab}`"
+									class="mt-2.5"
+								>
+									<!-- Nút và dòng gợi ý cùng một hàng để khối gọn (khoảng 100px), gợi ý dài thì tự xuống dòng bên cạnh nút. -->
+									<div v-if="attachTab === 'file'" class="flex items-center gap-3">
+										<CommonAppButton
+											variant="soft"
+											size="sm"
+											class="shrink-0"
+											:loading="uploading"
+											data-testid="task-file-upload"
+											@click="startUpload"
+										>
+											<Icon v-if="!uploading" name="heroicons:arrow-up-tray" class="h-4 w-4" aria-hidden="true" />Tải file lên
+										</CommonAppButton>
+										<p class="min-w-0 flex-1 text-xs text-gray-500 dark:text-gray-400">
+											<span class="hidden sm:inline">hoặc kéo thả file vào khu này · </span>PDF, ảnh, Word, Excel, PowerPoint, ZIP, tối đa
+											{{ TASK_FILE_MAX_MB }} MB
+										</p>
+									</div>
+									<!-- Sang tab Thêm link là để dán link: đặt con trỏ sẵn vào ô link. -->
+									<TaskLinkForm v-else :task-id="task.id" :cancelable="false" @added="onLinkAdded" />
+								</div>
+							</div>
+							<!--
+								Chỉ ô chọn file ẩn, việc kiểm định dạng, dung lượng và câu báo lỗi; vùng thả là cả khu. Đặt ngoài khối thêm để
+								kéo thả vẫn tải lên được khi khối đang đóng.
+							-->
+							<UiFileDropzone
+								v-if="canAttach"
+								ref="dropzone"
+								v-model="fileModel"
+								:zone="false"
+								:accept="TASK_FILE_ACCEPT"
+								:max-size-mb="TASK_FILE_MAX_MB"
+								multiple
+								:disabled="uploading"
+							/>
+
+							<!-- Đang kéo file vào khu -->
+							<div
+								v-if="dragging"
+								class="pointer-events-none absolute -inset-2 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-brand-500 bg-brand-50/90 text-sm font-medium text-brand-700 dark:border-brand-400 dark:bg-brand-900/70 dark:text-brand-200"
+								data-testid="task-files-drop-overlay"
+							>
+								<Icon name="heroicons:arrow-down-tray" class="mr-1.5 h-5 w-5" aria-hidden="true" />Thả file vào đây
+							</div>
 						</section>
+						<RecruitConfirmModal
+							v-if="confirmRemove"
+							:title="`Gỡ ${confirmRemove.kind === 'LINK' ? 'link' : 'file'}`"
+							:description="`Gỡ ${confirmRemove.fileName} khỏi việc này. Lịch sử vẫn ghi lại.`"
+							confirm-label="Gỡ"
+							@confirm="removeAttachment"
+							@close="confirmRemove = null"
+						/>
 					</div>
 				</div>
 
@@ -1250,6 +1490,7 @@
 						:composer-to="`#${composerId}`"
 						@task-changed="setTask"
 						@open-file="openFile"
+						@pending-change="ids => (commentPending = ids)"
 					/>
 				</div>
 			</div>

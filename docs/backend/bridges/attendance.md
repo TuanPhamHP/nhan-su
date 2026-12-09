@@ -9,8 +9,8 @@
 
 | Method | Path | Ai được gọi | Ghi chú |
 |--------|------|-------------|---------|
-| POST | `/v1/attendance/check-in` | `EMPLOYEE` | Multipart — ảnh selfie + GPS |
-| POST | `/v1/attendance/check-out` | `EMPLOYEE` | Multipart — ảnh selfie |
+| POST | `/v1/attendance/check-in` | `EMPLOYEE`, **chỉ app điện thoại** | Multipart — ảnh selfie + GPS. Gọi từ trình duyệt → 403 `ATTENDANCE_APP_ONLY` |
+| POST | `/v1/attendance/check-out` | `EMPLOYEE`, **chỉ app điện thoại** | Multipart — ảnh selfie. Gọi từ trình duyệt → 403 `ATTENDANCE_APP_ONLY` |
 | GET | `/v1/attendance/check-attendance` | `EMPLOYEE` | Kiểm tra GPS + ca trước khi check-in |
 | GET | `/v1/attendance/me/stats` | `EMPLOYEE` | Thống kê chấm công theo tháng |
 | GET | `/v1/attendance/photo-url` | Mọi user đã đăng nhập, chỉ với ảnh của bản ghi mình được xem | Presigned URL ảnh check-in/check-out từ S3 |
@@ -241,6 +241,19 @@ const hour = new Date(record.effectiveStart!).getHours(); // kết quả sai n�
 Khi `isHalfDay: true`, dùng `effectiveStart`/`effectiveEnd` để hiển thị "Ca rút gọn" thay vì `shift.checkInTime`/`shift.checkOutTime`.
 
 ---
+
+## Chấm công vào, ra chỉ trên app điện thoại (09/12/2026)
+
+- Web **không còn** màn Check-in / Check-out: bỏ mục menu, mở `/attendance/check-in` thì chuyển về "Chấm công của tôi"
+  (`/attendance/my`). Các màn xem (`GET /attendance/me`, `today-info`, `check-attendance`, `me/stats`) giữ nguyên.
+- `POST /attendance/check-in`, `POST /attendance/check-out` từ chối request có header `Origin`, `Sec-Fetch-Mode` hoặc
+  `Sec-Fetch-Site` (trình duyệt luôn gửi, JavaScript không gỡ được) → 403
+  `{ code: "ATTENDANCE_APP_ONLY", message: "Chấm công vào, ra chỉ làm trên app điện thoại. Bạn mở app HR System để chấm công." }`.
+  Lần bị chặn không tính vào giới hạn 5 lần mỗi ngày.
+- **Mobile không phải sửa gì**: HTTP client gốc của Dart (`Dart/x (dart:io)`) không gửi các header này. Nếu sau này app
+  chuyển sang thư viện HTTP tự gắn `Origin` (hoặc chạy bản Flutter web) thì sẽ bị chặn, phải báo BE.
+- Giới hạn: gọi thẳng API bằng công cụ ngoài trình duyệt (curl, Postman) kèm token thì vẫn qua, vì app chưa có chữ ký
+  thiết bị.
 
 ## Flow check-in từ góc nhìn frontend
 

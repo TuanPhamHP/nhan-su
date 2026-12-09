@@ -96,6 +96,24 @@
 		void openByQuery();
 	});
 
+	/**
+	 * Nút gợi ý chỉ hiện ở tin trả lời MỚI NHẤT. Bấm một nút là có tin trả lời mới, nên hàng nút của
+	 * tin cũ tự ẩn: người dùng không bấm lại được một ngày vừa xử lý mà tạo trùng phiếu.
+	 */
+	const latestAssistantId = computed(() => {
+		for (let i = messages.value.length - 1; i >= 0; i--) {
+			const m = messages.value[i];
+			if (m?.role === 'assistant') return m.id;
+		}
+		return undefined;
+	});
+
+	/** Bấm nút gợi ý = gửi đúng câu `message` như người dùng tự gõ, cùng hội thoại. */
+	function onSuggest(message: string): void {
+		if (sending.value) return;
+		ask(message);
+	}
+
 	function ask(text?: string): void {
 		forceScroll.value = true;
 		void send(text);
@@ -302,6 +320,9 @@
 								:key="m.id"
 								:message="m"
 								:read-only="readOnly"
+								:show-suggestions="m.id === latestAssistantId"
+								:suggestions-disabled="sending"
+								@suggest="onSuggest"
 								@confirm="onConfirm"
 								@cancel="cancelPending"
 								@rate="onRate"

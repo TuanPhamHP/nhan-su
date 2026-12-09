@@ -28,7 +28,7 @@ app/
 │   ├── login.vue
 │   ├── attendance/
 │   │   ├── my.vue             ← Chấm công cá nhân (tất cả roles)
-│   │   └── check-in.vue
+│   │   └── check-in.vue       ← Chỉ chuyển về my.vue; chấm công vào, ra chỉ trên app (09/12/2026)
 │   ├── leave/
 │   │   └── create.vue         ← Tạo đơn nghỉ (employee)
 │   ├── overtime/

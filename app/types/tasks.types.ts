@@ -78,6 +78,10 @@ export interface TaskPermissions {
 	comment: boolean;
 	/** Người thực hiện không tự đổi hạn được thì hiện nút Xin dời hạn (bridge mục 25). Người duyệt phiếu dùng `changeDue`. */
 	requestDue: boolean;
+	/** Thêm file, link (khu File & link, ô bình luận): như `comment` nhưng việc đã huỷ thì false (09/12/2026). */
+	attach: boolean;
+	/** Gỡ được mọi file, link của việc (người giao, ADMIN). Người thêm luôn gỡ được mục của mình. */
+	removeAttachments: boolean;
 }
 
 export interface TaskGroupRef {
@@ -169,6 +173,10 @@ export interface TaskChecklistItem {
 
 export interface TaskAttachment {
 	id: number;
+	/** `LINK`: link dán vào (09/12/2026, bridge mục 4 "Link"); `fileName` là tên hiển thị, `size` 0. */
+	kind: 'FILE' | 'LINK';
+	/** Link đã chuẩn hoá; file là `null`. */
+	linkUrl: string | null;
 	fileName: string;
 	mimeType: string;
 	size: number;

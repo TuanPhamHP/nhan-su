@@ -27,8 +27,14 @@
 			 * ngay ở đây. `accept` vẫn lọc sẵn trong hộp chọn file của hệ điều hành.
 			 */
 			validate?: boolean;
+			/**
+			 * `false`: không vẽ vùng thả; nơi gọi tự có nút chọn file (`openPicker`) và tự nhận kéo thả trên khu của mình rồi
+			 * chuyển file vào đây (`takeFiles`), vẫn dùng chung việc kiểm định dạng, dung lượng và câu báo lỗi.
+			 */
+			zone?: boolean;
 		}>(),
 		{
+			zone: true,
 			accept: '',
 			maxSizeMb: 0,
 			multiple: false,
@@ -191,15 +197,18 @@
 		return dot > 0 ? file.name.slice(dot + 1).toUpperCase().slice(0, 4) : 'FILE';
 	}
 
-	/** Nơi gọi có nút "Tải file lên" riêng thì mở thẳng hộp chọn file, khỏi bắt bấm thêm lần nữa vào vùng thả. */
-	defineExpose({ openPicker });
+	/**
+	 * Nơi gọi có nút "Tải file lên" riêng thì mở thẳng hộp chọn file, khỏi bắt bấm thêm lần nữa vào vùng thả. Nơi gọi tự
+	 * nhận kéo thả (`zone: false`) thì đưa file thả vào qua `takeFiles`.
+	 */
+	defineExpose({ openPicker, takeFiles });
 </script>
 
 <template>
-	<div class="space-y-2">
-		<!-- Vùng thả. Ẩn đi khi đã chọn đủ file ở chế độ một file. -->
+	<div :class="zone || files.length || shownError ? 'space-y-2' : 'contents'">
+		<!-- Vùng thả. Ẩn đi khi đã chọn đủ file ở chế độ một file, hay khi nơi gọi tự lo (`zone: false`). -->
 		<div
-			v-if="multiple || !files.length"
+			v-if="zone && (multiple || !files.length)"
 			role="button"
 			:tabindex="disabled ? -1 : 0"
 			:aria-disabled="disabled"

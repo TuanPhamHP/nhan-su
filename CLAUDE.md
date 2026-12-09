@@ -112,7 +112,7 @@ app/
 │   ├── index.vue             ← Dashboard (tất cả roles)
 │   ├── attendance/
 │   │   ├── my.vue            ← chấm công cá nhân (tất cả roles)
-│   │   └── check-in.vue
+│   │   └── check-in.vue      ← chỉ chuyển về my.vue; chấm công vào, ra chỉ trên app (09/12/2026)
 │   ├── overtime/
 │   │   ├── my.vue            ← OT cá nhân
 │   │   └── create.vue

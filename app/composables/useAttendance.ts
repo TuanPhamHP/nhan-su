@@ -31,14 +31,6 @@ export function useAttendance() {
 		}
 	}
 
-	async function checkIn(params: { latitude: number; longitude: number; photo: File }): Promise<AttendanceRecordDetail> {
-		return service.checkIn(params);
-	}
-
-	async function checkOut(params: { latitude: number; longitude: number; photo: File }): Promise<AttendanceRecordDetail> {
-		return service.checkOut(params);
-	}
-
 	async function manualEdit(id: number, dto: ManualEditAttendanceDto): Promise<AttendanceRecordDetail> {
 		const updated = await service.manualEdit(id, dto);
 		const idx = records.value.findIndex(r => r.id === id);
@@ -52,8 +44,6 @@ export function useAttendance() {
 		meta,
 		fetchAll,
 		fetchMyHistory,
-		checkIn,
-		checkOut,
 		manualEdit,
 	};
 }

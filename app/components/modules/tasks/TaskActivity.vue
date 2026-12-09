@@ -6,6 +6,7 @@
 	import { storeToRefs } from 'pinia';
 	import RecruitConfirmModal from '~/components/modules/recruitment/RecruitConfirmModal.vue';
 	import TaskCommentEditor from '~/components/modules/tasks/TaskCommentEditor.vue';
+	import TaskLinkForm from '~/components/modules/tasks/TaskLinkForm.vue';
 	import { useDirectoryStore } from '~/stores/directory';
 	import { useTasksService } from '~/services/tasks.service';
 	import type {
@@ -22,7 +23,9 @@
 		TASK_FILE_ACCEPT,
 		TASK_FILE_MAX_MB,
 		isBlankHtml,
+		linkHost,
 		mentionIdsFromHtml,
+		safeLinkHref,
 		shortDate,
 		taskErrorInfo,
 		taskFileSize,
@@ -37,7 +40,12 @@
 	 * (T-06), nên ngay dưới ô soạn hiện câu cảnh báo kèm nút "Thêm làm người theo dõi".
 	 */
 	const props = defineProps<{ task: TaskDetail; disabled?: boolean; /** Ô soạn dời xuống chân khung (dính đáy). */ composerTo?: string }>();
-	const emit = defineEmits<{ taskChanged: [task: TaskDetail]; openFile: [attachment: TaskAttachment] }>();
+	const emit = defineEmits<{
+		taskChanged: [task: TaskDetail];
+		openFile: [attachment: TaskAttachment];
+		/** File, link đang chờ gửi kèm bình luận: máy chủ đã nhận nhưng chưa gắn bình luận nào. */
+		pendingChange: [ids: number[]];
+	}>();
 
 	const service = useTasksService();
 	const toast = useToast();
@@ -186,6 +194,10 @@
 
 	// ─── File đính kèm của bình luận ────────────────────────────────────────
 	const pending = ref<TaskAttachment[]>([]);
+	watch(
+		() => pending.value.map(a => a.id),
+		ids => emit('pendingChange', ids),
+	);
 	const uploading = ref(0);
 	const showDropzone = ref(false);
 	const dropFile = ref<File | File[] | null>(null);
@@ -204,6 +216,29 @@
 			} finally {
 				uploading.value -= 1;
 			}
+		}
+	}
+
+	/** Nút kẹp giấy, Gắn link theo cờ của máy chủ (`permissions.attach`): việc đã huỷ vẫn bình luận được nhưng không gắn. */
+	const canAttach = computed(() => props.task.permissions.attach);
+
+	/** Gắn link vào bình luận: tạo link trước, gửi id kèm bình luận như file (bridge mục 4 "Link"). */
+	const showLinkForm = ref(false);
+	function onLinkPending(a: TaskAttachment) {
+		pending.value.push(a);
+		showLinkForm.value = false;
+	}
+
+	/**
+	 * Bỏ một file, link đang chờ gửi. Máy chủ đã nhận nó (chưa gắn bình luận nào), để lại thì nó hiện ở khu File & link
+	 * của việc, nên gỡ luôn trên máy chủ.
+	 */
+	async function dropPending(a: TaskAttachment) {
+		pending.value = pending.value.filter(x => x.id !== a.id);
+		try {
+			await service.removeAttachment(props.task.id, a.id);
+		} catch (err) {
+			toast.error(taskErrorInfo(err).message);
 		}
 	}
 
@@ -294,6 +329,10 @@
 
 	const menuFor = ref<number | null>(null);
 
+	/** Chip file, link trong bình luận đã gửi. */
+	const CHIP =
+		'inline-flex max-w-full items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800';
+
 	// ─── Hiển thị ───────────────────────────────────────────────────────────
 	function safeHtml(html: string | null): string {
 		if (!html) return '';
@@ -322,14 +361,23 @@
 	};
 
 	/**
-	 * Việc cha đang Chờ nghiệm thu tự về Đang làm vì có người thêm hay mở lại một việc con (bridge mục 3.3a): ghi theo
-	 * việc con gây ra, không ghi như một lần đổi trạng thái thường.
+	 * Câu riêng thay cho "{loại sự kiện}, {chi tiết}":
+	 * - Việc cha đang Chờ nghiệm thu tự về Đang làm vì có người thêm hay mở lại một việc con (bridge mục 3.3a): ghi theo
+	 *   việc con gây ra, không ghi như một lần đổi trạng thái thường.
+	 * - Thêm, gỡ link.
 	 */
-	function autoReturnText(e: TaskEvent): string | null {
+	function eventSentence(e: TaskEvent): string | null {
 		const p = (e.payload ?? {}) as Record<string, unknown>;
-		if (e.type !== 'STATUS_CHANGED' || p.action !== 'auto_return') return null;
-		const child = typeof p.byChild === 'string' && p.byChild ? ` ${p.byChild}` : '';
-		return `${p.childReopened ? 'mở lại' : 'thêm'} việc con${child}, việc quay về Đang làm`;
+		if (e.type === 'STATUS_CHANGED' && p.action === 'auto_return') {
+			const child = typeof p.byChild === 'string' && p.byChild ? ` ${p.byChild}` : '';
+			return `${p.childReopened ? 'mở lại' : 'thêm'} việc con${child}, việc quay về Đang làm`;
+		}
+		// Link (bridge mục 4 "Link", 09/12/2026): ghi "thêm link …", "gỡ link …" thay cho câu của file.
+		if ((e.type === 'ATTACHMENT_ADDED' || e.type === 'ATTACHMENT_REMOVED') && p.kind === 'LINK') {
+			const name = typeof p.fileName === 'string' && p.fileName ? ` ${p.fileName}` : '';
+			return `${e.type === 'ATTACHMENT_ADDED' ? 'thêm' : 'gỡ'} link${name}`;
+		}
+		return null;
 	}
 
 	function eventDetail(e: TaskEvent): string {
@@ -401,15 +449,7 @@
 			</div>
 		</div>
 
-		<button
-			v-if="page < totalPages"
-			type="button"
-			class="text-xs font-medium text-brand-600 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-brand-400"
-			:disabled="loading"
-			@click="load(false)"
-		>
-			Xem hoạt động cũ hơn
-		</button>
+		<CommonAppButton v-if="page < totalPages" variant="soft" size="xs" :disabled="loading" @click="load(false)">Xem hoạt động cũ hơn</CommonAppButton>
 
 		<div v-if="loading && !items.length" class="space-y-2">
 			<div v-for="i in 3" :key="i" class="h-12 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" />
@@ -469,14 +509,23 @@
 							<AgentSourceLabel v-if="commentView(it.comment.body).viaAgent" class="mt-1" :trace="commentView(it.comment.body).trace" />
 						</template>
 						<ul v-if="it.comment.attachments.length" class="mt-1 flex flex-wrap gap-1.5">
-							<li v-for="a in it.comment.attachments" :key="a.id">
-								<button
-									type="button"
-									class="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-									@click="emit('openFile', a)"
+							<li v-for="a in it.comment.attachments" :key="a.id" class="max-w-full">
+								<!-- Link: mở thẳng ở tab mới, chỉ có href khi là http(s). -->
+								<a
+									v-if="a.kind === 'LINK'"
+									:href="safeLinkHref(a.linkUrl) ?? undefined"
+									target="_blank"
+									rel="noopener noreferrer"
+									:class="CHIP"
+									:title="a.linkUrl ?? undefined"
+									data-testid="comment-link-chip"
 								>
-									<Icon name="heroicons:paper-clip" class="h-3.5 w-3.5" />
-									{{ a.fileName }}
+									<Icon name="heroicons:link" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+									<span class="truncate">{{ a.fileName }}</span>
+								</a>
+								<button v-else type="button" :class="CHIP" @click="emit('openFile', a)">
+									<Icon name="heroicons:paper-clip" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+									<span class="truncate">{{ a.fileName }}</span>
 								</button>
 							</li>
 						</ul>
@@ -489,7 +538,7 @@
 					<p class="text-gray-600 dark:text-gray-300">
 						<!-- `{{ ' ' }}`: Vue bỏ khoảng trắng xuống dòng giữa tên và câu, trước đây hiện "PC Admintạo việc". -->
 						<span class="font-medium text-gray-800 dark:text-gray-100">{{ it.event.actor?.fullName ?? 'Hệ thống' }}</span>{{ ' ' }}
-						<template v-if="autoReturnText(it.event)">{{ autoReturnText(it.event) }}</template>
+						<template v-if="eventSentence(it.event)">{{ eventSentence(it.event) }}</template>
 						<template v-else>{{ it.event.typeLabel.toLowerCase() }}<template v-if="eventDetail(it.event)">, {{ eventDetail(it.event) }}</template></template>
 						<time class="ml-1 text-xs text-gray-400" :title="formatDateTime(it.event.createdAt)">{{ formatTimeAgo(it.event.createdAt) }}</time>
 					</p>
@@ -510,24 +559,47 @@
 					@mentioned="onMentioned"
 				>
 					<template #toolbar>
-						<button
-							type="button"
-							class="rounded p-1.5 text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-700"
-							aria-label="Đính kèm file"
-							:aria-expanded="showDropzone"
-							@click="showDropzone = !showDropzone"
-						>
-							<Icon name="heroicons:paper-clip" class="h-4 w-4" />
-						</button>
+						<template v-if="canAttach">
+							<button
+								type="button"
+								class="rounded p-1.5 text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-700"
+								aria-label="Đính kèm file"
+								:aria-expanded="showDropzone"
+								@click="showDropzone = !showDropzone"
+							>
+								<Icon name="heroicons:paper-clip" class="h-4 w-4" />
+							</button>
+							<!--
+								Đính kèm link. Nút chèn link vào chữ của thanh soạn thảo cũng là biểu tượng link, nên nút này luôn có chữ
+								"Gắn link" để không nhầm.
+							-->
+							<CommonAppButton variant="soft" size="xs" class="ml-0.5" :aria-expanded="showLinkForm" data-testid="comment-link-add" @click="showLinkForm = !showLinkForm">
+								<Icon name="heroicons:link" class="h-3.5 w-3.5" aria-hidden="true" />Gắn link
+							</CommonAppButton>
+						</template>
 					</template>
 				</TaskCommentEditor>
 				<div v-if="showDropzone" class="border-t border-gray-100 p-2 dark:border-gray-700">
 					<UiFileDropzone v-model="dropFile" :accept="TASK_FILE_ACCEPT" :max-size-mb="TASK_FILE_MAX_MB" multiple />
 				</div>
-				<ul v-if="pending.length || uploading" class="flex flex-wrap gap-1.5 border-t border-gray-100 px-2 py-1.5 dark:border-gray-700">
-					<li v-for="a in pending" :key="a.id" class="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-xs dark:bg-gray-700">
-						<Icon name="heroicons:paper-clip" class="h-3.5 w-3.5" />
-						{{ a.fileName }} · {{ taskFileSize(a.size) }}
+				<div v-if="showLinkForm" class="border-t border-gray-100 p-2 dark:border-gray-700">
+					<TaskLinkForm :task-id="task.id" in-comment @added="onLinkPending" @cancel="showLinkForm = false" />
+				</div>
+				<ul v-if="pending.length || uploading" class="flex flex-wrap gap-1.5 border-t border-gray-100 px-2 py-1.5 dark:border-gray-700" data-testid="comment-pending">
+					<li v-for="a in pending" :key="a.id" class="inline-flex max-w-full items-center gap-1 rounded-md bg-gray-100 py-0.5 pl-2 pr-1 text-xs dark:bg-gray-700">
+						<Icon :name="a.kind === 'LINK' ? 'heroicons:link' : 'heroicons:paper-clip'" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+						<span class="truncate">{{ a.fileName }}</span>
+						<span v-if="a.kind === 'LINK' && linkHost(a.linkUrl) !== a.fileName" class="hidden shrink-0 text-gray-500 sm:inline">· {{ linkHost(a.linkUrl) }}</span>
+						<span v-else class="shrink-0 text-gray-500">· {{ taskFileSize(a.size) }}</span>
+						<button
+							type="button"
+							class="shrink-0 rounded p-0.5 text-gray-400 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-brand-500"
+							:aria-label="`Bỏ ${a.kind === 'LINK' ? 'link' : 'file'} ${a.fileName}`"
+							:data-testid="`comment-pending-remove-${a.id}`"
+							@click="dropPending(a)"
+						>
+							<Icon name="heroicons:x-mark" class="h-3.5 w-3.5" aria-hidden="true" />
+						</button>
 					</li>
 					<li v-if="uploading" class="text-xs text-gray-500">Đang tải {{ uploading }} file…</li>
 				</ul>

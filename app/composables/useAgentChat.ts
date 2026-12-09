@@ -1,6 +1,7 @@
 import { useAgentService } from '~/services/agent.service';
 import {
 	AGENT_TOOL_LABELS,
+	mergeReplySuggestions,
 	type AgentChatMessage,
 	type AgentConversation,
 	type AgentFeedbackRating,
@@ -34,7 +35,9 @@ export function useAgentChat() {
 		if (!question || sending.value) return;
 
 		error.value = null;
-		input.value = '';
+		// Gửi câu có sẵn (gợi ý ở màn trống, nút gợi ý dưới câu trả lời) thì giữ nguyên chữ người dùng
+		// đang gõ dở trong ô nhập; chỉ xoá ô nhập khi chính nó là câu được gửi.
+		if (text === undefined) input.value = '';
 		sending.value = true;
 		const isNewConversation = !conversationId.value;
 		controller = new AbortController();
@@ -68,6 +71,10 @@ export function useAgentChat() {
 					// dặn không tự gõ bảng markdown, nên nếu FE bỏ qua event này thì người dùng
 					// chỉ còn câu trả lời bằng lời và mất hết phần chi tiết từng ngày.
 					(reply.tables ??= []).push(ev.table);
+				} else if (ev.type === 'suggestions') {
+					// Nút gợi ý cũng đi kênh riêng. Hai tool cùng gợi ý thì có hai event: gộp, bỏ trùng.
+					const merged = mergeReplySuggestions(reply.suggestions, ev.suggestions);
+					if (merged.length) reply.suggestions = merged;
 				} else if (ev.type === 'form') {
 					reply.status = undefined;
 					reply.pending = {
@@ -158,6 +165,8 @@ export function useAgentChat() {
 					...(m.charts?.length ? { charts: m.charts } : {}),
 					// Bảng cũng được lưu cùng tin nhắn — mở lại hội thoại cũ phải còn bảng.
 					...(m.tables?.length ? { tables: m.tables } : {}),
+					// Nút gợi ý cũng lưu cùng tin nhắn; vắng mặt ở tin cũ và lượt không có nút.
+					...(m.suggestions?.length ? { suggestions: mergeReplySuggestions([], m.suggestions) } : {}),
 					// Điểm đã chấm phải hiện lại: không có thì người dùng tưởng mình chưa
 					// đánh giá và bấm lần nữa, hoặc tưởng góp ý đã bị bỏ đi.
 					...(m.feedback ? { feedback: m.feedback } : {}),
