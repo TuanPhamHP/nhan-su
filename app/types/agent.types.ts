@@ -7,6 +7,7 @@ export type AgentStreamEvent =
 	| { type: 'form'; pendingActionId: number; form: AgentForm; conversationId?: number }
 	| { type: 'chart'; chart: AgentChart; tool: string; conversationId?: number }
 	| { type: 'table'; table: AgentTable; tool: string; conversationId?: number }
+	| { type: 'suggestions'; suggestions: AgentReplySuggestion[]; tool: string; conversationId?: number }
 	| { type: 'done'; result: AgentChatResult }
 	| { type: 'error'; message: string };
 
@@ -215,6 +216,41 @@ export interface AgentChatMessage {
 	charts?: AgentChart[];
 	/** Bảng chi tiết server gửi kèm. Một lượt có thể có nhiều bảng, và có cả bảng lẫn biểu đồ. */
 	tables?: AgentTable[];
+	/** Nút gợi ý server gửi kèm, đã gộp và bỏ trùng theo `message`. */
+	suggestions?: AgentReplySuggestion[];
+}
+
+/**
+ * Nút gợi ý dưới câu trả lời, do SERVER dựng từ dữ liệu thật (model không viết nút).
+ *
+ * Bấm nút là gửi `message` NGUYÊN VĂN như một câu chat thường, cùng hội thoại: không có API riêng,
+ * nên nút không thêm quyền gì và không bỏ qua form xác nhận. Tên khác `AgentSuggestion` vì tên đó
+ * đã là gợi ý câu hỏi ở màn chat trống (có icon, không có `message`).
+ */
+export interface AgentReplySuggestion {
+	/** Chữ trên nút. Render dạng chữ, không bao giờ qua `v-html`. */
+	label: string;
+	/** Câu gửi đi khi bấm, gửi nguyên văn. */
+	message: string;
+}
+
+/**
+ * Gộp nút gợi ý mới vào danh sách đang có, bỏ trùng theo `message` (một lượt có thể có nhiều event
+ * `suggestions` khi hai tool cùng gợi ý). Bỏ qua phần tử thiếu chữ để không vẽ nút rỗng.
+ */
+export function mergeReplySuggestions(
+	current: AgentReplySuggestion[] | undefined,
+	incoming: AgentReplySuggestion[] | undefined,
+): AgentReplySuggestion[] {
+	const out = [...(current ?? [])];
+	const seen = new Set(out.map((s) => s.message));
+	for (const s of incoming ?? []) {
+		if (!s || typeof s.label !== 'string' || typeof s.message !== 'string') continue;
+		if (!s.label.trim() || !s.message.trim() || seen.has(s.message)) continue;
+		seen.add(s.message);
+		out.push({ label: s.label, message: s.message });
+	}
+	return out;
 }
 
 /** Nhãn tiếng Việt cho tên tool — hiện lúc agent đang tra cứu. */
@@ -287,6 +323,8 @@ export interface AgentConversationMessage {
 	charts?: AgentChart[];
 	/** Có khi lượt đó server dựng bảng. Tin nhắn cũ không có trường này. */
 	tables?: AgentTable[];
+	/** Nút gợi ý đã lưu cùng tin trả lời (đã gộp, bỏ trùng). Vắng mặt khi lượt đó không có nút. */
+	suggestions?: AgentReplySuggestion[];
 	/** Điểm chính người gọi đã chấm cho câu trả lời này. Vắng = chưa chấm. */
 	feedback?: AgentFeedback | null;
 	createdAt: string;
