@@ -75,7 +75,7 @@ export const APP_MODULES: AppScreensDef[] = [
 		home: '/management/attendance',
 		routes: ['/management/attendance', '/management/approval', '/management/leave', '/management/overtime',
 			'/management/online-work', '/management/violations', '/management/makeup-attendance',
-			'/management/business-trips', '/attendance/my', '/attendance/check-in', '/users/leave-requests', '/overtime', '/online-work', '/violations', '/makeup-attendance', '/business-trips'],
+			'/management/business-trips', '/attendance/my', '/users/leave-requests', '/overtime', '/online-work', '/violations', '/makeup-attendance', '/business-trips'],
 		items: [
 			{
 					label: 'Chấm công',
@@ -138,16 +138,12 @@ export const APP_MODULES: AppScreensDef[] = [
 					module: 'BUSINESS_TRIP',
 					dataTour: 'nav-business-trips',
 			},
+			// Không còn mục Check-in / Check-out (09/12/2026): chấm công vào, ra chỉ làm trên app điện thoại, máy chủ chặn
+			// lệnh gọi từ trình duyệt (403 `ATTENDANCE_APP_ONLY`). Đường dẫn cũ `/attendance/check-in` chuyển về đây.
 			{
 					label: 'Chấm công của tôi',
 					route: '/attendance/my',
 					icon: 'M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z',
-				scope: 'personal',
-			},
-			{
-					label: 'Check-in / Check-out',
-					route: '/attendance/check-in',
-					icon: 'M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1',
 				scope: 'personal',
 			},
 			{
