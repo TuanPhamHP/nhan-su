@@ -879,7 +879,7 @@ có phần tử `isOnline: true`), BE ghi nhận ngay các ngày **trước hôm
 
 Hôm nay và tương lai vẫn để cron 23:50. Hàm bù vắng (`gapFillAbsent`) gặp ngày có lịch online thì ghi online, không
 ghi ABSENT. Dữ liệu cũ bù bằng `npm run tenancy:backfill-online-days` (chạy thử trước, `--apply` mới ghi; người vận
-hành chạy).
+hành chạy). Giới hạn một công ty bằng `--tenant <mã>`, vài người bằng `--employees <mã NV>,<mã NV>` (đi kèm `--tenant`).
 
 ---
 
