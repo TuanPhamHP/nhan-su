@@ -321,6 +321,17 @@
 		startDate: 'ngày bắt đầu',
 	};
 
+	/**
+	 * Việc cha đang Chờ nghiệm thu tự về Đang làm vì có người thêm hay mở lại một việc con (bridge mục 3.3a): ghi theo
+	 * việc con gây ra, không ghi như một lần đổi trạng thái thường.
+	 */
+	function autoReturnText(e: TaskEvent): string | null {
+		const p = (e.payload ?? {}) as Record<string, unknown>;
+		if (e.type !== 'STATUS_CHANGED' || p.action !== 'auto_return') return null;
+		const child = typeof p.byChild === 'string' && p.byChild ? ` ${p.byChild}` : '';
+		return `${p.childReopened ? 'mở lại' : 'thêm'} việc con${child}, việc quay về Đang làm`;
+	}
+
 	function eventDetail(e: TaskEvent): string {
 		const p = (e.payload ?? {}) as Record<string, unknown>;
 		const rawReason = splitAgentMark(typeof p.reason === 'string' ? p.reason : '');
@@ -476,8 +487,10 @@
 				<div v-else-if="it.event" class="flex gap-2.5 text-sm">
 					<span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
 					<p class="text-gray-600 dark:text-gray-300">
-						<span class="font-medium text-gray-800 dark:text-gray-100">{{ it.event.actor?.fullName ?? 'Hệ thống' }}</span>
-						{{ it.event.typeLabel.toLowerCase() }}<template v-if="eventDetail(it.event)">, {{ eventDetail(it.event) }}</template>
+						<!-- `{{ ' ' }}`: Vue bỏ khoảng trắng xuống dòng giữa tên và câu, trước đây hiện "PC Admintạo việc". -->
+						<span class="font-medium text-gray-800 dark:text-gray-100">{{ it.event.actor?.fullName ?? 'Hệ thống' }}</span>{{ ' ' }}
+						<template v-if="autoReturnText(it.event)">{{ autoReturnText(it.event) }}</template>
+						<template v-else>{{ it.event.typeLabel.toLowerCase() }}<template v-if="eventDetail(it.event)">, {{ eventDetail(it.event) }}</template></template>
 						<time class="ml-1 text-xs text-gray-400" :title="formatDateTime(it.event.createdAt)">{{ formatTimeAgo(it.event.createdAt) }}</time>
 					</p>
 				</div>

@@ -2,6 +2,7 @@ import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { vnCalendarDate } from '~/utils/date';
 import type {
 	TaskAction,
+	TaskColumnRuleCode,
 	TaskConflictSnapshot,
 	TaskDependency,
 	TaskListItem,
@@ -175,6 +176,33 @@ export function primaryActions(allowed: TaskAction[], max = 2): TaskAction[] {
 	return order.filter(a => allowed.includes(a)).slice(0, max);
 }
 
+/**
+ * Vì sao nút báo xong, nghiệm thu, đóng việc hay mở lại không hiện, khi lý do là luật việc cha và việc con (bridge mục
+ * 3.3a, sửa 08/12/2026). Trả nguyên câu của máy chủ trong `columnRules`, không tự soạn.
+ *
+ * - Việc cha còn việc con chưa xong: cột `IN_REVIEW` (báo xong) hay `DONE` (nghiệm thu, đóng việc) có `code`
+ *   `TASK_SUBTASKS_OPEN`.
+ * - Việc con mà việc cha đã Hoàn thành, Đã huỷ: cột `IN_PROGRESS` (mở lại) có `code` `TASK_PARENT_CLOSED`.
+ *
+ * Chọn theo `code`, không theo chữ: người không có quyền làm thao tác đó nhận `TASK_ACTION_NOT_ALLOWED` với câu về quyền,
+ * câu đó không hiện ở đây.
+ */
+export function subtaskBlockReason(task: Pick<TaskListItem, 'columnRules'>): string | null {
+	const rules = task.columnRules;
+	const reasonOf = (status: TaskStatus, code: TaskColumnRuleCode, action?: TaskAction): string | null => {
+		const r = rules[status];
+		if (!r || r.allowed || r.code !== code || (action && r.action !== action)) return null;
+		return r.reason;
+	};
+	// Việc tự giao bị chặn cả Báo xong lẫn Đóng việc: nói theo Đóng việc, nút người đó hay bấm nhất.
+	return (
+		reasonOf('DONE', 'TASK_SUBTASKS_OPEN', 'self_close') ??
+		reasonOf('IN_REVIEW', 'TASK_SUBTASKS_OPEN') ??
+		reasonOf('DONE', 'TASK_SUBTASKS_OPEN') ??
+		reasonOf('IN_PROGRESS', 'TASK_PARENT_CLOSED')
+	);
+}
+
 /** Thao tác còn lại cho menu ba chấm (sau khi đã bày nút chính). */
 export function secondaryActions(allowed: TaskAction[], max = 2): TaskAction[] {
 	const primary = primaryActions(allowed, max);
@@ -219,14 +247,15 @@ export function shortDate(ymd: string | null | undefined, today: string = vnToda
 	return ymd.slice(0, 4) === today.slice(0, 4) ? format(d, 'dd/MM') : format(d, 'dd/MM/yyyy');
 }
 
-export const NO_DUE_TEXT = 'Chưa có hạn';
+/** Giá trị trống của trường Hạn nộp (sửa 08/12/2026: "Hạn" thành "Hạn nộp" ở mọi nhãn tên trường). */
+export const NO_DUE_TEXT = 'Chưa có hạn nộp';
 
 /** Việc có hạn: biểu đồ tiến độ và lịch chỉ đặt được những việc này lên trục ngày. */
 export function hasDueDate<T extends { dueDate: string | null }>(task: T): task is T & { dueDate: string } {
 	return !!task.dueDate;
 }
 
-/** Chữ ngắn cho hạn trên thẻ: "Hôm nay", "Ngày mai", "Quá 2 ngày", ngày, hoặc "Chưa có hạn". */
+/** Chữ ngắn cho hạn trên thẻ: "Hôm nay", "Ngày mai", "Quá 2 ngày", ngày, hoặc "Chưa có hạn nộp". */
 export function taskDueText(task: Pick<TaskListItem, 'dueDate' | 'overdue' | 'status'>, today: string): string {
 	if (!task.dueDate) return NO_DUE_TEXT;
 	const days = differenceInCalendarDays(parseISO(task.dueDate), parseISO(today));
@@ -312,7 +341,7 @@ export interface QuickDueOption {
 	value: string;
 }
 
-/** Lựa chọn nhanh cho ô Hạn khi tạo nhanh: Hôm nay, Ngày mai, Thứ sáu này, Tuần sau (thứ Hai tới). */
+/** Lựa chọn nhanh cho ô Hạn nộp khi tạo nhanh: Hôm nay, Ngày mai, Thứ sáu này, Tuần sau (thứ Hai tới). */
 export function quickDueOptions(today: string): QuickDueOption[] {
 	const base = parseISO(today);
 	const dow = base.getDay(); // 0 = Chủ nhật
@@ -588,13 +617,13 @@ export const PROGRESS_COLUMNS: ProgressColumn[] = [
 	{
 		metric: 'assigned',
 		label: 'Được giao',
-		hint: 'Mọi việc hạn ban đầu trong khoảng (việc chưa có hạn thì tạo trong khoảng), gồm việc người khác giao, việc tự giao và việc đã huỷ.',
+		hint: 'Mọi việc hạn nộp ban đầu trong khoảng (việc chưa có hạn nộp thì tạo trong khoảng), gồm việc người khác giao, việc tự giao và việc đã huỷ.',
 	},
 	{ metric: 'cancelled', label: 'Đã huỷ', hint: 'Việc được giao rồi bị huỷ, tính riêng.' },
 	{ metric: 'done', label: 'Hoàn thành', hint: 'Đã nghiệm thu.', pct: 'donePct' },
 	// Sau UAT 01/12/2026: bỏ hai cột Báo xong đúng hạn ban đầu, hiện tại khỏi bảng (khó đọc, bảng quá rộng). Máy chủ vẫn
 	// tính hai ô đó cho phiếu KPI.
-	{ metric: 'noDue', label: 'Chưa có hạn', hint: 'Việc chưa đặt hạn.' },
+	{ metric: 'noDue', label: NO_DUE_TEXT, hint: 'Việc chưa đặt hạn.' },
 	{ metric: 'overdueOpen', label: 'Quá hạn còn mở', hint: 'Chưa báo xong mà hạn đã qua tại cuối khoảng.' },
 	{ metric: 'returned', label: 'Bị trả lại', hint: 'Đã bị trả lại hoặc mở lại ít nhất một lần.' },
 	{ metric: 'points', label: 'Khối lượng', hint: 'Tổng điểm việc nghiệm thu trong khoảng.' },

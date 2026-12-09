@@ -23,7 +23,7 @@
 	} from '~/utils/tasks.utils';
 
 	/**
-	 * Danh sách việc (mục 9.2): sửa ngay trên ô Trạng thái, Ưu tiên, Người thực hiện; ô Hạn mở hộp
+	 * Danh sách việc (mục 9.2): sửa ngay trên ô Trạng thái, Ưu tiên, Người thực hiện; ô Hạn nộp mở hộp
 	 * Đổi hạn có lý do; ô không có quyền hiện chữ thường kèm lý do khi rê chuột. Nhóm thu gọn được,
 	 * đầu nhóm có số việc và tổng điểm, trạng thái thu gọn nhớ trong trình duyệt.
 	 *
@@ -117,7 +117,7 @@
 					const p = rootOf(t, byId).project;
 					return p ? { key: `pr-${p.id}`, label: `${p.code} · ${p.name}` } : null;
 				},
-				'Việc lẻ, không thuộc dự án',
+				'Không thuộc dự án',
 			);
 		}
 		if (props.groupBy === 'sprint') {
@@ -243,7 +243,7 @@
 			return;
 		}
 		if (revert) replaceRow(revert);
-		if (result.conflict) emit('reload');
+		if (result.conflict || result.stale) emit('reload');
 	}
 
 	/** Trạng thái chọn được trên ô: chỉ các cột máy chủ cho chuyển tới, giống menu trên thẻ. */
@@ -300,6 +300,12 @@
 	}
 
 	const groupPoints = (g: Group) => g.tasks.reduce((s, t) => s + (t.points ?? 0), 0);
+
+	/** Nhãn số việc con, luôn hiện ở việc cha (không chỉ khi gập) để nhìn lướt là biết dòng nào có việc con. */
+	const KIDS_CHIP =
+		'inline-flex shrink-0 items-center gap-0.5 rounded bg-gray-100 px-1 text-[11px] font-medium leading-4 text-gray-600 dark:bg-gray-800 dark:text-gray-300';
+	/** Dấu đã đổi hạn nộp, nằm cùng dòng với hạn nộp để ô không cao thêm một dòng. */
+	const DUE_CHANGED = 'inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400';
 </script>
 
 <template>
@@ -336,14 +342,14 @@
 					<button
 						v-if="kids"
 						type="button"
-						class="-ml-1 shrink-0 rounded p-0.5 text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+						class="-ml-1 flex shrink-0 rounded p-0.5 text-gray-600 hover:bg-gray-200 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
 						:aria-expanded="!folded.has(t.id)"
 						:aria-label="`${folded.has(t.id) ? 'Mở' : 'Gập'} ${kids} việc con của ${t.code}`"
 						@click="toggleFold(t.id)"
 					>
 						<Icon name="heroicons:chevron-down" class="h-4 w-4 transition-transform" :class="folded.has(t.id) ? '-rotate-90' : ''" />
 					</button>
-					<Icon v-else-if="depth" name="heroicons:arrow-turn-down-right" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-300" aria-hidden="true" />
+					<Icon v-else-if="depth" name="heroicons:arrow-turn-down-right" class="mt-0.5 h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
 					<div class="min-w-0 flex-1">
 						<button
 							type="button"
@@ -353,8 +359,14 @@
 							<span class="mr-1 text-xs font-normal text-gray-500 dark:text-gray-400">{{ t.code }}</span>{{ t.title }}
 						</button>
 						<p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+							<span v-if="kids" :class="KIDS_CHIP" :title="`${kids} việc con`" data-testid="task-subtask-count">
+								<Icon name="heroicons:arrow-turn-down-right" class="h-3 w-3" aria-hidden="true" />{{ kids }}<span class="sr-only"> việc con</span>
+							</span>
 							<TaskStatusBadge :status="t.status" :label="t.statusLabel" />
 							<span :class="DUE_TONE_CLASS[dueTone(t, today)]">{{ taskDueText(t, today) }}</span>
+							<span v-if="t.dueChangeCount" :class="DUE_CHANGED" :title="`Đã đổi hạn ${t.dueChangeCount} lần`" role="img" :aria-label="`Đã đổi hạn ${t.dueChangeCount} lần`">
+								<Icon name="heroicons:arrow-path" class="h-3 w-3" aria-hidden="true" />{{ t.dueChangeCount }}
+							</span>
 							<span class="inline-flex min-w-0 items-center gap-1">
 								<CommonAppAvatar :src="t.assignee.avatarUrl" :name="t.assignee.fullName" size="xs" />
 								<span class="truncate">{{ t.assignee.fullName }}</span>
@@ -389,13 +401,18 @@
 	</div>
 	<!-- `relative`: chữ `sr-only` (định vị tuyệt đối) trong đầu bảng không thoát khỏi khung cuộn và làm trang rộng ra. -->
 	<div v-if="narrow !== true" class="relative hidden overflow-x-auto rounded-xl border border-gray-200 bg-white sm:block dark:border-gray-700 dark:bg-gray-900" data-testid="task-list">
-		<table class="w-full text-sm" :class="showProject || showGroupCol ? 'min-w-[70rem]' : 'min-w-[58rem]'">
-			<thead class="bg-gray-50 text-left text-xs font-medium uppercase tracking-wide text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
+		<!--
+			Dòng gọn (sửa 08/12/2026): chữ 13px, dòng cách 6px, nhãn trạng thái và ưu tiên cao 20px (chỉ ở bảng này), ô hạn
+			nộp một dòng. Một dòng việc từ khoảng 60px xuống còn khoảng 36px.
+		-->
+		<table class="w-full text-[13px] leading-5" :class="showProject || showGroupCol ? 'min-w-[70rem]' : 'min-w-[58rem]'">
+			<thead class="whitespace-nowrap bg-gray-50 text-left text-xs font-medium uppercase tracking-wide text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
 				<tr>
 					<th class="w-24 px-3 py-2">Số hiệu</th>
-					<th class="min-w-[16rem] px-3 py-2">Tiêu đề</th>
+					<!-- 14rem (trước 16rem): ô Hạn nộp không xuống dòng nên rộng thêm, bớt ở đây để bảng vẫn vừa màn 1440px. -->
+					<th class="min-w-[14rem] px-3 py-2">Tiêu đề</th>
 					<th class="w-44 px-3 py-2">Người thực hiện</th>
-					<th class="w-28 px-3 py-2">Hạn</th>
+					<th class="w-40 whitespace-nowrap px-3 py-2">Hạn nộp</th>
 					<th class="w-40 px-3 py-2">Trạng thái</th>
 					<th class="w-32 px-3 py-2">Ưu tiên</th>
 					<th class="w-16 px-3 py-2 text-right">Điểm</th>
@@ -407,7 +424,7 @@
 			<template v-for="g in groups" :key="g.key">
 				<tbody>
 					<tr v-if="groupBy !== 'none'" class="sticky top-0 z-10 bg-white dark:bg-gray-900">
-						<th :colspan="cols" class="border-t border-gray-100 px-3 py-2 text-left dark:border-gray-800">
+						<th :colspan="cols" class="border-t border-gray-100 px-3 py-1.5 text-left dark:border-gray-800">
 							<button
 								type="button"
 								class="flex items-center gap-2 rounded text-sm font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-gray-100"
@@ -434,7 +451,7 @@
 						:class="activeCode === t.code ? 'bg-brand-50/60 dark:bg-brand-900/20' : depth ? 'bg-gray-50/40 dark:bg-gray-900' : ''"
 						:data-task-code="t.code"
 					>
-						<td class="px-3 py-2 text-xs font-medium text-gray-500 dark:text-gray-400">
+						<td class="px-3 py-1.5 text-xs font-medium text-gray-500 dark:text-gray-400">
 							<span class="inline-flex items-center gap-1">
 								<span
 									v-if="t.dependencies?.late"
@@ -445,12 +462,12 @@
 								{{ t.code }}
 							</span>
 						</td>
-						<td class="px-3 py-2">
+						<td class="px-3 py-1.5">
 							<div class="flex items-start gap-1" :class="depth ? 'pl-6' : ''">
 								<button
 									v-if="kids"
 									type="button"
-									class="-ml-1 mt-0.5 shrink-0 rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+									class="-ml-1 flex shrink-0 rounded p-0.5 text-gray-600 hover:bg-gray-200 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
 									:aria-expanded="!folded.has(t.id)"
 									:aria-label="`${folded.has(t.id) ? 'Mở' : 'Gập'} ${kids} việc con của ${t.code}`"
 									data-testid="task-subtask-toggle"
@@ -461,7 +478,7 @@
 								<Icon
 									v-else-if="depth"
 									name="heroicons:arrow-turn-down-right"
-									class="mt-1 h-3.5 w-3.5 shrink-0 text-gray-300 dark:text-gray-600"
+									class="mt-0.5 h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
 									aria-hidden="true"
 								/>
 								<div class="min-w-0">
@@ -473,7 +490,9 @@
 									>
 										{{ t.title }}
 									</button>
-									<span v-if="kids && folded.has(t.id)" class="ml-1 text-xs text-gray-400">· {{ kids }} việc con</span>
+									<span v-if="kids" class="ml-1.5 align-middle" :class="KIDS_CHIP" :title="`${kids} việc con`" data-testid="task-subtask-count">
+										<Icon name="heroicons:arrow-turn-down-right" class="h-3 w-3" aria-hidden="true" />{{ kids }}<span class="sr-only"> việc con</span>
+									</span>
 									<span v-if="t.parent && !depth" class="ml-1 text-xs text-gray-400">· việc phụ của {{ t.parent.title ?? t.parent.code }}</span>
 									<span v-if="t.recurrenceId" class="ml-1 rounded bg-teal-50 px-1 text-[11px] text-teal-700 dark:bg-teal-900/30 dark:text-teal-300">Định kỳ</span>
 									<span v-if="waitingText(t.dependencies?.openBlockers)" class="ml-1 rounded bg-amber-50 px-1 text-[11px] text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" data-testid="task-waiting">
@@ -482,11 +501,11 @@
 								</div>
 							</div>
 						</td>
-						<td class="px-3 py-2">
+						<td class="px-3 py-1.5">
 							<button
 								v-if="t.permissions.reassign && !disabled"
 								type="button"
-								class="flex items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800"
+								class="-my-0.5 flex items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800"
 								:aria-label="`Đổi người thực hiện ${t.code}, hiện là ${t.assignee.fullName}`"
 								@click="doReassign(t)"
 							>
@@ -498,23 +517,36 @@
 								<span class="truncate">{{ t.assignee.fullName }}</span>
 							</span>
 						</td>
-						<td class="px-3 py-2">
+						<td class="whitespace-nowrap px-3 py-1.5">
 							<button
 								v-if="t.permissions.changeDue && !disabled"
 								type="button"
-								class="rounded px-1 py-0.5 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800"
+								class="-mx-1 whitespace-nowrap rounded px-1 py-0.5 text-left hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800"
 								:class="DUE_TONE_CLASS[dueTone(t, today)]"
-								:aria-label="`Đổi hạn ${t.code}, hạn hiện tại ${taskDueText(t, today)}`"
+								:aria-label="`Đổi hạn ${t.code}, hạn nộp hiện tại ${taskDueText(t, today)}`"
 								@click="doDue(t)"
 							>
 								{{ taskDueText(t, today) }}
 							</button>
 							<span v-else :class="DUE_TONE_CLASS[dueTone(t, today)]" :title="NO_DUE">{{ taskDueText(t, today) }}</span>
-							<span v-if="t.dueChangeCount" class="block text-[11px] text-amber-700 dark:text-amber-400">đổi {{ t.dueChangeCount }} lần</span>
+							<span
+								v-if="t.dueChangeCount"
+								class="ml-1 align-middle"
+								:class="DUE_CHANGED"
+								:title="`Đã đổi hạn ${t.dueChangeCount} lần`"
+								role="img"
+								:aria-label="`Đã đổi hạn ${t.dueChangeCount} lần`"
+								data-testid="task-due-changed"
+							>
+								<Icon name="heroicons:arrow-path" class="h-3 w-3" aria-hidden="true" />{{ t.dueChangeCount }}
+							</span>
 						</td>
-						<td class="px-3 py-2">
-							<!-- Bề rộng cố định để nhãn các dòng thẳng cột, vừa chữ dài nhất "Chờ nghiệm thu". -->
-							<div class="w-32">
+						<td class="px-3 py-1.5">
+							<!--
+								Bề rộng cố định để nhãn các dòng thẳng cột, vừa chữ dài nhất "Chờ nghiệm thu". Nhãn và ô chọn thấp xuống 20px
+								chỉ trong bảng này (`ring-inset` là lớp chung của cả hai), nơi khác vẫn 24px.
+							-->
+							<div class="w-32 [&_.ring-inset]:h-5">
 								<TaskBadgeSelect
 									v-if="statusOptions(t).length && !disabled"
 									:value="t.status"
@@ -529,8 +561,8 @@
 								<span v-else :title="NO_STATUS" class="flex"><TaskStatusBadge :status="t.status" :label="t.statusLabel" fill /></span>
 							</div>
 						</td>
-						<td class="px-3 py-2">
-							<div class="w-32">
+						<td class="px-3 py-1.5">
+							<div class="w-32 [&_.ring-inset]:h-5">
 								<TaskBadgeSelect
 									v-if="t.permissions.edit && !disabled"
 									:value="t.priority"
@@ -542,14 +574,14 @@
 								<span v-else :title="NO_EDIT" class="flex"><TaskPriorityBadge :priority="t.priority" fill /></span>
 							</div>
 						</td>
-						<td class="px-3 py-2 text-right text-gray-700 dark:text-gray-200">
+						<td class="px-3 py-1.5 text-right text-gray-700 dark:text-gray-200">
 							{{ t.points }}<span v-if="t.subtasks.total" class="text-xs text-gray-400"> +{{ t.subtasks.points }}</span>
 						</td>
-						<td v-if="showGroupCol" class="px-3 py-2">
+						<td v-if="showGroupCol" class="px-3 py-1.5">
 							<select
 								v-if="canEditGroup && !disabled && !t.parent && t.status !== 'CANCELLED'"
 								:value="t.group?.id ?? ''"
-								class="w-36 rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+								class="w-36 rounded-md border border-gray-200 bg-white px-2 py-0.5 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
 								:aria-label="`Giai đoạn ${t.code}`"
 								:data-testid="`task-group-select-${t.code}`"
 								@change="e => onGroup(t, (e.target as HTMLSelectElement).value)"
@@ -562,12 +594,14 @@
 								{{ t.group?.name ?? '—' }}
 							</span>
 						</td>
-						<td v-if="showProject" class="max-w-[10rem] truncate px-3 py-2 text-xs text-gray-500 dark:text-gray-400" :title="t.project?.name">
-							{{ t.project?.name ?? 'Việc lẻ' }}
+						<td v-if="showProject" class="px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400" :title="t.project?.name ?? 'Không thuộc dự án'">
+							<!-- `max-w` đặt trên khối bên trong: trên ô bảng nó không chặn được tên dự án dài làm cột nở ra. -->
+							<div class="max-w-[9rem] truncate">{{ t.project?.name ?? '-/-' }}</div>
 						</td>
-						<td class="px-2 py-2">
+						<td class="px-2 py-1">
 							<TaskCardMenu
 								:task="t"
+								compact
 								@open="emit('open', t)"
 								@status="s => onMenuStatus(t, s)"
 								@change-due="doDue(t)"

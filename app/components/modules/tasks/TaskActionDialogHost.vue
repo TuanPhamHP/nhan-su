@@ -18,7 +18,7 @@
 	/**
 	 * Hộp thoại của `useTaskActions`: lý do Trả lại, Mở lại, Huỷ; Nghiệm thu với điểm chất lượng tuỳ
 	 * chọn; Đổi hạn có lý do bắt buộc; Đổi người thực hiện; hỏi lại khi Báo xong hay Đóng việc mà còn
-	 * mục kiểm tra chưa tick. Gắn một lần ở mỗi trang công việc.
+	 * mục kiểm tra chưa tick; hỏi lại khi thêm việc con vào việc đang Chờ nghiệm thu. Gắn một lần ở mỗi trang công việc.
 	 *
 	 * Bấm Huỷ hay Esc thì trả `null`, nơi gọi để thẻ về chỗ cũ. Vùng `aria-live` cuối file đọc câu
 	 * tiếng Việt sau mỗi lần chuyển cho trình đọc màn hình.
@@ -62,6 +62,7 @@
 		if (req.kind === 'reassign') return `Đổi người thực hiện ${req.task.code}`;
 		if (req.kind === 'requestDue') return `Xin dời hạn ${req.task.code}`;
 		if (req.kind === 'rejectDue') return `Không duyệt dời hạn ${req.task.code}`;
+		if (req.kind === 'confirmChild') return `Thêm việc con vào ${req.task.code}`;
 		return `${ACTION_LABELS[req.action]} ${req.task.code}`;
 	});
 
@@ -100,7 +101,7 @@
 		const req = dialog.value;
 		if (req?.kind === 'transition' && req.action === 'return') return 'Người thực hiện đọc câu này để sửa, nên ghi rõ cần sửa chỗ nào.';
 		if (req?.kind === 'transition' && req.action === 'cancel') return 'Việc phụ chưa xong cũng bị huỷ theo cùng lý do.';
-		if (req?.kind === 'due') return firstDue.value ? 'Đặt hạn lần đầu không tính là đổi hạn.' : 'Hạn ban đầu vẫn được giữ để xem lại sau.';
+		if (req?.kind === 'due') return firstDue.value ? 'Đặt hạn lần đầu không tính là đổi hạn.' : 'Hạn nộp ban đầu vẫn được giữ để xem lại sau.';
 		if (req?.kind === 'requestDue') return `${req.task.assigner.fullName} sẽ nhận phiếu và duyệt hoặc không duyệt.`;
 		if (req?.kind === 'reassign') return 'Người đang làm sẽ nhận thông báo kèm lý do này.';
 		return '';
@@ -158,8 +159,8 @@
 	const dueError = computed(() => {
 		const req = dialog.value;
 		if ((req?.kind !== 'due' && req?.kind !== 'requestDue') || !touched.value) return '';
-		if (!dueDate.value) return req.kind === 'requestDue' ? 'Chọn hạn đề xuất' : 'Chọn hạn mới';
-		if (dueDate.value === req.task.dueDate) return 'Hạn mới đang trùng hạn hiện tại';
+		if (!dueDate.value) return req.kind === 'requestDue' ? 'Chọn hạn nộp đề xuất' : 'Chọn hạn nộp mới';
+		if (dueDate.value === req.task.dueDate) return 'Hạn nộp mới đang trùng hạn nộp hiện tại';
 		return '';
 	});
 
@@ -213,6 +214,7 @@
 		if (req.kind === 'reassign') return 'Lưu';
 		if (req.kind === 'requestDue') return 'Gửi xin dời hạn';
 		if (req.kind === 'rejectDue') return 'Không duyệt';
+		if (req.kind === 'confirmChild') return 'Vẫn thêm';
 		return ACTION_LABELS[req.action];
 	});
 
@@ -271,6 +273,16 @@
 						data-testid="task-dialog-blocker"
 					>
 						{{ blockerWarning }}
+					</p>
+
+					<!-- Thêm việc con vào việc cha đang Chờ nghiệm thu (bridge mục 3.3a). -->
+					<p
+						v-if="dialog.kind === 'confirmChild'"
+						class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/20 dark:text-amber-200"
+						data-testid="task-dialog-confirm-child"
+					>
+						Việc này đang chờ nghiệm thu. Thêm việc con thì việc quay về Đang làm, người làm phải báo xong lại khi việc con
+						xong. Bạn vẫn thêm?
 					</p>
 
 					<!-- Nghiệm thu: điểm chất lượng tuỳ chọn, năm nút như phiếu KPI. -->
@@ -337,29 +349,29 @@
 					<!-- Đổi hạn -->
 					<div v-if="dialog.kind === 'due'" class="space-y-3">
 						<p class="text-sm text-gray-600 dark:text-gray-300">
-							<template v-if="dialog.task.dueDate">Hạn hiện tại {{ shortDate(dialog.task.dueDate, today) }}</template>
-							<template v-else>Việc này chưa có hạn</template>
+							<template v-if="dialog.task.dueDate">Hạn nộp hiện tại {{ shortDate(dialog.task.dueDate, today) }}</template>
+							<template v-else>Việc này chưa có hạn nộp</template>
 							<template v-if="dialog.task.dueChangeCount > 0 && dialog.task.originalDueDate">
-								, hạn ban đầu {{ shortDate(dialog.task.originalDueDate, today) }}, đã đổi
+								, hạn nộp ban đầu {{ shortDate(dialog.task.originalDueDate, today) }}, đã đổi
 								{{ dialog.task.dueChangeCount }} lần
 							</template>
 						</p>
-						<UiDatePicker v-model="dueDate" :label="firstDue ? 'Hạn' : 'Hạn mới'" :error="dueError || undefined" warn-far-year />
+						<UiDatePicker v-model="dueDate" :label="firstDue ? 'Hạn nộp' : 'Hạn nộp mới'" :error="dueError || undefined" warn-far-year />
 					</div>
 
 					<!-- Xin dời hạn (người thực hiện) -->
 					<div v-if="dialog.kind === 'requestDue'" class="space-y-3" data-testid="task-dialog-request-due">
 						<p class="text-sm text-gray-600 dark:text-gray-300">
-							<template v-if="dialog.task.dueDate">Hạn hiện tại {{ shortDate(dialog.task.dueDate, today) }}</template>
-							<template v-else>Việc này chưa có hạn</template>
+							<template v-if="dialog.task.dueDate">Hạn nộp hiện tại {{ shortDate(dialog.task.dueDate, today) }}</template>
+							<template v-else>Việc này chưa có hạn nộp</template>
 						</p>
-						<UiDatePicker v-model="dueDate" label="Hạn đề xuất *" :min="today" :error="dueError || undefined" warn-far-year />
+						<UiDatePicker v-model="dueDate" label="Hạn nộp đề xuất *" :min="today" :error="dueError || undefined" warn-far-year />
 					</div>
 
 					<!-- Không duyệt phiếu xin dời hạn -->
 					<p v-if="dialog.kind === 'rejectDue' && dialog.task.pendingDueRequest" class="text-sm text-gray-600 dark:text-gray-300">
 						{{ dialog.task.pendingDueRequest.requestedBy.fullName }} xin dời hạn sang
-						{{ shortDate(dialog.task.pendingDueRequest.proposedDueDate, today) }}. Hạn giữ nguyên nếu không duyệt.
+						{{ shortDate(dialog.task.pendingDueRequest.proposedDueDate, today) }}. Hạn nộp giữ nguyên nếu không duyệt.
 					</p>
 
 					<!-- Đổi người thực hiện -->

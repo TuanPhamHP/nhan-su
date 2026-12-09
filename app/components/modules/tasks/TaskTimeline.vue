@@ -23,7 +23,7 @@
 	/**
 	 * Biểu đồ tiến độ kiểu Gantt (mục 9.2), tự vẽ theo cách màn đặt phòng họp, không thêm thư viện.
 	 *
-	 * Bên trái là bảng Việc, Người làm, Hạn; bên phải mỗi việc một thanh. Thanh đi từ ngày bắt đầu (không có
+	 * Bên trái là bảng Việc, Người làm, Hạn nộp; bên phải mỗi việc một thanh. Thanh đi từ ngày bắt đầu (không có
 	 * thì từ ngày tạo việc) tới hạn (không có hạn thì tới hôm nay, đuôi mờ dần); màu theo trạng thái, phần đậm
 	 * là phần đã xong theo mục kiểm tra và việc phụ; tên việc ghi ngay sau thanh. Vạch mảnh ở hạn ban đầu
 	 * khi đã đổi hạn, vạch Hôm nay, thang Ngày, Tuần, Tháng, gom theo nhóm việc.
@@ -194,7 +194,7 @@
 	function barTitle(t: TaskListItem): string {
 		const b = bar(t);
 		const from = b.impliedStart ? `tạo ngày ${shortDate(b.start, today)}` : `từ ${shortDate(b.start, today)}`;
-		const to = b.openEnd ? 'chưa có hạn' : `hạn ${shortDate(b.end, today)}`;
+		const to = b.openEnd ? 'chưa có hạn nộp' : `hạn nộp ${shortDate(b.end, today)}`;
 		const pct = Math.round(timelineProgress(t) * 100);
 		return `${t.code} ${t.title}: ${from}, ${to}, ${t.statusLabel}${pct && t.status !== 'DONE' ? `, xong ${pct}%` : ''}`;
 	}
@@ -292,7 +292,7 @@
 		if (result.ok) {
 			emit('changed');
 			load(true);
-		} else if (result.conflict) load(true);
+		} else if (result.conflict || result.stale) load(true);
 	}
 
 	/** Độ lệch đang kéo của một thanh, để thanh đi theo chuột trước khi thả. */
@@ -433,10 +433,10 @@
 
 		<!-- Màn hẹp: danh sách theo hạn thay cho biểu đồ -->
 		<div v-else-if="narrow" class="space-y-3" data-testid="timeline-narrow-list">
-			<p class="text-xs text-gray-500 dark:text-gray-400">Màn hình hẹp nên việc xếp theo hạn. Xoay ngang hoặc mở trên máy tính để xem biểu đồ.</p>
+			<p class="text-xs text-gray-500 dark:text-gray-400">Màn hình hẹp nên việc xếp theo hạn nộp. Xoay ngang hoặc mở trên máy tính để xem biểu đồ.</p>
 			<section v-for="[day, list] in tasksByDue(shownTasks)" :key="day" class="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
 				<h3 class="border-b border-gray-100 px-3 py-2 text-xs font-semibold text-gray-700 dark:border-gray-800 dark:text-gray-200">
-					Hạn {{ shortDate(day, today) }}
+					Hạn nộp {{ shortDate(day, today) }}
 				</h3>
 				<ul class="divide-y divide-gray-100 dark:divide-gray-800">
 					<li v-for="t in list" :key="t.id">
@@ -455,15 +455,15 @@
 
 		<!-- Biểu đồ -->
 		<div v-else class="flex overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900" data-tour="task-timeline">
-			<!-- Bảng bên trái: Việc, Người làm, Hạn; không cuộn ngang -->
+			<!-- Bảng bên trái: Việc, Người làm, Hạn nộp; không cuộn ngang -->
 			<div class="w-56 shrink-0 border-r border-gray-200 sm:w-[22rem] dark:border-gray-700">
 				<div
-					class="grid grid-cols-[minmax(0,1fr)_2rem] items-end gap-2 border-b border-gray-200 px-3 pb-1.5 text-xs font-medium text-gray-500 sm:grid-cols-[minmax(0,1fr)_2rem_5.5rem] dark:border-gray-700 dark:text-gray-400"
+					class="grid grid-cols-[minmax(0,1fr)_2rem] items-end gap-2 border-b border-gray-200 px-3 pb-1.5 text-xs font-medium text-gray-500 sm:grid-cols-[minmax(0,1fr)_2rem_6.5rem] dark:border-gray-700 dark:text-gray-400"
 					:style="{ height: `${HEAD_H}px` }"
 				>
 					<span>Việc</span>
 					<span class="text-center" title="Người thực hiện">Người</span>
-					<span class="hidden sm:block">Hạn</span>
+					<span class="hidden sm:block">Hạn nộp</span>
 				</div>
 				<template v-for="sec in sections" :key="sec.key">
 					<div
@@ -477,7 +477,7 @@
 						v-for="t in sec.tasks"
 						:key="t.id"
 						type="button"
-						class="grid w-full grid-cols-[minmax(0,1fr)_2rem] items-center gap-2 border-b border-gray-100 px-3 text-left text-xs hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500 sm:grid-cols-[minmax(0,1fr)_2rem_5.5rem] dark:border-gray-800/60 dark:hover:bg-gray-800/40"
+						class="grid w-full grid-cols-[minmax(0,1fr)_2rem] items-center gap-2 border-b border-gray-100 px-3 text-left text-xs hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand-500 sm:grid-cols-[minmax(0,1fr)_2rem_6.5rem] dark:border-gray-800/60 dark:hover:bg-gray-800/40"
 						:class="activeCode === t.code ? 'bg-brand-50/70 dark:bg-brand-900/20' : ''"
 						:style="{ height: `${ROW_H}px` }"
 						:title="`${t.code} ${t.title}`"
@@ -567,7 +567,7 @@
 									v-if="bar(t).originalLeft != null"
 									class="pointer-events-none absolute top-1.5 h-6 w-0.5 rounded bg-amber-500/80"
 									:style="{ left: `${bar(t).originalLeft! - 1}px` }"
-									:title="`Hạn ban đầu ${shortDate(t.originalDueDate, today)}`"
+									:title="`Hạn nộp ban đầu ${shortDate(t.originalDueDate, today)}`"
 									data-testid="timeline-original-due"
 								/>
 								<!-- Thanh -->
@@ -628,13 +628,13 @@
 										{{ Math.round(timelineProgress(t) * 100) }}%
 									</span>
 								</span>
-								<!-- Hạn mới khi đang kéo -->
+								<!-- Hạn nộp mới khi đang kéo -->
 								<span
 									v-if="dragPreview?.id === t.id"
 									class="pointer-events-none absolute -top-1 z-20 whitespace-nowrap rounded bg-gray-900 px-1.5 py-0.5 text-[11px] text-white"
 									:style="{ left: `${bar(t).left + bar(t).width + dragDaysNow * dw + 8}px` }"
 								>
-									Hạn mới {{ shortDate(dragPreview.due, today) }}
+									Hạn nộp mới {{ shortDate(dragPreview.due, today) }}
 								</span>
 							</div>
 						</template>
@@ -687,9 +687,9 @@
 				<span class="flex h-2.5 w-6 overflow-hidden rounded bg-blue-200"><span class="w-1/2 bg-blue-500" /></span>Phần đậm là phần đã xong
 			</span>
 			<span class="inline-flex items-center gap-1">
-				<span class="h-2.5 w-6 rounded-l bg-blue-300 [mask-image:linear-gradient(to_right,#000_40%,transparent)]" />Chưa có hạn
+				<span class="h-2.5 w-6 rounded-l bg-blue-300 [mask-image:linear-gradient(to_right,#000_40%,transparent)]" />Chưa có hạn nộp
 			</span>
-			<span class="inline-flex items-center gap-1"><span class="h-3 w-0.5 rounded bg-amber-500" />Hạn ban đầu</span>
+			<span class="inline-flex items-center gap-1"><span class="h-3 w-0.5 rounded bg-amber-500" />Hạn nộp ban đầu</span>
 			<span class="inline-flex items-center gap-1"><span class="h-0.5 w-4 bg-rose-600" />Việc trước đang trễ</span>
 			<span>Chưa có ngày bắt đầu thì thanh tính từ ngày tạo việc.</span>
 			<span v-if="canLink && !readOnly" :title="TASK_HINTS.dependency">Rê chuột vào thanh, kéo chấm tròn ở cuối thả lên việc khác để nối.</span>

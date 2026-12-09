@@ -40,7 +40,7 @@
 		:data-task-code="task.code"
 		tabindex="0"
 		role="button"
-		:aria-label="`${task.code} ${task.title}, ${task.statusLabel}, hạn ${taskDueText(task, today)}`"
+		:aria-label="`${task.code} ${task.title}, ${task.statusLabel}, hạn nộp ${taskDueText(task, today)}`"
 		class="group cursor-pointer rounded-lg border bg-white p-3 shadow-sm transition-shadow hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-gray-900"
 		:class="active ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-700'"
 		@click="emit('open')"

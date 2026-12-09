@@ -43,6 +43,7 @@
 		primaryActions,
 		lateBlockerText,
 		shortDate,
+		subtaskBlockReason,
 		TASK_HINTS,
 		taskDueText,
 		taskErrorInfo,
@@ -118,7 +119,7 @@
 		if (result.ok) {
 			setTask(result.task);
 			activityRef.value?.historyChanged();
-		} else if (result.conflict) {
+		} else if (result.conflict || result.stale) {
 			load(true);
 		}
 	}
@@ -135,6 +136,8 @@
 	}
 
 	const primary = computed(() => (task.value && !readOnly.value ? primaryActions(task.value.allowedActions) : []));
+	/** Nút báo xong, nghiệm thu, đóng việc, mở lại bị ẩn vì luật việc cha và việc con: câu của máy chủ, hiện dưới hàng nút. */
+	const blockReason = computed(() => (task.value && !readOnly.value ? subtaskBlockReason(task.value) : null));
 
 	// ─── Realtime ────────────────────────────────────────────────────────────
 	const { subscribe } = useTaskRealtime();
@@ -319,8 +322,14 @@
 
 	// ─── Việc phụ ───────────────────────────────────────────────────────────
 	const showSubtaskForm = ref(false);
+	/** Việc đang Chờ nghiệm thu: hỏi lại trước khi thêm việc phụ, vì việc sẽ về Đang làm (bridge mục 3.3a). */
+	function confirmSubtask(): Promise<boolean> {
+		return task.value ? actions.confirmAddChild(task.value) : Promise.resolve(true);
+	}
 	function onSubtaskCreated() {
+		// Việc có thể vừa tự về Đang làm: tải lại cả nút lẫn nhật ký.
 		load(true);
+		activityRef.value?.historyChanged();
 	}
 
 	// ─── File ───────────────────────────────────────────────────────────────
@@ -691,6 +700,15 @@
 						/>
 					</div>
 				</div>
+				<!-- Vì sao không có nút Báo xong, Nghiệm thu, Đóng việc, Mở lại: luật việc cha và việc con (bridge mục 3.3a). -->
+				<p
+					v-if="blockReason"
+					class="mt-2 flex items-start gap-1.5 text-sm text-amber-800 dark:text-amber-300"
+					data-testid="task-block-reason"
+				>
+					<Icon name="heroicons:information-circle" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+					<span>{{ blockReason }}</span>
+				</p>
 
 				<!-- Phiếu xin dời hạn đang chờ (bridge mục 25): người xin huỷ được, người có quyền đổi hạn duyệt ngay ở đây. -->
 				<div
@@ -928,13 +946,13 @@
 						</section>
 
 						<!--
-							Hạn, ưu tiên, điểm: ngay dưới mô tả, cùng một hàng, mỗi ô nhãn nhỏ ở trên, giá trị ở dưới (cao 24px
+							Hạn nộp, ưu tiên, điểm: ngay dưới mô tả, cùng một hàng, mỗi ô nhãn nhỏ ở trên, giá trị ở dưới (cao 24px
 							như nhãn trạng thái). Lịch sử đổi hạn nằm dưới cả hàng vì có thể dài.
 						-->
-						<section aria-label="Hạn, ưu tiên và điểm" data-testid="task-priority-points">
+						<section aria-label="Hạn nộp, ưu tiên và điểm" data-testid="task-priority-points">
 							<div class="flex flex-wrap gap-x-8 gap-y-3">
 								<div>
-									<p class="text-xs text-gray-500 dark:text-gray-400">Hạn</p>
+									<p class="text-xs text-gray-500 dark:text-gray-400">Hạn nộp</p>
 									<div class="mt-1 flex h-6 items-center gap-1.5 text-sm" data-testid="task-due">
 										<span :class="DUE_TONE_CLASS[dueTone(task, today)]">
 											<template v-if="!task.dueDate">{{ taskDueText(task, today) }}</template>
@@ -1005,7 +1023,7 @@
 								</div>
 							</div>
 							<p v-if="task.dueChangeCount" class="mt-2 text-xs text-amber-700 dark:text-amber-400">
-								Hạn ban đầu {{ shortDate(task.originalDueDate, today) }}, đã đổi {{ task.dueChangeCount }} lần
+								Hạn nộp ban đầu {{ shortDate(task.originalDueDate, today) }}, đã đổi {{ task.dueChangeCount }} lần
 							</p>
 							<ul v-if="task.dueChanges.length" class="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
 								<li v-for="(d, i) in task.dueChanges" :key="i">
@@ -1049,6 +1067,7 @@
 									:default-assignee-id="task.assignee.id"
 									:default-due-date="task.dueDate"
 									placeholder="Tiêu đề việc phụ"
+									:before-create="confirmSubtask"
 									@created="onSubtaskCreated"
 								/>
 							</div>
@@ -1091,7 +1110,7 @@
 										>
 											<span class="text-xs font-semibold text-gray-500">{{ r.code }}</span>
 											<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">{{ r.title }}</span>
-											<span class="text-xs text-gray-500">{{ r.dueDate ? `hạn ${shortDate(r.dueDate, today)}` : 'chưa có hạn' }}</span>
+											<span class="text-xs text-gray-500">{{ r.dueDate ? `hạn nộp ${shortDate(r.dueDate, today)}` : 'chưa có hạn nộp' }}</span>
 										</button>
 									</li>
 								</ul>

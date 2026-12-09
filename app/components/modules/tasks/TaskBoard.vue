@@ -139,7 +139,7 @@
 			return;
 		}
 		if (before) cols.value = before;
-		if (result.conflict) emit('reload');
+		if (result.conflict || result.stale) emit('reload');
 	}
 
 	async function move(task: TaskListItem, toStatus: TaskStatus, beforeId: number | null, afterId: number | null) {

@@ -51,7 +51,7 @@ export function tasksMyTour(ctx: TasksMyTourContext): TourDefinition {
 				id: 'views',
 				target: '[data-tour="task-board-tab"]',
 				title: 'Đổi cách xem',
-				body: 'Cùng những việc đó có thể xem dạng **Danh sách**, **Tiến độ** hay **Lịch**, bộ lọc giữ nguyên.',
+				body: 'Gạt sang **Danh sách** để xem việc theo dòng, hoặc mở thẻ **Tiến độ**, **Lịch** ở trên. Bộ lọc giữ nguyên.',
 			},
 		],
 	};
@@ -202,7 +202,7 @@ export function tasksReportTour(ctx: { showProgress: () => void }): TourDefiniti
 				id: 'filters',
 				target: '[data-tour="task-report-filters"]',
 				title: 'Chọn khoảng và phạm vi',
-				body: 'Chọn khoảng ngày, phòng hoặc dự án. Việc tính theo hạn ban đầu nằm trong khoảng.',
+				body: 'Chọn khoảng ngày, phòng hoặc dự án. Việc tính theo hạn nộp ban đầu nằm trong khoảng.',
 				onEnter: () => ctx.showProgress(),
 			},
 			{
@@ -238,7 +238,7 @@ export function tasksRecurrenceTour(ctx: { canCreate: () => boolean; hasRows: ()
 				id: 'row',
 				target: '[data-tour="task-recurrence-row"]',
 				title: 'Lần tới',
-				body: 'Mỗi dòng ghi hạn lần tới và ngày việc hiện ra. Bấm vào để xem năm hạn sắp tới.',
+				body: 'Mỗi dòng ghi hạn nộp lần tới và ngày việc hiện ra. Bấm vào để xem năm hạn nộp sắp tới.',
 				when: () => ctx.hasRows(),
 			},
 			{

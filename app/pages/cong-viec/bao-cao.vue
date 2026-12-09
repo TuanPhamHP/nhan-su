@@ -302,7 +302,7 @@
 
 			<div class="grid gap-2 sm:flex sm:flex-wrap sm:items-end" data-tour="task-report-filters">
 				<div v-if="tab === 'progress'" class="sm:w-72">
-					<span class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Hạn ban đầu trong khoảng</span>
+					<span class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Hạn nộp ban đầu trong khoảng</span>
 					<UiDateRangePicker
 						:from-date="from"
 						:to-date="to"
@@ -357,7 +357,7 @@
 			<!-- Tiến độ -->
 			<template v-else-if="tab === 'progress' && report">
 				<p class="text-sm text-gray-600 dark:text-gray-300">
-					{{ scopeText }} · hạn ban đầu từ {{ shortDate(report.from, today) }} tới {{ shortDate(report.to, today) }}
+					{{ scopeText }} · hạn nộp ban đầu từ {{ shortDate(report.from, today) }} tới {{ shortDate(report.to, today) }}
 				</p>
 				<TaskEmptyState
 					v-if="!report.rows.length"
@@ -511,8 +511,8 @@
 								<th class="px-3 py-2">Tiêu đề</th>
 								<th class="px-3 py-2">Người thực hiện</th>
 								<th class="px-3 py-2">Người giao</th>
-								<th class="px-3 py-2">Hạn</th>
-								<th class="px-3 py-2">Hạn ban đầu</th>
+								<th class="px-3 py-2">Hạn nộp</th>
+								<th class="px-3 py-2">Hạn nộp ban đầu</th>
 								<th class="px-3 py-2 text-right">Quá hạn</th>
 								<th class="px-3 py-2">Trạng thái</th>
 							</tr>

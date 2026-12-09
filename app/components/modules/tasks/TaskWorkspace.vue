@@ -21,8 +21,8 @@
 	import { taskErrorInfo } from '~/utils/tasks.utils';
 
 	/**
-	 * Bốn chế độ xem Danh sách, Bảng việc, Tiến độ, Lịch trên cùng một tập việc, dùng chung một thanh
-	 * lọc. Trang Công việc dùng nó cho mọi phạm vi (Tôi làm, Tôi giao, Tôi theo dõi, Phòng, Dự án), phạm
+	 * Bốn chế độ xem Danh sách, Bảng việc (hai kiểu của thẻ Việc), Tiến độ, Lịch trên cùng một tập việc, dùng
+	 * chung một thanh lọc. Trang Công việc dùng nó cho mọi phạm vi (Tôi làm, Tôi giao, Tôi theo dõi, Phòng, Dự án), phạm
 	 * vi nằm trong `base`. Đổi chế độ xem giữ nguyên bộ lọc; bộ lọc nằm trên đường dẫn và được nhớ theo
 	 * `storageKey` (mỗi phạm vi một khoá).
 	 */
@@ -261,6 +261,7 @@
 			:task-groups="taskGroups"
 			:sprints="sprints"
 			:show-project-group="showProject"
+			:default-work-mode="filters.defaults.mode === 'list' ? 'list' : 'board'"
 			@reset="filters.reset()"
 		>
 			<!-- Trang chứa đặt thanh phạm vi đầu hàng lọc, khối riêng của phạm vi ngay dưới hàng lọc. -->

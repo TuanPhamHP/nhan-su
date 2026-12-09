@@ -113,12 +113,14 @@ Giao diện **không tự tính** các luật này: dùng `allowedActions`, `col
   "commentCount": 6, "attachmentCount": 2,
   "allowedActions": ["submit", "back_to_todo"],
   "columnRules": {
-    "TODO": { "allowed": true, "action": "back_to_todo", "needsReason": false, "reason": null },
-    "IN_REVIEW": { "allowed": true, "action": "submit", "needsReason": false, "reason": null },
+    "TODO": { "allowed": true, "action": "back_to_todo", "needsReason": false, "reason": null, "code": null },
+    "IN_REVIEW": { "allowed": true, "action": "submit", "needsReason": false, "reason": null, "code": null },
     "DONE": { "allowed": false, "action": null, "needsReason": false,
-              "reason": "Việc do người khác giao phải qua nghiệm thu, bạn bấm Báo xong để chuyển sang Chờ nghiệm thu." },
+              "reason": "Việc do người khác giao phải qua nghiệm thu, bạn bấm Báo xong để chuyển sang Chờ nghiệm thu.",
+              "code": "TASK_ACTION_NOT_ALLOWED" },
     "CANCELLED": { "allowed": false, "action": "cancel", "needsReason": true,
-                   "reason": "Chỉ người giao, quản lý dự án hoặc trưởng phòng của người giao mới huỷ được việc này." }
+                   "reason": "Chỉ người giao, quản lý dự án hoặc trưởng phòng của người giao mới huỷ được việc này.",
+                   "code": "TASK_ACTION_NOT_ALLOWED" }
   },
   "permissions": { "edit": false, "reassign": false, "changeDue": false, "cancel": false,
                    "manageChecklist": true, "manageWatchers": true, "addSubtask": true, "comment": true },
@@ -129,7 +131,10 @@ Giao diện **không tự tính** các luật này: dùng `allowedActions`, `col
 - `allowedActions`: thao tác chuyển trạng thái người xem làm được **ngay** (hiện nút chính trong khung chi tiết, menu ba chấm).
 - `columnRules`: luật thả thẻ sang từng cột khác cột hiện tại. Bắt đầu kéo thì làm mờ cột `allowed: false` và hiện `reason`.
   `needsReason: true` thì mở hộp nhập lý do trước khi gửi (Trả lại, Mở lại, Huỷ); cột `DONE` với `action: "accept"` thì mở
-  hộp Nghiệm thu (điểm chất lượng tuỳ chọn).
+  hộp Nghiệm thu (điểm chất lượng tuỳ chọn). `code` (thêm 08/12/2026) là mã lỗi API sẽ trả nếu vẫn thả, `null` khi thả
+  được: `TASK_ACTION_NOT_ALLOWED` (sai người; cột không có đường đi sang Hoàn thành), `TASK_STATUS_INVALID` (không có đường
+  đi giữa hai cột, sai trạng thái), `TASK_SUBTASKS_OPEN`, `TASK_PARENT_CLOSED` (mục 3.3a). Chọn chỗ hiện câu theo `code`,
+  không dò chữ trong `reason`.
 - `permissions`: ẩn hay hiện nút sửa, đổi người, Đổi hạn, Huỷ, mục kiểm tra, người theo dõi, Thêm việc con, ô bình luận.
 - `avatarUrl` đã ký sẵn (1 giờ), null khi không có ảnh.
 
@@ -152,8 +157,9 @@ Giao diện **không tự tính** các luật này: dùng `allowedActions`, `col
 
 - `parent.title` là null khi người xem không xem được việc cha (chỉ hiện số hiệu), ở cả danh sách, bảng việc và chi tiết.
 - `children` chỉ gồm việc con người xem xem được; `subtasks { total, done, points }` vẫn đếm mọi việc con.
-- `warning`: câu cảnh báo không chặn sau thao tác, hiện tại chỉ có khi báo xong việc cha còn việc con chưa xong
-  ("Việc còn 2 việc con chưa xong. Việc vẫn được chuyển sang Chờ nghiệm thu.").
+- `warning`: câu báo không chặn sau thao tác. Có khi việc cha đang Chờ nghiệm thu quay về Đang làm vì vừa thêm hoặc mở lại
+  việc con ("Việc cha CV-4 đã quay về Đang làm. Việc con xong hết thì người làm báo xong lại.", mục 3.3a), hoặc khi việc còn
+  phải chờ việc khác chưa xong. Từ 08/12/2026 báo xong việc cha còn việc con chưa xong bị chặn (409), không còn là cảnh báo.
 - `attachments` gồm cả file trong bình luận (`commentId` khác null).
 
 ---
@@ -257,11 +263,14 @@ POST /v1/tasks
   `originalDueDate` đều `null`.
 - Người thực hiện, người nghiệm thu, người theo dõi phải đang làm việc → 400 `TASK_PERSON_INVALID`.
 - Giao cho người khác mà chọn chính người thực hiện làm người nghiệm thu → 400 `TASK_REVIEWER_INVALID`. Tự giao cho mình
-  thì `source: SELF`, nút chính là **Đóng việc** (`self_close`), không qua nghiệm thu (BR-04).
+  thì `source: SELF`, nút chính là **Đóng việc** (`self_close`), không qua nghiệm thu (BR-04). Người thực hiện kiêm
+  người nghiệm thu vẫn được `submit` sang Chờ nghiệm thu rồi tự `accept` (chốt 27/11/2026); hai đường cùng có.
 - Trong dự án: phải là thành viên vai Quản lý hoặc Thành viên (Người xem → 403; không là thành viên → 404
   `TASK_PROJECT_NOT_FOUND`); dự án đã đóng → 400 `TASK_PROJECT_CLOSED`.
 - Việc con: người giao, người thực hiện, quản lý dự án của việc cha (hoặc trưởng phòng của người giao, ADMIN) mới thêm
   được; việc con của việc con → 400 `TASK_SUBTASK_DEPTH`; việc cha đã đóng → 400 `TASK_PARENT_CLOSED`.
+- Thêm việc con khi việc cha đang **Chờ nghiệm thu**: việc cha tự về Đang làm (mục 3.3a), response tạo việc con có
+  `warning`.
 
 ### 3.3 Chuyển trạng thái (một API cho nút, menu, kéo thẻ)
 
@@ -269,17 +278,36 @@ POST /v1/tasks
 |---|---|---|---|
 | `start` | Chưa làm | Đang làm | |
 | `back_to_todo` | Đang làm | Chưa làm | |
-| `submit` | Chưa làm, Đang làm | Chờ nghiệm thu | Ghi `firstSubmittedAt` lần đầu, `lastSubmittedAt` mỗi lần; còn việc con mở hay việc phải chờ chưa xong thì có `warning` |
+| `submit` | Chưa làm, Đang làm | Chờ nghiệm thu | Ghi `firstSubmittedAt` lần đầu, `lastSubmittedAt` mỗi lần; **còn việc con chưa xong → 409 `TASK_SUBTASKS_OPEN`** (08/12/2026); việc phải chờ chưa xong thì có `warning` |
 | `withdraw` | Chờ nghiệm thu | Đang làm | Chỉ người thực hiện (mục 23); bỏ `lastSubmittedAt`, bỏ cả `firstSubmittedAt` nếu đây là lần báo xong duy nhất |
-| `accept` | Chờ nghiệm thu | Hoàn thành | `qualityScore` 1–5 tuỳ chọn; người thay nghiệm thu thì nhật ký ghi `onBehalfOf` |
+| `accept` | Chờ nghiệm thu | Hoàn thành | `qualityScore` 1–5 tuỳ chọn; người thay nghiệm thu thì nhật ký ghi `onBehalfOf`; **còn việc con chưa xong → 409 `TASK_SUBTASKS_OPEN`** |
 | `return` | Chờ nghiệm thu | Đang làm | Bắt buộc `reason`; `returnCount + 1` |
-| `self_close` | Chưa làm, Đang làm | Hoàn thành | Chỉ việc tự giao; `selfClosed: true` |
-| `reopen` | Hoàn thành | Đang làm | Bắt buộc `reason`; `returnCount + 1`; giữ `firstSubmittedAt` |
+| `self_close` | Chưa làm, Đang làm | Hoàn thành | Chỉ việc tự giao; `selfClosed: true`; **còn việc con chưa xong → 409 `TASK_SUBTASKS_OPEN`** |
+| `reopen` | Hoàn thành | Đang làm | Bắt buộc `reason`; `returnCount + 1`; giữ `firstSubmittedAt`. Là việc con: việc cha đã Hoàn thành hay Đã huỷ → 400 `TASK_PARENT_CLOSED`; việc cha đang Chờ nghiệm thu → việc cha tự về Đang làm (mục 3.3a), có `warning` |
 | `cancel` | Mọi trạng thái trừ Hoàn thành, Đã huỷ | Đã huỷ | Bắt buộc `reason`; việc con chưa xong bị huỷ theo cùng lý do |
 
 Sai người → 403 `TASK_ACTION_NOT_ALLOWED` kèm câu lý do (cùng câu với `columnRules`). Việc không còn ở trạng thái cho phép →
 409 `TASK_STATUS_INVALID`, `error.details.task` là bản rút gọn mới. Thiếu lý do → 400 `TASK_REASON_REQUIRED`. Điểm chất lượng
-sai hay gửi kèm thao tác khác `accept` → 400 `TASK_QUALITY_INVALID`.
+sai hay gửi kèm thao tác khác `accept` → 400 `TASK_QUALITY_INVALID`. Thứ tự kiểm: người, rồi trạng thái, rồi việc con và việc
+cha, nên sai người vẫn là 403 dù còn việc con.
+
+### 3.3a Việc cha và việc con (sửa 08/12/2026)
+
+- Việc cha chỉ `submit`, `accept`, `self_close` được khi mọi việc con đã Hoàn thành hoặc Đã huỷ. Còn việc con ở Chưa làm,
+  Đang làm hay Chờ nghiệm thu thì ba thao tác đó **không có** trong `allowedActions`, và `columnRules.IN_REVIEW` (người làm),
+  `columnRules.DONE` (người nghiệm thu, việc tự giao) là `allowed: false` kèm `reason` "Còn N việc con chưa xong. Việc con
+  phải hoàn thành hoặc huỷ hết thì mới {báo xong / nghiệm thu / đóng} được việc này.", `code: "TASK_SUBTASKS_OPEN"`. Giao
+  diện hiện đúng câu này cạnh chỗ nút bị ẩn khi `code` là `TASK_SUBTASKS_OPEN` (người không đúng vai nhận
+  `TASK_ACTION_NOT_ALLOWED`, không hiện dòng này), không tự soạn câu khác. Gọi thẳng API thì 409 `TASK_SUBTASKS_OPEN` cùng câu.
+- Việc cha đang Chờ nghiệm thu mà có người **thêm việc con** hoặc **mở lại một việc con** đã hoàn thành: việc cha tự về
+  Đang làm trong cùng giao dịch. Giữ `firstSubmittedAt`, không cộng `returnCount`, bỏ `lastSubmittedAt`. Nhật ký việc cha có
+  dòng `STATUS_CHANGED` với `payload { action: 'auto_return', byChild: '<số hiệu việc con>', childReopened: boolean }`.
+  Người làm việc cha nhận `TASK_RETURNED`, người nghiệm thu nhận `TASK_WITHDRAWN` (mục 8); kênh `/tasks` phát
+  `task.changed` cho việc cha. Response của thao tác (tạo việc con, `transition` `reopen` trên việc con) có `warning`
+  "Việc cha {số hiệu} đã quay về Đang làm. Việc con xong hết thì người làm báo xong lại."
+- Việc cha đã Hoàn thành hay Đã huỷ: việc con của nó không mở lại được (`reopen` không có trong `allowedActions`,
+  `columnRules.IN_PROGRESS` mờ kèm câu và `code: "TASK_PARENT_CLOSED"`, gọi thẳng → 400 `TASK_PARENT_CLOSED`). Muốn làm tiếp
+  thì mở lại việc cha trước.
 
 ### 3.4 Kéo thẻ (`POST /tasks/:id/move`)
 
@@ -419,6 +447,47 @@ khi huỷ theo việc cha), `ASSIGNEE_CHANGED`, `REVIEWER_CHANGED` (`payload.fro
 - Trưởng phòng không là thành viên thì không thấy dự án trong danh sách, nhưng vẫn xem được việc của người phòng mình trong
   dự án qua Việc của phòng (`view=department`).
 
+### 5.1. Thời gian, loại hình, tiến độ, giai đoạn (sửa 01/12/2026)
+
+Migration `20261201100000_add_project_dates_category_and_phase_fields`.
+
+**Dự án** có thêm `category` (loại hình, gõ tự do ≤60), `startDate`, `endDate` (`YYYY-MM-DD`, không bắt buộc; hạn chót
+trước ngày bắt đầu → 400 `TASK_DATE_INVALID`), nhận ở POST và PATCH (PATCH: `category: ""` để bỏ, `startDate`/`endDate`:
+`null` để bỏ). Mọi phản hồi dự án có thêm:
+
+```json
+{ "category": "Phần mềm", "startDate": "2026-07-01", "endDate": "2026-10-30", "overdue": true,
+  "progress": { "percent": 77, "taskTotal": 30, "taskDone": 17 },
+  "managers": [{ "id": 5, "fullName": "Lê Thị Lan", "avatarUrl": null }] }
+```
+
+- Trạng thái thêm `ON_HOLD` (Tạm dừng). Nhãn: `ACTIVE` Đang chạy, `ON_HOLD` Tạm dừng, `CLOSED` **Hoàn thành** (trước ghi
+  "Đã đóng"). Tạm dừng như Hoàn thành: không thêm việc mới (400 `TASK_PROJECT_CLOSED`), việc định kỳ không sinh.
+- `POST /:id/pause`: Đang chạy → Tạm dừng. `POST /:id/close`: Đang chạy, Tạm dừng → Hoàn thành. `POST /:id/reopen`: Tạm
+  dừng, Hoàn thành → Đang chạy. Sai trạng thái nguồn → 409 `TASK_PROJECT_STATUS_INVALID`.
+- `overdue`: đang chạy mà `endDate` đã qua (giờ Việt Nam). Không phải trạng thái lưu.
+- `progress.percent`: tính theo điểm trên việc cấp trên chưa huỷ, việc chưa có điểm tính 1. Có giai đoạn (chưa cất) đặt
+  trọng số dương thì là trung bình tiến độ các giai đoạn theo trọng số (chia cho tổng trọng số thật); không thì tính trên
+  mọi việc của dự án. `taskTotal`, `taskDone` luôn là số việc cấp trên chưa huỷ, đã xong của cả dự án.
+- `managers`: tối đa 5 Quản lý dự án.
+- `GET /v1/task-projects` nhận thêm `status=OVERDUE` (đang chạy, quá hạn chót), `category`, `managerId`.
+- `GET /v1/task-projects/summary` → `{ total, active, onHold, closed, overdue }` trong phạm vi người gọi (không theo bộ lọc).
+- `GET /v1/task-projects/categories` → `string[]` các loại hình đã dùng, để gợi ý và lọc.
+
+**Giai đoạn** (`/v1/task-projects/:id/groups`, trước gọi là nhóm việc; giao diện đổi chữ "Nhóm việc" thành "Giai đoạn"):
+POST, PATCH nhận thêm `startDate`, `endDate` (`YYYY-MM-DD`; PATCH `null` để bỏ), `weight` (0–100, PATCH `null` để bỏ).
+Phản hồi có thêm:
+
+```json
+{ "startDate": "2026-07-01", "endDate": "2026-10-30", "weight": 40, "percent": 75,
+  "state": "IN_PROGRESS", "stateLabel": "Đang thực hiện" }
+```
+
+- `percent`: tiến độ theo điểm như trên, chỉ việc của giai đoạn.
+- `state`: `DONE` Hoàn thành khi mọi việc đã xong; `OVERDUE` Trễ hạn khi qua `endDate` mà chưa xong; `IN_PROGRESS` Đang
+  thực hiện khi đã có việc đang làm, chờ nghiệm thu hay xong; còn lại `NOT_STARTED` Chưa bắt đầu.
+- Tổng trọng số nên là 100, máy chủ không chặn (giao diện nhắc).
+
 ---
 
 ## 6. Số đếm chờ nghiệm thu
@@ -446,7 +515,8 @@ Từ 27/11/2026 thêm `taskDueRequests`: số phiếu xin dời hạn đang ch�
 | `TASK_REASON_REQUIRED` | 400 | Thiếu lý do trả lại, mở lại, huỷ, đổi hạn (trừ đặt hạn lần đầu), xin dời hạn |
 | `TASK_QUALITY_INVALID` | 400 | Điểm chất lượng ngoài 1–5 hoặc gửi kèm thao tác khác nghiệm thu |
 | `TASK_SUBTASK_DEPTH` | 400 | Việc con của việc con |
-| `TASK_PARENT_CLOSED` | 400 | Thêm việc con vào việc đã hoàn thành, đã huỷ |
+| `TASK_PARENT_CLOSED` | 400 | Thêm việc con vào việc đã hoàn thành, đã huỷ; mở lại việc con khi việc cha đã hoàn thành, đã huỷ (08/12/2026); `message` hiện thẳng |
+| `TASK_SUBTASKS_OPEN` | 409 | Báo xong, nghiệm thu, đóng việc cha khi còn việc con chưa xong (08/12/2026, mục 3.3a); `message` hiện thẳng |
 | `TASK_NOT_EDITABLE` | 400 | Sửa, đổi hạn việc đã hoàn thành hay đã huỷ; sửa danh sách kiểm tra, người theo dõi, file của việc đã huỷ |
 | `TASK_PERSON_INVALID` | 400 | Người không có hoặc đã nghỉ việc |
 | `TASK_REVIEWER_INVALID` | 400 | Người thực hiện tự nghiệm thu việc người khác giao |
@@ -498,6 +568,8 @@ Mọi thông báo của module có `category: 'TASK'`, `refType: 'task'`, `refId
 | N-06 | `TASK_CANCELLED` | Người thực hiện, người theo dõi, người làm việc con bị huỷ theo |
 | N-07 | `TASK_DUE_SOON`, `TASK_OVERDUE` | 08:00 mỗi sáng: người thực hiện; quá hạn thêm người giao; một email gom mỗi người |
 | N-08 | `TASK_DUE_CHANGED` | Người thực hiện |
+| Việc cha tự về Đang làm | `TASK_RETURNED` (tiêu đề "Việc {số hiệu} quay về Đang làm", có email) | Người thực hiện việc cha (08/12/2026, mục 3.3a) |
+| Việc cha tự về Đang làm | `TASK_WITHDRAWN` (tiêu đề "Việc {số hiệu} chưa cần nghiệm thu") | Người nghiệm thu việc cha; thông báo "cần nghiệm thu" chuyển đã đọc |
 
 Các loại thêm ngày 27/11/2026 (`TASK_WITHDRAWN`, `TASK_DUE_REQUESTED`, `TASK_DUE_REQUEST_DECIDED`, `TASK_WATCHED_UPDATED`,
 `TASK_UNASSIGNED`, tin gom quá hạn cho trưởng phòng) ở mục 27; hai loại có `actionType`, `refType` khác bảng trên.
@@ -697,6 +769,10 @@ POST /v1/task-recurrences
 | GET | `/v1/tasks/timeline` | Lọc như danh sách + `from`, `to` (bắt buộc, tối đa 370 ngày) | `{ from, to, tasks: TaskListItemDto[], links: [{ blockerId, blockedId, late }], truncated }` |
 | GET | `/v1/tasks/calendar` | Lọc như danh sách + `from`, `to` (bắt buộc, tối đa 62 ngày) | `{ from, to, tasks: TaskListItemDto[], truncated }` |
 
+- Tiến độ là Gantt (chốt 27/11/2026): mỗi việc một thanh từ `startDate`, không có thì từ ngày tạo (`createdAt` theo giờ Việt
+  Nam), tới `dueDate`; không có hạn thì tới hôm nay, việc đã đóng thì tới `acceptedAt`/`cancelledAt`. `/tasks/timeline` trả mọi
+  việc có thanh giao với `[from, to]` theo luật đó, kể cả việc không hạn (lấy rộng một chút, FE tự ẩn thanh nằm ngoài khoảng).
+
 - Nối phụ thuộc: người giao, người thực hiện, quản lý dự án, trưởng phòng của người giao của việc sau, hoặc thành viên dự án vai
   Quản lý, Thành viên (kéo chấm trên biểu đồ). Người nối phải xem được cả hai việc (việc trước không xem được → 404
   `TASK_NOT_VISIBLE`, không lộ tiêu đề). Người xem dự án → 403. Không đổi `version`; socket `task.changed kind: 'dependency'`
@@ -744,17 +820,27 @@ DIRECTOR (người khác 404).
 
 | Ô (`metric`) | Cách tính (mục 4.7, BR-20) |
 |---|---|
-| `assigned` Được giao | Việc cấp trên, người khác giao, hạn ban đầu trong khoảng; việc tạo không hạn thì xét **ngày tạo** (giờ Việt Nam) trong khoảng (gồm cả việc đã huỷ) |
+| `assigned` Được giao | Việc cấp trên (người khác giao **hoặc tự giao**, sửa 01/12/2026), hạn ban đầu trong khoảng; việc tạo không hạn thì xét **ngày tạo** (giờ Việt Nam) trong khoảng (gồm cả việc đã huỷ) |
 | `cancelled` Đã huỷ | Được giao và đã huỷ (hiện riêng, BR-07) |
 | `done` Hoàn thành | Được giao, chưa huỷ, đã nghiệm thu |
 | `onTimeOriginal` | Được giao, chưa huỷ, ngày báo xong lần đầu (giờ Việt Nam) không sau hạn ban đầu; không có hạn ban đầu thì đã báo xong là đúng hạn |
 | `onTimeCurrent` | Như trên, so với hạn hiện tại |
 | `overdueOpen` Quá hạn còn mở | Được giao, chưa huỷ, đang Chưa làm hoặc Đang làm, hạn đã qua tại cuối ngày `to` (khoảng chưa hết thì tại hôm nay). Việc không hạn không bao giờ vào ô này |
 | `returned` Bị trả lại | Được giao, chưa huỷ, đã bị trả lại hoặc mở lại ít nhất một lần |
-| `points` Khối lượng | Tổng điểm việc cấp trên người khác giao **nghiệm thu trong khoảng** (BR-21); việc chưa có điểm cộng 0 nhưng vẫn có trong danh sách |
+| `points` Khối lượng | Tổng điểm việc cấp trên (gồm việc tự giao đã tự đóng) **nghiệm thu trong khoảng** (BR-21); việc chưa có điểm cộng 0 nhưng vẫn có trong danh sách |
 | `quality` Chất lượng | Trung bình điểm chất lượng của các việc ở ô `points` có chấm (`qualityCount` là số việc có chấm) |
 
-Các tỷ lệ `…Pct` chia cho `assigned - cancelled`, null khi mẫu số 0. Việc tự giao, việc con, việc dự án mẫu không vào báo cáo.
+Các tỷ lệ `…Pct` chia cho `assigned - cancelled`, null khi mẫu số 0. Việc con và việc dự án mẫu không vào báo cáo.
+
+**Sửa sau thử nghiệm người dùng 01/12/2026:** báo cáo công việc đếm cả việc tự giao (trưởng phòng thấy báo cáo của phòng
+trống dù nhân viên có việc, vì cả phòng chỉ có việc tự giao). Phiếu KPI vẫn không đếm việc tự giao (BR-04): KPI và báo cáo
+dùng chung `metricMatches`, chọn bằng `ReportPeriod.includeSelfAssigned`. Nên số trên báo cáo có thể lớn hơn trên phiếu KPI.
+Cùng đợt, phản hồi có thêm `statusCounts` (`{ TODO, IN_PROGRESS, IN_REVIEW, DONE, CANCELLED }`): việc ở ô Được giao của
+dòng Tổng chia theo trạng thái hiện tại, cộng lại bằng `total.assigned`; giao diện vẽ biểu đồ tròn từ đây. Mỗi
+`counts` có thêm `assignedPoints`: tổng điểm việc được giao trừ huỷ, mọi trạng thái (khác `points` chỉ cộng việc đã nghiệm
+thu trong khoảng); giao diện vẽ biểu đồ tròn điểm theo người từ đây. `departmentId` của
+các endpoint `/task-reports/*` lọc theo phòng **hiện tại** của người thực hiện (báo cáo của phòng là mọi việc của người
+đang thuộc phòng), không còn theo phòng lúc giao, khớp với phạm vi xem việc của trưởng phòng.
 
 **Bấm số ra danh sách (T-13):** `GET /task-reports/progress/tasks?…&metric=onTimeOriginal&assigneeId=6` (bỏ `assigneeId` cho dòng
 tổng) trả đúng các việc làm nên con số: `meta.total` bằng con số ở mọi ô; riêng `points` là các việc làm nên tổng điểm (cộng

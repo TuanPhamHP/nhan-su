@@ -25,7 +25,7 @@
 		{ key: 'project', label: 'Dự án', class: 'w-40 text-left' },
 		{ key: 'points', label: 'Điểm', class: 'w-20 text-right' },
 		{ key: 'status', label: 'Trạng thái', class: 'w-36 text-left' },
-		{ key: 'due', label: 'Hạn', class: 'w-24 text-left' },
+		{ key: 'due', label: 'Hạn nộp', class: 'w-24 text-left' },
 		{ key: 'accepted', label: 'Nghiệm thu', class: 'w-28 text-left' },
 	];
 

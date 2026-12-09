@@ -131,7 +131,7 @@
 		const result = await actions.updateFields(task, { sprintId: sprintIdOf(to) });
 		if (!result.ok) {
 			zones.value = before;
-			if (result.conflict) load(true);
+			if (result.conflict || result.stale) load(true);
 			return;
 		}
 		zones.value = { ...zones.value, [to]: (zones.value[to] ?? []).map(t => (t.id === task.id ? result.task : t)) };

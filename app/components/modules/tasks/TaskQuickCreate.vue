@@ -12,9 +12,9 @@
 	import { POINT_SCALE, quickDueOptions, shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
 
 	/**
-	 * Dòng tạo nhanh ở cuối cột Chưa làm và cuối mỗi nhóm (mục 9.2): ô tiêu đề và ba nút Người, Hạn,
+	 * Dòng tạo nhanh ở cuối cột Chưa làm và cuối mỗi nhóm (mục 9.2): ô tiêu đề và ba nút Người, Hạn nộp,
 	 * Điểm. Chỉ tiêu đề là bắt buộc. Người điền sẵn theo ngữ cảnh (người của nhóm đang đứng, không thì
-	 * chính mình); Hạn và Điểm để trống thì việc không có hạn (không bao giờ quá hạn) và chưa có điểm
+	 * chính mình); Hạn nộp và Điểm để trống thì việc không có hạn (không bao giờ quá hạn) và chưa có điểm
 	 * (tính 0 khi cộng khối lượng).
 	 *
 	 * Hộp chọn của ba nút được đưa ra `body` và đặt `fixed` theo dòng tạo nhanh, vì dòng này nằm trong
@@ -31,6 +31,11 @@
 			/** Lô 2: nhóm việc, đợt điền sẵn (dòng tạo nhanh cuối nhóm, cuối đợt). */
 			groupId?: number | null;
 			sprintId?: number | null;
+			/**
+			 * Hỏi lại trước khi tạo, trả `false` là thôi không tạo. Khung chi tiết dùng khi thêm việc con vào việc cha đang Chờ
+			 * nghiệm thu (bridge mục 3.3a).
+			 */
+			beforeCreate?: (() => Promise<boolean>) | null;
 		}>(),
 		{
 			placeholder: 'Thêm việc',
@@ -40,6 +45,7 @@
 			defaultDueDate: null,
 			groupId: null,
 			sprintId: null,
+			beforeCreate: null,
 		},
 	);
 
@@ -106,12 +112,12 @@
 		if (id === authStore.user?.id) return 'Tôi';
 		return employees.value.find(e => e.id === id)?.fullName ?? 'Người';
 	});
-	const dueText = computed(() => (dueDate.value ? shortDate(dueDate.value, today) : 'Hạn'));
+	const dueText = computed(() => (dueDate.value ? shortDate(dueDate.value, today) : 'Hạn nộp'));
 	const pointsText = computed(() => (points.value ? `${points.value} điểm` : 'Điểm'));
 
 	const dueOptions = quickDueOptions(today);
 
-	/** Chiều cao ước lượng của hộp chọn (hộp Hạn cao nhất), dùng để quyết định mở xuống hay mở lên. */
+	/** Chiều cao ước lượng của hộp chọn (hộp Hạn nộp cao nhất), dùng để quyết định mở xuống hay mở lên. */
 	const PANEL_H = 160;
 	const PANEL_MIN_W = 288;
 
@@ -193,8 +199,12 @@
 				personBtn.value?.focus();
 				return;
 			}
-			saving.value = true;
 			closePop();
+			if (props.beforeCreate && !(await props.beforeCreate())) {
+				nextTick(() => titleRef.value?.focus());
+				return;
+			}
+			saving.value = true;
 			try {
 				const created = await service.create({
 					title: values.title.trim(),
@@ -207,6 +217,8 @@
 					sprintId: !props.parentId && props.projectId && props.sprintId ? props.sprintId : undefined,
 				});
 				toast.success(`Đã tạo ${created.code}`);
+				// Thêm việc con vào việc cha đang Chờ nghiệm thu: máy chủ đưa việc cha về Đang làm và báo kèm câu này.
+				if (created.warning) toast.warning(created.warning);
 				// Giữ người vừa chọn cho việc tiếp theo; hạn và điểm về như lúc đầu.
 				resetForm({
 					values: {
@@ -348,8 +360,8 @@
 				type="button"
 				:class="btnClass('due', !!dueDate)"
 				:aria-expanded="pop === 'due'"
-				:aria-label="dueDate ? `Hạn: ${dueText}. Bấm để đổi` : 'Hạn: chưa đặt, không bắt buộc. Bấm để chọn'"
-				:title="dueDate ? `Hạn: ${dueText}` : 'Đặt hạn'"
+				:aria-label="dueDate ? `Hạn nộp: ${dueText}. Bấm để đổi` : 'Hạn nộp: chưa đặt, không bắt buộc. Bấm để chọn'"
+				:title="dueDate ? `Hạn nộp: ${dueText}` : 'Đặt hạn'"
 				@click="togglePop('due')"
 			>
 				<Icon name="heroicons:calendar" class="h-4 w-4" aria-hidden="true" />

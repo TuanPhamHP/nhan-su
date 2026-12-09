@@ -58,7 +58,14 @@ export interface TaskColumnRule {
 	needsReason: boolean;
 	/** Câu lý do khi không thả được, hiện thẳng cho người dùng. */
 	reason: string | null;
+	/**
+	 * Mã lỗi API sẽ trả nếu vẫn thả vào cột này; `null` khi thả được (bridge mục 2.1, 3.3a). Dùng để biết cột bị chặn vì
+	 * luật việc cha, việc con hay vì sai người, không dò theo chữ của `reason`.
+	 */
+	code: TaskColumnRuleCode | null;
 }
+
+export type TaskColumnRuleCode = 'TASK_ACTION_NOT_ALLOWED' | 'TASK_STATUS_INVALID' | 'TASK_SUBTASKS_OPEN' | 'TASK_PARENT_CLOSED';
 
 export interface TaskPermissions {
 	edit: boolean;
@@ -190,7 +197,10 @@ export interface TaskDetail extends TaskListItem {
 	blockers: TaskDependency[];
 	/** Việc đang chờ việc này (việc sau). */
 	blocking: TaskDependency[];
-	/** Câu cảnh báo không chặn sau thao tác (VD báo xong khi còn việc con mở). */
+	/**
+	 * Câu cảnh báo không chặn sau thao tác, VD việc phải chờ chưa xong, hay việc cha tự về Đang làm khi thêm hoặc mở lại
+	 * việc con (bridge mục 3.3a). Từ 08/12/2026 báo xong khi còn việc con là lỗi 409, không còn là cảnh báo.
+	 */
 	warning: string | null;
 	/** Phiếu xin dời hạn đang chờ (bridge mục 25.3). */
 	pendingDueRequest: TaskDueRequest | null;

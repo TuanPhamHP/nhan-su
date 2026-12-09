@@ -51,7 +51,7 @@
 				title: z.string({ required_error: 'Nhập tiêu đề' }).trim().min(1, 'Nhập tiêu đề').max(500, 'Tiêu đề tối đa 500 ký tự'),
 				assigneeIds: z.array(z.number()).min(1, 'Chọn người thực hiện'),
 				reviewerIds: z.array(z.number()),
-				// Hạn và điểm không bắt buộc: không hạn thì không bao giờ quá hạn, chưa có điểm thì tính 0.
+				// Hạn nộp và điểm không bắt buộc: không hạn thì không bao giờ quá hạn, chưa có điểm thì tính 0.
 				dueDate: z.string().optional(),
 				startDate: z.string().optional(),
 				points: z.number().optional(),
@@ -64,7 +64,7 @@
 				sprintId: z.string(),
 			})
 			.refine(v => !v.startDate || !v.dueDate || v.startDate <= v.dueDate, {
-				message: 'Ngày bắt đầu không được sau hạn',
+				message: 'Ngày bắt đầu không được sau hạn nộp',
 				path: ['startDate'],
 			})
 			.refine(v => !v.reviewerIds[0] || v.assigneeIds[0] === authStore.user?.id || v.reviewerIds[0] !== v.assigneeIds[0], {
@@ -148,7 +148,7 @@
 	);
 
 	const projectOptions = computed(() => [
-		{ value: '', label: 'Việc lẻ (không thuộc dự án)' },
+		{ value: '', label: 'Không thuộc dự án' },
 		...projects.value.map(p => ({ value: String(p.id), label: `${p.code} · ${p.name}` })),
 	]);
 
@@ -271,7 +271,7 @@
 
 					<div class="grid gap-4 sm:grid-cols-2">
 						<div>
-							<UiDatePicker v-model="dueDate" label="Hạn" :error="errors.dueDate" warn-far-year />
+							<UiDatePicker v-model="dueDate" label="Hạn nộp" :error="errors.dueDate" warn-far-year />
 							<div class="mt-1.5 flex flex-wrap gap-1.5">
 								<button
 									v-for="o in dueOptions"
@@ -284,7 +284,7 @@
 									{{ o.label }}
 								</button>
 							</div>
-							<p class="mt-1 text-xs text-gray-500">Bỏ trống thì việc không có hạn và không bị tính quá hạn.</p>
+							<p class="mt-1 text-xs text-gray-500">Bỏ trống thì việc không có hạn nộp và không bị tính quá hạn.</p>
 						</div>
 						<UiDatePicker v-model="startDate" label="Ngày bắt đầu" :error="errors.startDate" warn-far-year />
 					</div>

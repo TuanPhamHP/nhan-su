@@ -32,7 +32,9 @@ export type TaskDialogRequest =
 	/** Người thực hiện xin dời hạn: hạn đề xuất, lý do bắt buộc. */
 	| { kind: 'requestDue'; task: TaskListItem; resolve: (v: TaskDialogResult | null) => void }
 	/** Người duyệt không duyệt phiếu xin dời hạn: ghi chú tuỳ chọn. */
-	| { kind: 'rejectDue'; task: TaskDetail; resolve: (v: TaskDialogResult | null) => void };
+	| { kind: 'rejectDue'; task: TaskDetail; resolve: (v: TaskDialogResult | null) => void }
+	/** Thêm việc con vào việc cha đang Chờ nghiệm thu: hỏi lại vì việc cha sẽ về Đang làm (bridge mục 3.3a). */
+	| { kind: 'confirmChild'; task: TaskListItem; resolve: (v: TaskDialogResult | null) => void };
 
 export interface TaskDialogResult {
 	reason?: string;
@@ -45,7 +47,20 @@ export interface TaskDialogResult {
 
 export type TaskActionResult =
 	| { ok: true; task: TaskDetail }
-	| { ok: false; cancelled: boolean; conflict: TaskConflictSnapshot | null; message: string | null };
+	| {
+			ok: false;
+			cancelled: boolean;
+			conflict: TaskConflictSnapshot | null;
+			message: string | null;
+			/**
+			 * Màn đang hiện đã cũ dù không lệch phiên bản: còn việc con chưa xong (`TASK_SUBTASKS_OPEN`), việc cha đã đóng
+			 * (`TASK_PARENT_CLOSED`). Hai lỗi này không có `details.task`, nơi gọi tải lại việc để nút, cột theo luật mới.
+			 */
+			stale?: boolean;
+	  };
+
+/** Lỗi luật việc cha và việc con (bridge mục 3.3a): hiện thẳng câu máy chủ rồi tải lại việc. */
+const STALE_CODES = new Set(['TASK_SUBTASKS_OPEN', 'TASK_PARENT_CLOSED']);
 
 const dialog = ref<TaskDialogRequest | null>(null);
 const busy = ref(false);
@@ -79,15 +94,18 @@ export function useTaskActions() {
 		});
 	}
 
-	/** Hiện lỗi bằng toast; lệch phiên bản và trạng thái đã đổi là cảnh báo, không phải lỗi. */
-	function reportError(err: unknown): { conflict: TaskConflictSnapshot | null; message: string } {
+	/**
+	 * Hiện lỗi bằng toast; lệch phiên bản và trạng thái đã đổi là cảnh báo, không phải lỗi. Lỗi luật việc cha, việc con
+	 * là lỗi thường với câu của máy chủ, kèm cờ `stale` để nơi gọi tải lại việc.
+	 */
+	function reportError(err: unknown): { conflict: TaskConflictSnapshot | null; message: string; stale: boolean } {
 		const info = taskErrorInfo(err);
 		if (info.code === 'TASK_VERSION_CONFLICT' || info.code === 'TASK_STATUS_INVALID') {
 			toast.warning(info.message);
 		} else {
 			toast.error(info.message);
 		}
-		return { conflict: info.task, message: info.message };
+		return { conflict: info.task, message: info.message, stale: !!info.code && STALE_CODES.has(info.code) };
 	}
 
 	function done(task: TaskDetail, text: string): TaskActionResult {
@@ -292,7 +310,7 @@ export function useTaskActions() {
 		}
 	}
 
-	/** Người thực hiện xin dời hạn: hộp có Hạn đề xuất và Lý do bắt buộc. */
+	/** Người thực hiện xin dời hạn: hộp có Hạn nộp đề xuất và Lý do bắt buộc. */
 	async function requestDue(task: TaskListItem): Promise<TaskActionResult> {
 		const answer = await openDialog<'requestDue'>({ kind: 'requestDue', task });
 		if (!answer?.dueDate || !answer.reason) return { ok: false, cancelled: true, conflict: null, message: null };
@@ -327,6 +345,15 @@ export function useTaskActions() {
 		);
 	}
 
+	/**
+	 * Trước khi thêm việc con: việc cha đang Chờ nghiệm thu thì hỏi lại, vì máy chủ sẽ đưa việc cha về Đang làm. Trạng
+	 * thái khác thì không hỏi. Trả `true` khi được thêm.
+	 */
+	async function confirmAddChild(parent: TaskListItem): Promise<boolean> {
+		if (parent.status !== 'IN_REVIEW') return true;
+		return !!(await openDialog<'confirmChild'>({ kind: 'confirmChild', task: parent }));
+	}
+
 	async function cancelDueRequest(task: TaskDetail): Promise<TaskActionResult> {
 		const req = task.pendingDueRequest;
 		if (!req) return { ok: false, cancelled: true, conflict: null, message: null };
@@ -351,6 +378,7 @@ export function useTaskActions() {
 		approveDueRequest,
 		rejectDueRequest,
 		cancelDueRequest,
+		confirmAddChild,
 		reportError,
 		announce,
 	};

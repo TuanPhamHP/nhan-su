@@ -73,8 +73,8 @@
 						{{ recurrence.pausedReason ? `Hệ thống tự dừng: ${recurrence.pausedReason}.` : 'Người đặt hoặc quản lý dự án đã dừng.' }}
 					</div>
 
-					<section v-if="recurrence.isActive" aria-label="Hạn sắp tới">
-						<h3 class="font-semibold text-gray-900 dark:text-white">Năm hạn sắp tới</h3>
+					<section v-if="recurrence.isActive" aria-label="Hạn nộp sắp tới">
+						<h3 class="font-semibold text-gray-900 dark:text-white">Năm hạn nộp sắp tới</h3>
 						<ol class="mt-2 space-y-1" data-testid="recurrence-upcoming">
 							<li v-for="(d, i) in recurrence.upcoming" :key="d" class="flex items-center gap-2">
 								<span class="flex h-5 w-5 items-center justify-center rounded-full bg-teal-100 text-[11px] font-semibold text-teal-800 dark:bg-teal-900/40 dark:text-teal-200">{{ i + 1 }}</span>
@@ -103,7 +103,7 @@
 						</div>
 						<div>
 							<dt class="text-xs text-gray-500">Dự án</dt>
-							<dd class="mt-0.5 text-gray-900 dark:text-gray-100">{{ recurrence.project?.name ?? 'Việc lẻ' }}</dd>
+							<dd class="mt-0.5 text-gray-900 dark:text-gray-100">{{ recurrence.project?.name ?? '-/-' }}</dd>
 						</div>
 						<div>
 							<dt class="text-xs text-gray-500">Điểm, ưu tiên</dt>
@@ -132,7 +132,7 @@
 							<li v-for="t in tasks" :key="t.id">
 								<button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800" @click="emit('openTask', t.code)">
 									<span class="text-xs font-semibold text-gray-500">{{ t.code }}</span>
-									<span class="min-w-0 flex-1 truncate">hạn {{ shortDate(t.dueDate, today) }}</span>
+									<span class="min-w-0 flex-1 truncate">hạn nộp {{ shortDate(t.dueDate, today) }}</span>
 									<TaskStatusBadge :status="t.status" :label="t.statusLabel" />
 								</button>
 							</li>

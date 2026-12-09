@@ -6,11 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { PROGRESS_COLUMNS } from '~/utils/tasks.utils';
 
 describe('UI-18b: báo cáo tiến độ', () => {
-	it('có cột Chưa có hạn ngay sau Hoàn thành, không kèm tỷ lệ', () => {
+	it('có cột Chưa có hạn nộp ngay sau Hoàn thành, không kèm tỷ lệ', () => {
 		const metrics = PROGRESS_COLUMNS.map(c => c.metric);
 		expect(metrics.indexOf('noDue')).toBe(metrics.indexOf('done') + 1);
 		const noDue = PROGRESS_COLUMNS.find(c => c.metric === 'noDue');
-		expect(noDue?.label).toBe('Chưa có hạn');
+		// Sửa 08/12/2026: "Hạn" thành "Hạn nộp" ở mọi nhãn tên trường.
+		expect(noDue?.label).toBe('Chưa có hạn nộp');
 		expect(noDue?.pct).toBeUndefined();
 	});
 
