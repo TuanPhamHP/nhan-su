@@ -771,13 +771,19 @@ Tự động tìm tất cả ngày Thứ 7 trong tháng và upsert `EmployeeShif
   "success": true,
   "data": {
     "assigned": 15,
+    "saturdays": 5,
     "month": 5,
-    "year": 2026
+    "year": 2026,
+    "pastRecorded": 0
   }
 }
 ```
 
 > `assigned` = tổng số bản ghi đã upsert = số Thứ 7 trong tháng × số nhân viên.
+>
+> `pastRecorded` (từ 09/12/2026) = số ngày Thứ 7 **đã qua** vừa được ghi nhận chấm công online ngay, vì cron
+> 23:50 chỉ chạy cho Thứ 7 hiện tại. Xem mục "Thứ 7 đã qua" bên dưới. FE có thể hiện "đã ghi nhận công cho N
+> ngày đã qua"; bỏ qua cũng được.
 
 **400** nếu không có ngày Thứ 7 nào (hiếm — tháng nào cũng có ít nhất 4):
 ```json
@@ -853,6 +859,27 @@ Thứ 7 đến:
         shouldWorkOnDate() → tìm shiftId
         hasOnlineScheduleForEmployee() → nếu isOnline=true → skip (đã xử lý bởi cron T7)
 ```
+
+---
+
+### Thứ 7 đã qua (từ 09/12/2026)
+
+Cron chỉ tạo bản ghi cho đúng Thứ 7 nó chạy. Trước bản sửa này, lịch online gán cho Thứ 7 đã qua không bao giờ có
+bản ghi (báo cáo ra 0), còn hàm bù vắng khi mở bảng chấm công thì ghi những ngày đó là ABSENT.
+
+Giờ, khi gán lịch online (`bulk-online-saturday`, `POST /shift-schedules` với `isOnline: true`, `POST /shift-schedules/bulk`
+có phần tử `isOnline: true`), BE ghi nhận ngay các ngày **trước hôm nay**:
+
+| Bản ghi hiện có của ngày đó | Kết quả |
+|---|---|
+| Chưa có | Tạo `PRESENT` online, giống bản ghi cron sau khi qua đêm (`isManual: true`, khoá `AUTO_MIDNIGHT`, note `Tự động ghi nhận — Ca online T7`) |
+| `ABSENT` hệ thống tự sinh (không giờ chấm, chưa ai sửa tay) | Đổi thành `PRESENT` online |
+| Có chấm công thật, nghỉ phép, công tác, HR đã sửa tay | Giữ nguyên |
+| Trước ngày vào làm, hoặc ngày lễ (đã tính công lễ, thêm online là tính hai lần) | Bỏ qua |
+
+Hôm nay và tương lai vẫn để cron 23:50. Hàm bù vắng (`gapFillAbsent`) gặp ngày có lịch online thì ghi online, không
+ghi ABSENT. Dữ liệu cũ bù bằng `npm run tenancy:backfill-online-days` (chạy thử trước, `--apply` mới ghi; người vận
+hành chạy).
 
 ---
 
