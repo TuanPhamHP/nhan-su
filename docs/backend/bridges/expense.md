@@ -26,6 +26,7 @@ Kế hoạch từng việc: `docs/templates/expense/ke-hoach-trien-khai.md`. M�
 | `expense:review` | **Không ai** | Bước duyệt "Kế toán kiểm" |
 | `expense:review:chief` | **Không ai** | Bước duyệt "Kế toán trưởng" |
 | `expense:config` | **Không ai** | Cài đặt danh mục khoản chi, luồng duyệt, mẫu in |
+| `expense:reassign` | **Không ai** | Đổi người duyệt của phiếu bị kẹt (V-09). Không dùng `request:reassign` của phiếu đề xuất |
 
 Không vai trò nào được gán sẵn (chốt 10/12/2026): ADMIN tick cho đúng người ở màn Phân quyền, nhóm "Tạm ứng và thanh toán".
 Lập, gửi, thu hồi phiếu của mình và duyệt bước được giao (trưởng phòng, giám đốc) không cần permission.
@@ -57,7 +58,7 @@ Lập, gửi, thu hồi phiếu của mình và duyệt bước được giao (t
 | PATCH | `/v1/expense/requests/:id/return` | Người giữ lượt | Trả lại để bổ sung, phải ghi cần bổ sung gì |
 | PATCH | `/v1/expense/requests/:id/override` | ADMIN | Duyệt thay bước hiện tại, phải ghi lý do |
 | PATCH | `/v1/expense/requests/:id/transfer` | Người giữ lượt | Chuyển lượt của mình cho người khác |
-| PATCH | `/v1/expense/requests/:id/reassign` | `request:reassign`, xem được phiếu | Đổi người duyệt của phiếu bị kẹt |
+| PATCH | `/v1/expense/requests/:id/reassign` | `expense:reassign`, xem được phiếu | Đổi người duyệt của phiếu bị kẹt |
 | PATCH | `/v1/expense/requests/:id/cancel` | Người lập | Thu hồi (cả khi module chỉ xem) |
 | GET | `/v1/expense/requests/:id/submissions` | JWT, xem được phiếu | Các lần gửi |
 | GET | `/v1/expense/requests/:id/submissions/:round` | JWT, xem được phiếu | Một lần gửi kèm phần đổi so với lần trước |
@@ -73,10 +74,11 @@ interface ExpenseCapabilities {
   review: boolean;       // expense:review
   reviewChief: boolean;  // expense:review:chief
   config: boolean;       // expense:config
+  reassign: boolean;     // expense:reassign (V-09)
 }
 ```
 
-ADMIN luôn nhận cả bốn `true`. Người khác nhận `true` đúng với mã được tick qua vai trò. Chỉ để client ẩn hiện giao diện:
+ADMIN luôn nhận mọi cờ `true`. Người khác nhận `true` đúng với mã được tick qua vai trò. Chỉ để client ẩn hiện giao diện:
 API vẫn kiểm lại ở từng route, nên client không được coi `false` là "server sẽ không chặn".
 
 | Tình huống | Kết quả |
@@ -84,7 +86,7 @@ API vẫn kiểm lại ở từng route, nên client không được coi `false`
 | Không có token | 401 |
 | Module chưa cấp / đã tắt / quá hạn hơn 14 ngày | 403 `MODULE_NOT_SUBSCRIBED` / `MODULE_SUSPENDED` / `MODULE_LAPSED` |
 | Module chỉ xem hoặc quá hạn trong 14 ngày | 200 (route đọc) |
-| Nhân viên chưa được tick mã nào | 200, cả bốn `false` |
+| Nhân viên chưa được tick mã nào | 200, mọi cờ `false` |
 
 ### Danh mục khoản chi (V-07)
 
@@ -312,7 +314,7 @@ interface ExpenseRequestDetail {
   canReturn: boolean;
   canTransfer: boolean;
   canOverride: boolean;      // ADMIN, phiếu đang chờ, không phải phiếu của mình
-  canReassign: boolean;      // có request:reassign, phiếu đang chờ, không phải phiếu của mình
+  canReassign: boolean;      // có expense:reassign, phiếu đang chờ, không phải phiếu của mình
 }
 ```
 
@@ -341,9 +343,10 @@ trực tiếp, không có thì HR). Nộp lại phiếu bị trả lại giữ s
 ```
 
 Luôn gửi `stepOrder` là `currentStep.order` đang hiện trên màn. Hai người cùng bước bấm cùng lúc thì một người nhận 409
-`REQUEST_NOT_PENDING`: tải lại chi tiết và báo "phiếu vừa được người khác xử lý". Đổi người duyệt dùng quyền `request:reassign`
-có sẵn của HR (chung với phiếu đề xuất); người gọi vẫn phải xem được phiếu, nên HR cần thêm `expense:read:all` để thấy danh
-sách phiếu. Không đổi sang chính mình: người đổi không tự nhận lượt rồi tự duyệt khoản chi.
+`REQUEST_NOT_PENDING`: tải lại chi tiết và báo "phiếu vừa được người khác xử lý". Đổi người duyệt dùng quyền `expense:reassign`,
+không vai trò nào có sẵn (ADMIN tick cho đúng người; `request:reassign` của phiếu đề xuất không mở quyền này). Người gọi vẫn
+phải xem được phiếu, nên thường cần thêm `expense:read:all`. Không đổi sang chính mình (người đổi không tự nhận lượt rồi tự
+duyệt khoản chi), không đổi sang người lập.
 
 **Thu hồi:** `PATCH …/cancel`, không có body. Được khi phiếu bị trả lại, hoặc đang chờ duyệt mà chưa ai đồng ý ở vòng này.
 Phiếu nháp thì xoá bằng `DELETE`. Vẫn thu hồi được khi module ở chế độ chỉ xem; người đang giữ lượt nhận thông báo.
@@ -402,7 +405,7 @@ chờ duyệt ở `/tam-ung-thanh-toan?tab=cho-duyet`: màn hình V-12 phải nh
 | Quyết định khi phiếu không còn chờ duyệt | 409 `EXPENSE_REQUEST_NOT_PENDING` |
 | Duyệt thay mà không phải ADMIN / phiếu của chính mình | 403 `EXPENSE_OVERRIDE_FORBIDDEN` / `EXPENSE_SELF_OVERRIDE` |
 | Chuyển lượt cho người lập / cho chính người đang giữ / người nhận đã nghỉ | 400 `REQUEST_SELF_APPROVER` / `REQUEST_TRANSFER_SAME` / `REQUEST_TRANSFER_INVALID` |
-| Đổi người duyệt trên phiếu của chính mình / sang chính mình | 403 `EXPENSE_SELF_REASSIGN` / 400 `EXPENSE_REASSIGN_TO_SELF` |
+| Đổi người duyệt trên phiếu của chính mình / sang chính mình / sang người lập | 403 `EXPENSE_SELF_REASSIGN` / 400 `EXPENSE_REASSIGN_TO_SELF` / 400 `EXPENSE_REASSIGN_TO_SUBMITTER` |
 | Thu hồi khi đã có người đồng ý ở vòng này | 409 `REQUEST_ALREADY_IN_PROGRESS` |
 | Thu hồi phiếu nháp hoặc phiếu đã kết thúc | 409 `EXPENSE_REQUEST_NOT_CANCELLABLE` |
 | Lần gửi không có | 404 `EXPENSE_SUBMISSION_NOT_FOUND` |
@@ -418,4 +421,4 @@ chờ duyệt ở `/tam-ung-thanh-toan?tab=cho-duyet`: màn hình V-12 phải nh
 | 10/12/2026 | V-04 | Mã module `EXPENSE`, ô `exp`, bốn permission, `GET /v1/me/expense/capabilities` |
 | 11/12/2026 | V-07 | `GET/POST /v1/expense/categories`, `PATCH /v1/expense/categories/:id`; 6 danh mục và 3 luồng duyệt mặc định có sẵn |
 | 11/12/2026 | V-08 | Lập, sửa, xoá phiếu nháp tạm ứng và đề nghị thanh toán; dòng; chứng từ; số tiền bằng chữ; `GET /v1/me/expense/requests`, `/v1/expense/requests/*` |
-| 11/12/2026 | V-09 | Gửi, duyệt, trả lại, từ chối, duyệt thay, chuyển, đổi người duyệt, thu hồi; số hiệu `TU-`, `DNTT-`; ảnh chụp lần gửi và phần đổi; hộp chờ duyệt `GET /v1/me/expense/approvals`, khoá `expenseRequests`; luồng `GET/PUT /v1/expense/flows`; chi tiết thêm `currentStep`, `steps`, `timeline`, cờ `can*`; người được giao duyệt xem được phiếu; thông báo `refType: expense_request` |
+| 11/12/2026 | V-09 | Gửi, duyệt, trả lại, từ chối, duyệt thay, chuyển, đổi người duyệt, thu hồi; số hiệu `TU-`, `DNTT-`; ảnh chụp lần gửi và phần đổi; hộp chờ duyệt `GET /v1/me/expense/approvals`, khoá `expenseRequests`; luồng `GET/PUT /v1/expense/flows`; chi tiết thêm `currentStep`, `steps`, `timeline`, cờ `can*`; người được giao duyệt xem được phiếu; thông báo `refType: expense_request`; quyền mới `expense:reassign`, `GET /v1/me/expense/capabilities` thêm `reassign` |
