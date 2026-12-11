@@ -262,7 +262,7 @@ route không bị chặn" bên dưới, chỉ áp dụng nếu module đó đư�
 | `RECRUIT` | `/v1/recruitment/*`, `/v1/me/recruitment/*`; trang công khai `/v1/public/careers/*`, `/v1/public/offer-responses/*` tự kiểm trạng thái của công ty trong đường dẫn hoặc token |
 | `OFFICE` | `/v1/office/*`, `/v1/me/office/*` |
 | `TASKS` | Mọi route của module Công việc và KPI, xem [tasks.md](./tasks.md), [kpi.md](./kpi.md) |
-| `EXPENSE` | `/v1/me/expense/*` (V-04); route `/v1/expense-*` thêm dần, xem [expense.md](./expense.md) |
+| `EXPENSE` | `/v1/me/expense/*` (V-04), `/v1/expense/*` (danh mục khoản chi từ V-07, các phần khác thêm dần), xem [expense.md](./expense.md) |
 
 Ba route sau không sửa dữ liệu nghiệp vụ nên vẫn gọi được khi chỉ xem hoặc hết hạn, và chỉ bị chặn
 khi module đã tắt:
@@ -304,7 +304,7 @@ Các route này thuộc lõi nên vẫn trả 200, chỉ bỏ phần của modul
 | Mã luôn bật (mọi mã trừ `AI_AGENT`, `ASSET`, `RECRUIT`, `OFFICE`, `TASKS`, `EXPENSE`) | Luôn `ENABLED`, không tắt được |
 | Công ty chưa được cấp `ASSET` | `DISABLED`, `NOT_SUBSCRIBED`; mọi route tài sản 403 `MODULE_NOT_SUBSCRIBED` |
 | Công ty chưa được cấp `OFFICE` | `DISABLED`, `NOT_SUBSCRIBED`; ô `adm` khoá, mọi route `/v1/office/*`, `/v1/me/office/*` 403 `MODULE_NOT_SUBSCRIBED` |
-| Công ty chưa được cấp `EXPENSE` | `DISABLED`, `NOT_SUBSCRIBED`; ô `exp` khoá (client chưa có màn hình thì bỏ qua ô), `/v1/me/expense/*` 403 `MODULE_NOT_SUBSCRIBED` |
+| Công ty chưa được cấp `EXPENSE` | `DISABLED`, `NOT_SUBSCRIBED`; ô `exp` khoá (client chưa có màn hình thì bỏ qua ô), `/v1/me/expense/*` và `/v1/expense/*` 403 `MODULE_NOT_SUBSCRIBED` |
 | Công ty chưa được cấp `RECRUIT` | `DISABLED`, `NOT_SUBSCRIBED`; mọi route tuyển dụng 403 `MODULE_NOT_SUBSCRIBED`, trang tuyển dụng công khai 404 `RECRUIT_CAREERS_CLOSED` |
 | Có `expiresAt` trong tương lai | `ENABLED`, `reason: null`. FE có thể báo sắp hết hạn |
 | Quá hạn đúng 14 ngày | Vẫn `READ_ONLY`, `EXPIRED` đến hết ngày đó |
