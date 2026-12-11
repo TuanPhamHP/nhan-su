@@ -2,19 +2,25 @@ import { useTasksService } from '~/services/tasks.service';
 import type {
 	MoveTaskBody,
 	TaskAction,
+	TaskColumnRule,
 	TaskConflictSnapshot,
 	TaskDetail,
 	TaskListItem,
 	TaskStatus,
+	TaskTransitionOption,
 } from '~/types/tasks.types';
 import {
 	ACTION_LABELS,
 	ACTION_TARGET,
 	STATUS_LABELS,
 	actionNeedsDialog,
+	ambiguousTransitions,
 	needsBlockerWarning,
 	needsChecklistWarning,
+	statusName,
 	taskErrorInfo,
+	transitionKind,
+	type TransitionKind,
 } from '~/utils/tasks.utils';
 
 /**
@@ -26,7 +32,27 @@ import {
  */
 
 export type TaskDialogRequest =
-	| { kind: 'transition'; task: TaskListItem; action: TaskAction; resolve: (v: TaskDialogResult | null) => void }
+	/**
+	 * Hỏi lý do, điểm, hay hỏi lại trước khi chuyển. `transition` có khi người dùng bấm một bước của quy trình (tên bước
+	 * là tiêu đề hộp); `action` là thao tác cũ tương ứng, để chọn câu hỏi (lý do trả lại, lý do huỷ…).
+	 */
+	| {
+			kind: 'transition';
+			task: TaskListItem;
+			action: TaskAction | null;
+			transition?: TaskTransitionOption | null;
+			/** Máy chủ bắt lý do mà không có bước nào để đọc `needsReason` (kéo thẻ ở bảng cũ). */
+			needsReason?: boolean;
+			resolve: (v: TaskDialogResult | null) => void;
+	  }
+	/** Kéo thẻ sang cột có nhiều bước (409 `TASK_TRANSITION_AMBIGUOUS`): hỏi chọn bước nào. */
+	| {
+			kind: 'chooseTransition';
+			task: TaskListItem;
+			targetName: string;
+			options: Array<{ id: number; name: string }>;
+			resolve: (v: TaskDialogResult | null) => void;
+	  }
 	| { kind: 'due'; task: TaskListItem; presetDate?: string; resolve: (v: TaskDialogResult | null) => void }
 	| { kind: 'reassign'; task: TaskListItem; resolve: (v: TaskDialogResult | null) => void }
 	/** Người thực hiện xin dời hạn: hạn đề xuất, lý do bắt buộc. */
@@ -43,6 +69,14 @@ export interface TaskDialogResult {
 	assigneeId?: number;
 	/** Hộp Đổi người thực hiện: có khi người dùng đổi luôn người nghiệm thu. */
 	reviewerId?: number;
+	/** Hộp chọn bước: bước người dùng chọn. */
+	transitionId?: number;
+}
+
+/** Hộp Xem quy trình đang mở (ảnh 2 của người dùng): của một việc, hay chỉ một quy trình. */
+export interface WorkflowViewRequest {
+	workflowId: number;
+	task: TaskListItem | null;
 }
 
 export type TaskActionResult =
@@ -59,10 +93,14 @@ export type TaskActionResult =
 			stale?: boolean;
 	  };
 
-/** Lỗi luật việc cha và việc con (bridge mục 3.3a): hiện thẳng câu máy chủ rồi tải lại việc. */
-const STALE_CODES = new Set(['TASK_SUBTASKS_OPEN', 'TASK_PARENT_CLOSED']);
+/**
+ * Lỗi luật việc cha và việc con (bridge mục 3.3a), và bước không còn trong quy trình (quy trình vừa sửa, id bước đổi
+ * sau mỗi lần lưu, bridge mục 34.3): hiện thẳng câu máy chủ rồi tải lại việc.
+ */
+const STALE_CODES = new Set(['TASK_SUBTASKS_OPEN', 'TASK_PARENT_CLOSED', 'TASK_TRANSITION_NOT_FOUND']);
 
 const dialog = ref<TaskDialogRequest | null>(null);
+const workflowView = ref<WorkflowViewRequest | null>(null);
 const busy = ref(false);
 /**
  * Việc vừa đổi do một thao tác không đi qua nơi gọi (bấm Hoàn tác trong toast sau Báo xong). Trang và khung
@@ -177,45 +215,189 @@ export function useTaskActions() {
 	}
 
 	/**
-	 * Kéo thẻ sang cột khác hoặc đổi thứ tự. Cột cần lý do (Trả lại, Mở lại, Huỷ), cột Hoàn thành của
-	 * người nghiệm thu, hay cột báo xong khi còn mục kiểm tra chưa tick thì mở hộp tại chỗ; bấm Huỷ trong
-	 * hộp thì trả về `cancelled` để thẻ về chỗ cũ.
+	 * Bước của quy trình có phải mở hộp trước khi gửi không: bước bắt lý do hay có ô điểm; bước tương ứng báo xong, đóng
+	 * thẳng mà còn mục kiểm tra chưa tick; bắt đầu, báo xong, nghiệm thu khi việc còn phải chờ việc khác chưa xong.
+	 */
+	function transitionDialogFirst(task: TaskListItem, tr: TaskTransitionOption): boolean {
+		const action = kindAction(transitionKind(task, tr));
+		return (
+			tr.needsReason ||
+			tr.needsScore ||
+			(!!action && (needsChecklistWarning(action, task.checklist) || needsBlockerWarning(action, task.dependencies?.openBlockers)))
+		);
+	}
+
+	/**
+	 * Bấm một bước của quy trình (menu ở nút trạng thái, nút chính đầu khung): gửi `transitionId` (bridge mục 34.3). Bước
+	 * cần lý do hay điểm thì mở hộp trước.
+	 */
+	async function runTransition(task: TaskListItem, tr: TaskTransitionOption): Promise<TaskActionResult> {
+		let extra: TaskDialogResult = {};
+		const kind = transitionKind(task, tr);
+		if (transitionDialogFirst(task, tr)) {
+			const answer = await openDialog<'transition'>({ kind: 'transition', task, action: kindAction(kind), transition: tr });
+			if (!answer) return { ok: false, cancelled: true, conflict: null, message: null };
+			extra = answer;
+		}
+		busy.value = true;
+		try {
+			const updated = await service.transition(task.id, {
+				transitionId: tr.id,
+				version: task.version,
+				reason: extra.reason,
+				qualityScore: tr.needsScore ? extra.qualityScore : undefined,
+			});
+			if (kind === 'submit' && updated.allowedActions.includes('withdraw')) {
+				toast.success(`${tr.name}: ${task.code}`, {
+					duration: UNDO_MS,
+					action: { label: 'Hoàn tác', run: () => undoSubmit(updated) },
+				});
+			} else {
+				toast.success(`${tr.name}: ${task.code}`);
+			}
+			return done(updated, `Đã chuyển ${task.title} sang ${statusName(updated)}.`);
+		} catch (err) {
+			return { ok: false, cancelled: false, ...reportError(err) };
+		} finally {
+			busy.value = false;
+		}
+	}
+
+	/**
+	 * Hỏi lý do, điểm trước khi kéo thẻ sang cột. Có bước cụ thể thì hỏi theo bước đó; không có (máy chủ cũ) thì theo
+	 * thao tác cũ của cột. Trả `{}` khi không cần hỏi, `null` khi người dùng bấm Huỷ.
+	 */
+	async function askBeforeMove(
+		task: TaskListItem,
+		rule: TaskColumnRule,
+		chosen: TaskTransitionOption | null,
+	): Promise<TaskDialogResult | null> {
+		if (chosen) {
+			if (!transitionDialogFirst(task, chosen)) return {};
+			return openDialog<'transition'>({
+				kind: 'transition',
+				task,
+				action: kindAction(transitionKind(task, chosen)),
+				transition: chosen,
+			});
+		}
+		if ((rule.action && dialogFirst(task, rule.action)) || rule.needsReason) {
+			return openDialog<'transition'>({ kind: 'transition', task, action: rule.action, needsReason: rule.needsReason });
+		}
+		return {};
+	}
+
+	/** Hộp chọn bước khi có nhiều bước sang cùng cột. Trả id bước, hay `null` khi bấm Huỷ. */
+	async function chooseTransition(
+		task: TaskListItem,
+		targetName: string,
+		options: Array<{ id: number; name: string }>,
+	): Promise<number | null> {
+		const answer = await openDialog<'chooseTransition'>({ kind: 'chooseTransition', task, targetName, options });
+		return answer?.transitionId ?? null;
+	}
+
+	/**
+	 * Kéo thẻ sang cột khác hoặc đổi thứ tự. Bảng của một dự án gửi `workflowStatusId` (cột là trạng thái quy trình, luật
+	 * đọc ở `statusRules`); bảng trộn nhiều dự án gửi `status` (cột là nhóm, luật ở `columnRules`).
+	 *
+	 * Có nhiều bước sang cột đích (TESTING sang READY FOR RELEASE: "Pass test" và "Duyệt nhanh") thì hỏi chọn trước khi
+	 * gửi; máy chủ vẫn trả 409 `TASK_TRANSITION_AMBIGUOUS` (luật cột cũ, quy trình vừa đổi) thì hỏi theo danh sách trong
+	 * lỗi rồi gửi lại kèm `transitionId`. Cột cần lý do hay điểm thì mở hộp tại chỗ; bấm Huỷ trong hộp thì trả về
+	 * `cancelled` để thẻ về chỗ cũ.
 	 */
 	async function moveTask(
 		task: TaskListItem,
-		body: Omit<MoveTaskBody, 'version' | 'reason' | 'qualityScore'>,
+		body: Omit<MoveTaskBody, 'version' | 'reason' | 'qualityScore' | 'transitionId'>,
 	): Promise<TaskActionResult> {
-		const toStatus = body.status;
-		const extra: TaskDialogResult = {};
-		if (toStatus && toStatus !== task.status) {
-			const rule = task.columnRules[toStatus];
+		const byStatusId = body.workflowStatusId != null;
+		const changing = byStatusId
+			? body.workflowStatusId !== task.workflowStatus?.id
+			: !!body.status && body.status !== task.status;
+		let extra: TaskDialogResult = {};
+		let transitionId: number | undefined;
+		const cancelled: TaskActionResult = { ok: false, cancelled: true, conflict: null, message: null };
+		const optionsOf = (ids: number[]) =>
+			ids.map(id => ({ id, name: task.transitions?.find(t => t.id === id)?.name ?? `Bước ${id}` }));
+		const findTransition = (id: number | undefined) => (id ? (task.transitions?.find(t => t.id === id) ?? null) : null);
+		let targetName = '';
+
+		if (changing) {
+			const rule = byStatusId ? task.statusRules?.[String(body.workflowStatusId)] : body.status ? task.columnRules[body.status] : undefined;
+			targetName = byStatusId
+				? (task.transitions?.find(t => t.to.id === body.workflowStatusId)?.to.name ?? 'cột này')
+				: STATUS_LABELS[body.status as TaskStatus];
 			if (!rule || !rule.allowed) {
-				const message = rule?.reason ?? `Không chuyển được việc này sang ${STATUS_LABELS[toStatus]}.`;
+				const message = rule?.reason ?? `Không chuyển được việc này sang ${targetName}.`;
 				toast.warning(message);
 				announce(message);
 				return { ok: false, cancelled: false, conflict: null, message };
 			}
-			if (rule.action && dialogFirst(task, rule.action)) {
-				const answer = await openDialog<'transition'>({ kind: 'transition', task, action: rule.action });
-				if (!answer) return { ok: false, cancelled: true, conflict: null, message: null };
-				Object.assign(extra, answer);
+			const ids = rule.transitionIds ?? [];
+			let chosen = ids.length === 1 ? findTransition(ids[0]) : null;
+			if (ids.length > 1) {
+				const picked = await chooseTransition(task, targetName, optionsOf(ids));
+				if (!picked) return cancelled;
+				transitionId = picked;
+				chosen = findTransition(picked);
 			}
+			const answer = await askBeforeMove(task, rule, chosen);
+			if (!answer) return cancelled;
+			extra = answer;
 		}
+
+		const send = () =>
+			service.move(task.id, {
+				...body,
+				transitionId,
+				version: task.version,
+				reason: extra.reason,
+				qualityScore: extra.qualityScore,
+			});
+
 		busy.value = true;
 		try {
-			const updated = await service.move(task.id, { ...body, version: task.version, ...extra });
+			let updated: TaskDetail;
+			try {
+				updated = await send();
+			} catch (err) {
+				const info = taskErrorInfo(err);
+				const options = ambiguousTransitions(info.details);
+				if (info.code !== 'TASK_TRANSITION_AMBIGUOUS' || transitionId || !options.length) throw err;
+				busy.value = false;
+				const picked = await chooseTransition(task, targetName || 'cột này', options);
+				if (!picked) return cancelled;
+				transitionId = picked;
+				const chosen = findTransition(picked);
+				if (chosen && transitionDialogFirst(task, chosen) && !extra.reason && !extra.qualityScore) {
+					const answer = await askBeforeMove(task, { allowed: true, action: null, needsReason: false, reason: null, code: null }, chosen);
+					if (!answer) return cancelled;
+					extra = answer;
+				}
+				busy.value = true;
+				updated = await send();
+			}
 			// Thả lại đúng cột cũ là đổi thứ tự, không phải chuyển trạng thái: nói rõ để người kéo trên điện
 			// thoại biết thẻ chưa sang cột khác.
-			const text =
-				toStatus && toStatus !== task.status
-					? `Đã chuyển ${task.title} sang ${updated.statusLabel}.`
-					: `Đã đổi thứ tự ${task.title}, việc vẫn ở cột ${updated.statusLabel}.`;
+			const text = changing
+				? `Đã chuyển ${task.title} sang ${statusName(updated)}.`
+				: `Đã đổi thứ tự ${task.title}, việc vẫn ở cột ${byStatusId ? statusName(updated) : updated.statusLabel}.`;
 			return done(updated, text);
 		} catch (err) {
 			return { ok: false, cancelled: false, ...reportError(err) };
 		} finally {
 			busy.value = false;
 		}
+	}
+
+	/** Mở hộp Xem quy trình của một việc (từ menu nút trạng thái, menu ba chấm, khung việc). */
+	function viewWorkflow(task: TaskListItem) {
+		if (!task.workflowId) return;
+		workflowView.value = { workflowId: task.workflowId, task };
+	}
+
+	function closeWorkflow() {
+		workflowView.value = null;
 	}
 
 	/**
@@ -370,7 +552,11 @@ export function useTaskActions() {
 		liveMessage,
 		externalChange,
 		runAction,
+		runTransition,
 		moveTask,
+		workflowView,
+		viewWorkflow,
+		closeWorkflow,
 		changeDue,
 		reassign,
 		updateFields,
@@ -382,6 +568,11 @@ export function useTaskActions() {
 		reportError,
 		announce,
 	};
+}
+
+/** Thao tác cũ ứng với một loại bước (dời trong nhóm, khôi phục việc đã huỷ thì không có). */
+export function kindAction(kind: TransitionKind): TaskAction | null {
+	return kind === 'move' || kind === 'restore' ? null : kind;
 }
 
 /** Trạng thái đích của một thao tác, để menu ghi "Chuyển sang …". */

@@ -2,8 +2,8 @@
 	import TaskCardMenu from '~/components/modules/tasks/TaskCardMenu.vue';
 	import TaskPriorityBadge from '~/components/modules/tasks/TaskPriorityBadge.vue';
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
-	import type { TaskAction, TaskListItem, TaskStatus } from '~/types/tasks.types';
-	import { ACTION_LABELS, DUE_TONE_CLASS, dueTone, primaryActions, taskDueText, waitingText } from '~/utils/tasks.utils';
+	import type { TaskListItem, TaskTransitionOption } from '~/types/tasks.types';
+	import { DUE_TONE_CLASS, dueTone, primaryTransitions, statusName, taskDueText, transitionKind, waitingText } from '~/utils/tasks.utils';
 
 	/**
 	 * Một dòng ở Việc của tôi: nút thao tác chính ngay trên dòng (Báo xong, Nghiệm thu…) để người
@@ -23,13 +23,12 @@
 
 	const emit = defineEmits<{
 		open: [];
-		action: [action: TaskAction];
-		status: [status: TaskStatus];
+		transition: [tr: TaskTransitionOption];
 		changeDue: [];
 		reassign: [];
 	}>();
 
-	const main = computed(() => (props.readOnly ? [] : primaryActions(props.task.allowedActions, 1)));
+	const main = computed(() => (props.readOnly ? [] : primaryTransitions(props.task, 1)));
 	const tone = computed(() => dueTone(props.task, props.today));
 </script>
 
@@ -41,7 +40,7 @@
 		data-tour="task-row"
 	>
 		<div class="flex min-w-0 flex-1 items-start gap-2">
-			<TaskStatusBadge :status="task.status" :label="task.statusLabel" class="mt-0.5" />
+			<TaskStatusBadge :status="task.status" :label="statusName(task)" class="mt-0.5" />
 			<div class="min-w-0 flex-1">
 				<button
 					type="button"
@@ -84,31 +83,22 @@
 		</div>
 		<div class="flex items-center justify-end gap-1.5">
 			<CommonAppButton
-				v-for="a in main"
-				:key="a"
+				v-for="tr in main"
+				:key="tr.id"
 				size="sm"
-				:variant="a === 'accept' || a === 'submit' || a === 'self_close' ? 'primary' : 'outline'"
+				:variant="['accept', 'submit', 'self_close'].includes(transitionKind(task, tr)) ? 'primary' : 'outline'"
 				:loading="busy"
-				:data-testid="`row-action-${a}`"
-				@click="emit('action', a)"
+				:data-testid="`row-action-${transitionKind(task, tr)}`"
+				@click="emit('transition', tr)"
 			>
-				{{ ACTION_LABELS[a] }}
-			</CommonAppButton>
-			<CommonAppButton
-				v-if="!readOnly && task.allowedActions.includes('accept')"
-				size="sm"
-				variant="danger_outline"
-				data-testid="row-action-return"
-				@click="emit('action', 'return')"
-			>
-				Trả lại
+				{{ tr.name }}
 			</CommonAppButton>
 			<TaskCardMenu
 				v-if="!readOnly"
 				:task="task"
-				:primary-shown="main.length"
+				:hide-transition-ids="main.map(tr => tr.id)"
 				@open="emit('open')"
-				@status="s => emit('status', s)"
+				@transition="tr => emit('transition', tr)"
 				@change-due="emit('changeDue')"
 				@reassign="emit('reassign')"
 			/>

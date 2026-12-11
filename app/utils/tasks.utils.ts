@@ -8,6 +8,8 @@ import type {
 	TaskListItem,
 	TaskPriority,
 	TaskStatus,
+	TaskTransitionActor,
+	TaskTransitionOption,
 } from '~/types/tasks.types';
 
 /**
@@ -42,31 +44,125 @@ export const TASK_BADGE =
 	'inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium ring-1 ring-inset';
 
 /**
- * Bảng màu trạng thái dùng chung cho nhãn, đầu cột bảng việc và ô chọn trạng thái: nền nhạt, viền cùng
- * tông, chấm đậm phía trước. Mỗi trạng thái một tông để nhìn lướt là phân biệt được.
+ * Bảng màu trạng thái dùng chung cho nhãn, đầu cột bảng việc, nút trạng thái và ô trên sơ đồ quy trình: nền nhạt,
+ * viền cùng tông, chấm đậm phía trước. Màu theo NHÓM như Jira (WF-Q6, bridge mục 34.1), không có màu riêng cho từng
+ * trạng thái tự đặt: Chưa làm xám, Đang làm và Chờ nghiệm thu xanh dương, Hoàn thành xanh lá, Đã huỷ đỏ nhạt.
  */
-export const STATUS_TONE: Record<TaskStatus, { badge: string; dot: string }> = {
+export const STATUS_TONE: Record<TaskStatus, { badge: string; dot: string; node: string }> = {
 	TODO: {
 		badge: 'bg-slate-100 text-slate-700 ring-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-600',
 		dot: 'bg-slate-400',
+		node: 'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100',
 	},
 	IN_PROGRESS: {
 		badge: 'bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:ring-blue-800',
 		dot: 'bg-blue-500',
+		node: 'border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-700 dark:bg-blue-900/40 dark:text-blue-200',
 	},
 	IN_REVIEW: {
-		badge: 'bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-900/30 dark:text-violet-300 dark:ring-violet-800',
-		dot: 'bg-violet-500',
+		badge: 'bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:ring-blue-800',
+		// Cùng xanh dương với Đang làm, chấm nhạt hơn một bậc để thanh xếp chồng (Việc của phòng) còn tách được hai nhóm.
+		dot: 'bg-blue-300',
+		node: 'border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-700 dark:bg-blue-900/40 dark:text-blue-200',
 	},
 	DONE: {
 		badge: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:ring-emerald-800',
 		dot: 'bg-emerald-500',
+		node: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-200',
 	},
 	CANCELLED: {
-		badge: 'bg-gray-100 text-gray-500 ring-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:ring-gray-700',
-		dot: 'bg-gray-400',
+		badge: 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-900/30 dark:text-rose-300 dark:ring-rose-800',
+		dot: 'bg-rose-400',
+		node: 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-900/30 dark:text-rose-200',
 	},
 };
+
+// ─── Quy trình tuỳ biến (bridge mục 34) ─────────────────────────────────────────
+
+/**
+ * Tên trạng thái người dùng thấy: tên trạng thái quy trình (TESTING, READY FOR TEST…), máy chủ cũ hay bản ghi không
+ * có thì nhãn nhóm. Không dùng `statusLabel` để hiển thị trạng thái của việc nữa.
+ */
+export function statusName(task: { statusLabel: string; workflowStatus?: { name: string } | null }): string {
+	return task.workflowStatus?.name ?? task.statusLabel;
+}
+
+/**
+ * Chữ một dòng trong menu nút trạng thái (ảnh 1 của người dùng): "Bắt đầu làm việc → IN PROGRESS". Bước tên trùng
+ * trạng thái đích, hay đặt kiểu Jira "Transition to CLOSED", chỉ hiện "→ CLOSED" cho khỏi lặp chữ.
+ */
+export function transitionLabel(tr: { name: string; to: { name: string } }): { name: string; to: string } {
+	const name = tr.name.trim();
+	const fold = (s: string) => s.trim().toLowerCase();
+	if (!name || fold(name) === fold(tr.to.name) || fold(name) === fold(`Transition to ${tr.to.name}`)) {
+		return { name: '', to: tr.to.name };
+	}
+	return { name, to: tr.to.name };
+}
+
+/** Ai bấm được một bước, để trình sửa quy trình chọn và hiện. Máy chủ cũng trả nhãn ở `actorLabels`. */
+export const WORKFLOW_ACTOR_LABELS: Record<TaskTransitionActor, string> = {
+	ASSIGNEE: 'Người thực hiện',
+	REVIEWER: 'Người nghiệm thu',
+	ASSIGNER: 'Người giao',
+	PROJECT_MANAGER: 'Quản lý dự án',
+	DEPARTMENT_HEAD: 'Trưởng phòng của người giao',
+	PROJECT_MEMBER: 'Thành viên dự án',
+	ADMIN: 'Quản trị hệ thống',
+};
+
+export const WORKFLOW_ACTORS = Object.keys(WORKFLOW_ACTOR_LABELS) as TaskTransitionActor[];
+
+/** Câu ⓘ cho trang quy trình và các khái niệm mới. */
+export const WORKFLOW_HINTS = {
+	page:
+		'Quy trình là bộ trạng thái và bước chuyển của việc trong một dự án. Mỗi trạng thái thuộc một nhóm (Chưa làm, Đang làm, Chờ nghiệm thu, Hoàn thành, Đã huỷ), báo cáo và KPI đếm theo nhóm. Một quy trình dùng chung được cho nhiều dự án.',
+	category: 'Nhóm quyết màu của trạng thái và cách báo cáo, KPI đếm việc. Trạng thái đang có việc thì không đổi nhóm được.',
+	fromAny: 'Bước "Bất kỳ" bấm được từ mọi trạng thái khác, ví dụ Huỷ từ đâu cũng được.',
+	actors: 'Người được bấm bước này. Chọn được nhiều người, ai trong số đó cũng bấm được.',
+	initial: 'Việc mới tạo trong dự án dùng quy trình này đứng ở trạng thái đầu.',
+} as const;
+
+/**
+ * Bước này tương ứng thao tác nào của bộ máy cũ, để chọn câu hỏi trong hộp (lý do trả lại hay lý do huỷ, nhắc mục kiểm
+ * tra khi báo xong) và xếp nút chính. Chỉ dùng cho chữ và thứ tự nút: tác dụng thật do máy chủ tính theo nhóm hai đầu
+ * (bridge mục 34.1). Ưu tiên `action` máy chủ ghi trong `statusRules` của trạng thái đích; máy chủ không có thì suy từ
+ * nhóm hai đầu.
+ */
+export type TransitionKind = TaskAction | 'move' | 'restore';
+
+export function transitionKind(
+	task: Pick<TaskListItem, 'status'> & { statusRules?: Record<string, { action: TaskAction | null }> },
+	tr: Pick<TaskTransitionOption, 'to' | 'needsReason'>,
+): TransitionKind {
+	const fromServer = task.statusRules?.[String(tr.to.id)]?.action;
+	if (fromServer) return fromServer;
+	const from = task.status;
+	const to = tr.to.category;
+	if (to === from) return 'move';
+	if (to === 'CANCELLED') return 'cancel';
+	if (from === 'CANCELLED') return 'restore';
+	if (from === 'DONE') return 'reopen';
+	if (to === 'DONE') return from === 'IN_REVIEW' ? 'accept' : 'self_close';
+	if (to === 'IN_REVIEW') return 'submit';
+	if (from === 'IN_REVIEW') return tr.needsReason ? 'return' : 'withdraw';
+	if (to === 'IN_PROGRESS') return 'start';
+	return 'back_to_todo';
+}
+
+/**
+ * Một đến hai bước làm nút chính ở đầu khung chi tiết (người dùng chốt 11/12/2026): các bước đầu tiên theo thứ tự quy
+ * trình, server đã trả `transitions` đúng thứ tự đó. Bỏ bước "Bất kỳ" và bước sang nhóm Đã huỷ (dễ bấm nhầm); chúng vẫn
+ * nằm trong menu nút trạng thái.
+ */
+export function primaryTransitions(task: Pick<TaskListItem, 'transitions'>, max = 2): TaskTransitionOption[] {
+	return task.transitions.filter(tr => !tr.fromAny && tr.to.category !== 'CANCELLED').slice(0, max);
+}
+
+/** Bước sang nhóm Đã huỷ hay bước Trả lại: nút, nút xác nhận tô đỏ. */
+export function isDangerKind(kind: TransitionKind): boolean {
+	return kind === 'cancel' || kind === 'return';
+}
 
 /** Bảng màu ưu tiên: thấp xám, bình thường xanh, cao cam, gấp đỏ, kèm mũi tên chỉ mức. */
 export const PRIORITY_TONE: Record<TaskPriority, { badge: string; icon: string }> = {
@@ -477,6 +573,23 @@ export interface TaskErrorInfo {
 	task: TaskConflictSnapshot | null;
 	/** Tên người giao của `TASK_NOT_VISIBLE`. */
 	assignerName: string | null;
+	/** `error.details` nguyên dạng (VD `transitions` của `TASK_TRANSITION_AMBIGUOUS`, `statusId` của `TASK_WORKFLOW_STATUS_IN_USE`). */
+	details: Record<string, unknown>;
+}
+
+/** Một lựa chọn trong `details.transitions` của 409 `TASK_TRANSITION_AMBIGUOUS` (bridge mục 34.3). */
+export interface AmbiguousTransition {
+	id: number;
+	name: string;
+	toStatusId: number;
+}
+
+export function ambiguousTransitions(details: Record<string, unknown>): AmbiguousTransition[] {
+	const list = Array.isArray(details.transitions) ? details.transitions : [];
+	return list.filter(
+		(x): x is AmbiguousTransition =>
+			!!x && typeof x === 'object' && typeof (x as AmbiguousTransition).id === 'number' && typeof (x as AmbiguousTransition).name === 'string',
+	);
 }
 
 /** Đọc lỗi `useAuthFetch` (đã mang câu tiếng Việt) thành mã, câu và phần `details`. */
@@ -495,6 +608,7 @@ export function taskErrorInfo(err: unknown, fallback = 'Chưa thực hiện đư
 		message: e?.data?.error?.message || e?.message || fallback,
 		task,
 		assignerName,
+		details,
 	};
 }
 

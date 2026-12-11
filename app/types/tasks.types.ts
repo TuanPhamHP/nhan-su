@@ -55,6 +55,11 @@ export interface TaskParentRef {
 export interface TaskColumnRule {
 	allowed: boolean;
 	action: TaskAction | null;
+	/**
+	 * Bước chuyển thả được sang cột này (quy trình tuỳ biến, bridge mục 34.2). Nhiều hơn một thì hỏi người dùng chọn
+	 * bước nào rồi gửi `transitionId`. Máy chủ cũ không có.
+	 */
+	transitionIds?: number[];
 	needsReason: boolean;
 	/** Câu lý do khi không thả được, hiện thẳng cho người dùng. */
 	reason: string | null;
@@ -107,12 +112,55 @@ export interface TaskDependencySummary {
 	openBlockers: string[];
 }
 
+// ─── Quy trình tuỳ biến (bridge mục 34) ────────────────────────────────────────
+
+/** Ai bấm được một bước chuyển. Nhãn tiếng Việt ở `actorLabels` của máy chủ hay `WORKFLOW_ACTOR_LABELS`. */
+export type TaskTransitionActor =
+	| 'ASSIGNEE'
+	| 'REVIEWER'
+	| 'ASSIGNER'
+	| 'PROJECT_MANAGER'
+	| 'DEPARTMENT_HEAD'
+	| 'PROJECT_MEMBER'
+	| 'ADMIN';
+
+/** Trạng thái của quy trình mà người dùng thấy; `category` là nhóm (bằng `status` của việc), quyết màu. */
+export interface TaskWorkflowStatusRef {
+	id: number;
+	name: string;
+	category: TaskStatus;
+	categoryLabel: string;
+}
+
+/** Một bước người xem bấm được ngay trên việc (menu ở nút trạng thái). */
+export interface TaskTransitionOption {
+	id: number;
+	name: string;
+	to: TaskWorkflowStatusRef;
+	/** Bước đi từ bất kỳ trạng thái nào (ô "Bất kỳ"): chỉ để trong menu, không làm nút chính. */
+	fromAny: boolean;
+	/** Mở hộp hỏi lý do trước khi gửi. */
+	needsReason: boolean;
+	/** Hiện ô điểm chất lượng 1–5 (không bắt buộc). */
+	needsScore: boolean;
+}
+
 export interface TaskListItem {
 	id: number;
 	code: string;
 	title: string;
+	/** Nhóm của trạng thái: KPI, báo cáo, lọc, màu. Chữ hiện cho người dùng lấy `workflowStatus.name`. */
 	status: TaskStatus;
+	/** Nhãn của nhóm. */
 	statusLabel: string;
+	/** Trạng thái theo quy trình của dự án (bridge mục 34.2). */
+	workflowStatus: TaskWorkflowStatusRef;
+	/** Quy trình của việc, để mở hộp Xem quy trình. */
+	workflowId: number;
+	/** Bước người xem bấm được ngay, theo thứ tự quy trình. */
+	transitions: TaskTransitionOption[];
+	/** Luật thả thẻ ở bảng của một dự án, khoá là id trạng thái quy trình (mọi trạng thái trừ trạng thái hiện tại). */
+	statusRules: Record<string, TaskColumnRule>;
 	priority: TaskPriority;
 	priorityLabel: string;
 	/** Null: chưa chấm điểm, tính là 0 khi cộng khối lượng. */
@@ -154,8 +202,9 @@ export interface TaskListItem {
 	checklist: { total: number; done: number };
 	commentCount: number;
 	attachmentCount: number;
+	/** Giữ để tương thích (trợ lý AI); giao diện mới dùng `transitions`. */
 	allowedActions: TaskAction[];
-	/** Luật thả thẻ sang từng cột KHÁC cột hiện tại. */
+	/** Luật thả thẻ sang từng cột nhóm KHÁC cột hiện tại, cho bảng trộn nhiều dự án. */
 	columnRules: Partial<Record<TaskStatus, TaskColumnRule>>;
 	permissions: TaskPermissions;
 	createdAt: string;
@@ -269,8 +318,12 @@ export interface TaskDependency {
 }
 
 export interface TaskBoardColumn {
+	/** Nhóm của cột. */
 	status: TaskStatus;
+	/** Bảng của một dự án: tên trạng thái. Bảng trộn: nhãn nhóm. */
 	label: string;
+	/** Bảng của một dự án: mỗi cột là một trạng thái quy trình. Bảng trộn nhiều dự án: `null`, cột là nhóm. */
+	workflowStatus: TaskWorkflowStatusRef | null;
 	/** Tổng thật của cột; `tasks` tối đa 50 thẻ. */
 	total: number;
 	tasks: TaskListItem[];
@@ -349,14 +402,22 @@ export interface UpdateTaskBody {
 }
 
 export interface TransitionTaskBody {
-	action: TaskAction;
+	/** Bước của quy trình (id trong `transitions` của việc). Giao diện mới gửi cái này. */
+	transitionId?: number;
+	/** Thao tác cũ, còn nhận để tương thích; máy chủ bỏ qua khi có `transitionId`. */
+	action?: TaskAction;
 	version: number;
 	reason?: string;
 	qualityScore?: number;
 }
 
 export interface MoveTaskBody {
+	/** Cột nhóm đích ở bảng trộn nhiều dự án. */
 	status?: TaskStatus;
+	/** Cột trạng thái đích ở bảng của một dự án. */
+	workflowStatusId?: number;
+	/** Bước đã chọn khi có nhiều bước sang cùng cột (409 `TASK_TRANSITION_AMBIGUOUS`). */
+	transitionId?: number;
 	beforeId?: number;
 	afterId?: number;
 	version: number;
@@ -422,6 +483,11 @@ export interface TaskEvent {
 	fromStatusLabel: string | null;
 	toStatus: TaskStatus | null;
 	toStatusLabel: string | null;
+	/** Tên trạng thái quy trình lúc đổi (việc cũ là nhãn nhóm). Dòng thời gian hiện "TESTING → RE-OPEN". */
+	fromName?: string | null;
+	toName?: string | null;
+	/** Tên bước đã bấm; null với lần đổi cũ hay do hệ thống. */
+	transitionName?: string | null;
 	payload: Record<string, unknown> | null;
 	createdAt: string;
 }
@@ -494,9 +560,19 @@ export interface TaskProject {
 	isSample: boolean;
 	/** Giới hạn số thẻ mỗi cột, chỉ để cảnh báo. */
 	wipLimits: TaskWipLimits | null;
+	/** Quy trình của dự án (bridge mục 34.5). */
+	workflow: TaskProjectWorkflowRef;
 }
 
-export type TaskWipLimits = Partial<Record<'TODO' | 'IN_PROGRESS' | 'IN_REVIEW', number>>;
+export interface TaskProjectWorkflowRef {
+	id: number;
+	name: string;
+	/** Quy trình mặc định "Cơ bản". */
+	isDefault: boolean;
+}
+
+/** Khoá là id trạng thái quy trình của dự án (`{ "13": 5 }`, từ 11/12/2026; trước là mã nhóm). */
+export type TaskWipLimits = Record<string, number>;
 
 export interface TaskProjectMember {
 	employee: TaskPerson;
@@ -521,6 +597,121 @@ export interface CreateTaskProjectBody {
 	startDate?: string;
 	endDate?: string;
 	members?: Array<{ employeeId: number; role?: TaskProjectRole }>;
+	/** Trống là quy trình "Cơ bản". */
+	workflowId?: number;
+}
+
+// ─── Quy trình: danh sách, chi tiết, lưu sơ đồ (bridge mục 34.5) ───────────────
+
+export interface TaskWorkflowSummary {
+	id: number;
+	name: string;
+	description: string | null;
+	isDefault: boolean;
+	archivedAt: string | null;
+	projectCount: number;
+	statusCount: number;
+	transitionCount: number;
+	updatedAt: string;
+}
+
+export interface TaskWorkflowList {
+	items: TaskWorkflowSummary[];
+	/** Người xem có quyền `task-workflow:manage` (hoặc ADMIN). */
+	canManage: boolean;
+}
+
+export interface TaskWorkflowStatus extends TaskWorkflowStatusRef {
+	isInitial: boolean;
+	/** Thứ tự cột trên bảng việc. */
+	sortOrder: number;
+	posX: number;
+	posY: number;
+	/** Số việc đang ở trạng thái này (mọi dự án dùng quy trình). */
+	taskCount: number;
+}
+
+export interface TaskWorkflowTransition {
+	id: number;
+	name: string;
+	fromAny: boolean;
+	fromStatusIds: number[];
+	toStatusId: number;
+	actors: TaskTransitionActor[];
+	actorLabels: string[];
+	requireReason: boolean;
+	onlySelfTask: boolean;
+}
+
+export interface TaskWorkflowProjectRef {
+	id: number;
+	code: string;
+	name: string;
+	status: TaskProjectStatus;
+	statusLabel: string;
+}
+
+export interface TaskWorkflowDetail {
+	id: number;
+	name: string;
+	description: string | null;
+	isDefault: boolean;
+	/** Gửi lại khi lưu; lệch thì 409 `TASK_WORKFLOW_VERSION_CONFLICT`. */
+	version: number;
+	archivedAt: string | null;
+	statuses: TaskWorkflowStatus[];
+	transitions: TaskWorkflowTransition[];
+	/** Dự án đang dùng mà người xem thấy được. */
+	projects: TaskWorkflowProjectRef[];
+	/** Tổng số dự án đang dùng, kể cả dự án người xem không thấy. */
+	projectCount: number;
+	canManage: boolean;
+	updatedAt?: string;
+}
+
+export interface WorkflowStatusInput {
+	/** Trạng thái đã có; trống là trạng thái mới. */
+	id?: number;
+	/** Mã tạm trong lần lưu, bước chuyển trỏ bằng mã này. */
+	key: string;
+	name: string;
+	category: TaskStatus;
+	posX: number;
+	posY: number;
+}
+
+export interface WorkflowTransitionInput {
+	name: string;
+	fromAny: boolean;
+	fromKeys: string[];
+	toKey: string;
+	actors: TaskTransitionActor[];
+	requireReason?: boolean;
+	onlySelfTask?: boolean;
+}
+
+export interface SaveTaskWorkflowBody {
+	version: number;
+	name: string;
+	description?: string;
+	/** Thứ tự trong mảng là thứ tự cột trên bảng việc. */
+	statuses: WorkflowStatusInput[];
+	transitions: WorkflowTransitionInput[];
+	initialStatusKey: string;
+	/** Nơi dời việc của trạng thái bị xoá, phải cùng nhóm. */
+	statusMoves?: Array<{ fromStatusId: number; toKey: string }>;
+}
+
+export interface ChangeProjectWorkflowBody {
+	workflowId: number;
+	/** Mỗi trạng thái cũ đang có việc một dòng, sang trạng thái cùng nhóm của quy trình mới. */
+	statusMap: Array<{ fromStatusId: number; toStatusId: number }>;
+}
+
+/** Sự kiện `task.workflow.changed` của kênh `/tasks`: bảng, khung việc tải lại. */
+export interface TaskWorkflowChangedEvent {
+	workflowId: number;
+	projectId: number | null;
 }
 
 export interface UpdateTaskProjectBody {
@@ -777,6 +968,8 @@ export interface TaskConflictSnapshot {
 	version: number;
 	status: TaskStatus;
 	statusLabel: string;
+	/** Trạng thái quy trình hiện tại (bridge mục 34.3). */
+	workflowStatusId?: number;
 	dueDate: string | null;
 	assigneeId: number;
 	reviewerId: number;

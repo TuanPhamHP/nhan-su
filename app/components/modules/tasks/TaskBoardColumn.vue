@@ -1,7 +1,7 @@
 <script setup lang="ts">
 	import TaskCard from '~/components/modules/tasks/TaskCard.vue';
 	import type { SortableDropEvent } from '~/composables/useSortableList';
-	import type { TaskListItem, TaskStatus } from '~/types/tasks.types';
+	import type { TaskListItem, TaskStatus, TaskTransitionOption } from '~/types/tasks.types';
 	import { STATUS_TONE } from '~/utils/tasks.utils';
 
 	/**
@@ -12,8 +12,16 @@
 	 * câu lý do ngay trong cột (lấy từ `columnRules` của thẻ đang kéo).
 	 */
 	const props = defineProps<{
+		/**
+		 * Khoá cột: mã nhóm (`TODO`…) ở bảng trộn, `ws-<id trạng thái>` ở bảng của một dự án (mỗi cột một trạng thái quy
+		 * trình, bridge mục 34.4). Là vùng thả của SortableJS.
+		 */
+		columnKey: string;
+		/** Nhóm của cột: quyết màu đầu cột. */
 		status: TaskStatus;
 		label: string;
+		/** Thẻ hiện tên trạng thái quy trình (bảng trộn, cột là nhóm). */
+		showStatus?: boolean;
 		total: number;
 		tasks: TaskListItem[];
 		today: string;
@@ -35,7 +43,7 @@
 		dragEnd: [];
 		drop: [event: SortableDropEvent];
 		open: [task: TaskListItem];
-		status: [task: TaskListItem, status: TaskStatus];
+		transition: [task: TaskListItem, tr: TaskTransitionOption];
 		moveTop: [task: TaskListItem];
 		moveBottom: [task: TaskListItem];
 		changeDue: [task: TaskListItem];
@@ -58,13 +66,13 @@
 		class="relative flex w-[78vw] max-w-[20rem] shrink-0 snap-start flex-col border-x border-gray-200/70 bg-gray-50 transition-opacity sm:min-h-0 sm:w-auto sm:min-w-[16rem] sm:max-w-none sm:flex-1 sm:basis-0 dark:border-gray-700/50 dark:bg-gray-800/40"
 		:class="blockedReason ? 'opacity-50' : ''"
 		:aria-label="`Cột ${label}, ${total} việc`"
-		:data-column="status"
+		:data-column="columnKey"
 	>
 		<header class="flex items-center justify-between gap-2 px-3 pb-2 pt-3">
 			<h3
 				class="inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-sm font-semibold ring-1 ring-inset"
 				:class="STATUS_TONE[status].badge"
-				:data-testid="`column-title-${status}`"
+				:data-testid="`column-title-${columnKey}`"
 			>
 				<span class="h-2 w-2 rounded-full" :class="STATUS_TONE[status].dot" aria-hidden="true" />
 				{{ label }}
@@ -77,7 +85,7 @@
 						: 'bg-white border text-gray-600 dark:bg-gray-900 dark:text-gray-300'
 				"
 				:title="wipLimit != null ? `Giới hạn ${wipLimit} thẻ` : undefined"
-				:data-testid="`column-count-${status}`"
+				:data-testid="`column-count-${columnKey}`"
 			>
 				{{ total }}<template v-if="wipLimit != null">/{{ wipLimit }}</template>
 			</span>
@@ -96,7 +104,7 @@
 
 		<div
 			ref="listRef"
-			:data-sortable-zone="status"
+			:data-sortable-zone="columnKey"
 			class="flex min-h-[4rem] flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3 sm:min-h-0"
 		>
 			<TaskCard
@@ -107,7 +115,8 @@
 				:active="activeCode === t.code"
 				:reorder="reorder"
 				@open="emit('open', t)"
-				@status="s => emit('status', t, s)"
+				:show-status="showStatus"
+				@transition="tr => emit('transition', t, tr)"
 				@move-top="emit('moveTop', t)"
 				@move-bottom="emit('moveBottom', t)"
 				@change-due="emit('changeDue', t)"

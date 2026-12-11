@@ -1197,3 +1197,168 @@ và gửi người bị đổi đi (`TASK_UNASSIGNED`). Web thêm ô "Lý do (kh
 10. Tạo dự án mã `L25`, mở `L25-1` từ ô tìm kiếm và đường dẫn.
 11. Báo cáo: cột Chưa có hạn, nhãn đúng hạn mới, Excel có cột mới.
 12. Trang thông báo có tab Công việc với số chưa đọc; nội dung trợ lý AI hiện nhãn, không hiện ký hiệu ⟦⟧.
+
+## 34. Quy trình tuỳ biến (11/12/2026)
+
+Thiết kế, quyết định của người dùng, bảng gap và kịch bản: `docs/modules/18-tasks.md` mục 21. Phần này là hợp đồng cho web,
+mobile.
+
+### 34.1 Ý tưởng
+
+- Mỗi dự án dùng một **quy trình**: bộ trạng thái tự đặt tên (TO DO, READY FOR TEST, TESTING…) và **bước chuyển** có tên
+  ("Bắt đầu làm việc", "Fail on test"), giống Jira. Một quy trình dùng chung được cho nhiều dự án. Việc lẻ dùng quy trình mặc
+  định "Cơ bản".
+- Mỗi trạng thái thuộc đúng một **nhóm**, chính là năm giá trị `status` cũ: `TODO` Chưa làm, `IN_PROGRESS` Đang làm,
+  `IN_REVIEW` Chờ nghiệm thu, `DONE` Hoàn thành, `CANCELLED` Đã huỷ. `status` của việc luôn là nhóm, nên KPI, báo cáo, lọc theo
+  `status`, màu, mobile đọc như cũ. **Hiển thị tên trạng thái lấy `workflowStatus.name`**, không lấy `statusLabel`.
+- Màu trạng thái theo nhóm, không có màu riêng: Chưa làm xám, Đang làm và Chờ nghiệm thu xanh dương, Hoàn thành xanh lá, Đã
+  huỷ đỏ nhạt.
+- Quy trình "Cơ bản" có đúng năm trạng thái trùng tên nhóm và chín bước như các thao tác cũ, nên dự án không đổi quy trình
+  thì không khác gì trước.
+- Tác dụng (báo xong, nghiệm thu, trả lại, mở lại, huỷ, khôi phục) do server tính theo nhóm hai đầu, giao diện không tự tính.
+  Ví dụ TESTING (Chờ nghiệm thu) sang RE-OPEN (Đang làm) do người kiểm thử bấm là trả lại; người làm tự bấm là rút lại.
+
+### 34.2 Trường mới trên mỗi việc (`TaskListItemDto`, `TaskDetailDto`)
+
+| Trường | Kiểu | Ý nghĩa |
+|---|---|---|
+| `workflowStatus` | `{ id, name, category, categoryLabel }` | Trạng thái người dùng thấy; `category` bằng `status` |
+| `workflowId` | number | Quy trình của việc (để mở hộp Xem quy trình) |
+| `transitions` | `[{ id, name, to: { id, name, category, categoryLabel }, fromAny, needsReason, needsScore }]` | Bước người xem bấm được **ngay**, theo thứ tự quy trình. Menu ở nút trạng thái hiện `name → to.name` (ảnh 1 của người dùng). `fromAny`: bước đi từ "Bất kỳ" |
+| `statusRules` | `{ "<id trạng thái>": ColumnRule }` | Luật thả thẻ ở bảng của **một dự án**, khoá là id trạng thái, mọi trạng thái trừ trạng thái hiện tại |
+| `columnRules` | `{ TODO: ColumnRule, … }` | Như cũ, theo nhóm, cho bảng trộn nhiều dự án (Việc của tôi, Việc tôi giao, Việc của phòng) |
+| `allowedActions` | string[] | Giữ để tương thích (trợ lý AI); web mới dùng `transitions` |
+| `permissions.cancel` | boolean | Nay là "có bước sang nhóm Đã huỷ bấm được ngay" |
+
+`ColumnRule` thêm `transitionIds: number[]`: các bước thả được sang cột đó. Nhiều hơn một thì hỏi người dùng chọn bước nào.
+
+**Nút chính ở đầu khung việc** (người dùng chốt 11/12/2026): tối đa hai bước đầu tiên của `transitions` có `fromAny: false`,
+giữ đúng thứ tự server trả (thứ tự quy trình). Bước "Bất kỳ" và các bước còn lại chỉ nằm trong menu nút trạng thái. Quy trình
+"Cơ bản" đã xếp bước tiến trước bước lùi (Báo xong trước Về Chưa làm).
+
+```json
+"workflowStatus": { "id": 15, "name": "TESTING", "category": "IN_REVIEW", "categoryLabel": "Chờ nghiệm thu" },
+"transitions": [
+  { "id": 104, "name": "Pass test, sẵn sàng release", "to": { "id": 17, "name": "READY FOR RELEASE", "category": "IN_REVIEW", "categoryLabel": "Chờ nghiệm thu" }, "needsReason": false, "needsScore": false },
+  { "id": 106, "name": "Fail on test", "to": { "id": 16, "name": "RE-OPEN", "category": "IN_PROGRESS", "categoryLabel": "Đang làm" }, "needsReason": false, "needsScore": false }
+],
+"statusRules": {
+  "16": { "allowed": true, "action": "return", "transitionIds": [106], "needsReason": false, "reason": null, "code": null },
+  "11": { "allowed": false, "action": null, "transitionIds": [], "needsReason": false, "reason": "Quy trình không có đường chuyển từ \"TESTING\" sang \"TO DO\".", "code": "TASK_STATUS_INVALID" }
+}
+```
+
+### 34.3 Chuyển trạng thái và kéo thẻ
+
+| Method | Đường dẫn | Body | Ghi chú |
+|---|---|---|---|
+| POST | `/v1/tasks/:id/transition` | `{ transitionId, version, reason?, qualityScore? }` | `action` cũ vẫn nhận (bỏ qua khi có `transitionId`). Lý do bắt buộc khi `needsReason`; điểm 1–5 chỉ khi `needsScore` |
+| POST | `/v1/tasks/:id/move` | Bảng dự án: `{ workflowStatusId, transitionId?, beforeId?, afterId?, version, reason?, qualityScore? }`. Bảng trộn: `{ status, … }` như cũ | Có nhiều bước sang cột đích mà không gửi `transitionId`: **409 `TASK_TRANSITION_AMBIGUOUS`**, `error.details.transitions = [{ id, name, toStatusId }]`. Web hỏi chọn rồi gửi lại kèm `transitionId` |
+
+Mã lỗi mới khi chuyển: `TASK_TRANSITION_NOT_FOUND` 404 (bước không thuộc quy trình của việc, thường do quy trình vừa sửa:
+tải lại việc), `TASK_TRANSITION_AMBIGUOUS` 409. Sai người vẫn 403 `TASK_ACTION_NOT_ALLOWED` kèm câu có tên bước ("Chỉ người
+nghiệm thu hoặc quản lý dự án mới bấm được "Hoàn thành"."); bước không đi từ trạng thái hiện tại 409 `TASK_STATUS_INVALID`
+kèm `details.task` (bản rút gọn nay có `workflowStatusId`).
+
+### 34.4 Bảng việc
+
+`GET /v1/tasks/board?view=project&projectId=…`: **một cột mỗi trạng thái** của quy trình dự án, theo thứ tự quy trình. Cột
+thêm `workflowStatus` (`{ id, name, category, categoryLabel }`), `label` là tên trạng thái. Trạng thái nhóm Đã huỷ ẩn trừ khi
+`includeCancelled=true`; trạng thái nhóm Hoàn thành chỉ 14 ngày gần nhất như cũ. Lọc `status` vẫn là lọc theo nhóm.
+Người không xem được dự án nhận năm cột nhóm rỗng như với dự án không tồn tại.
+
+Các view khác (`my`, `assigned`, `review`, `department`…) giữ năm cột theo nhóm, `workflowStatus` của cột là `null`. Thẻ ở
+đó vẫn hiện tên trạng thái của việc (`workflowStatus.name` của thẻ), kéo theo `columnRules`.
+
+Giới hạn thẻ `wipLimits` của dự án đổi khoá: `{ "<id trạng thái>": số }` (trước là `{ "IN_PROGRESS": 5 }`). Migration đã đổi
+khoá cho dự án cũ. Gửi khoá không phải id trạng thái của quy trình dự án: 400 `TASK_WORKFLOW_INVALID`. Đổi quy trình dự án thì
+giới hạn đi theo ánh xạ trạng thái, trạng thái không ánh xạ thì bỏ.
+
+### 34.5 Quy trình
+
+| Method | Đường dẫn | Ai | Ghi chú |
+|---|---|---|---|
+| GET | `/v1/task-workflows?includeArchived=` | Ai dùng module | `{ items: [{ id, name, description, isDefault, archivedAt, projectCount, statusCount, transitionCount, updatedAt }], canManage }` |
+| GET | `/v1/task-workflows/:id` | Ai dùng module | `{ id, name, description, isDefault, version, archivedAt, statuses[], transitions[], projects[], projectCount, canManage, updatedAt }`. `projects` chỉ gồm dự án người xem thấy được (thành viên, trưởng phòng của thành viên, ADMIN, DIRECTOR); `projectCount` là tổng, kể cả dự án không thấy |
+| POST | `/v1/task-workflows` | `task-workflow:manage` | `{ name, description?, copyFromId? }`; trống `copyFromId` là chép "Cơ bản" |
+| PUT | `/v1/task-workflows/:id` | `task-workflow:manage` | Lưu cả sơ đồ, xem dưới |
+| POST | `/v1/task-workflows/:id/archive` | `task-workflow:manage` | 204. Còn dự án dùng hay là "Cơ bản": 409 `TASK_WORKFLOW_IN_USE` |
+| PATCH | `/v1/task-projects/:id/workflow` | Quản lý dự án, ADMIN | `{ workflowId, statusMap: [{ fromStatusId, toStatusId }] }`, trả `TaskProjectDetailDto` |
+| POST | `/v1/task-projects` | như cũ | Thêm `workflowId?`; trống là "Cơ bản" |
+
+Mỗi phần tử `statuses[]`: `{ id, name, category, categoryLabel, isInitial, sortOrder, posX, posY, taskCount }`. Mỗi phần tử
+`transitions[]`: `{ id, name, fromAny, fromStatusIds, toStatusId, actors, actorLabels, requireReason, onlySelfTask }`.
+`actors` chọn trong `ASSIGNEE` người thực hiện, `REVIEWER` người nghiệm thu, `ASSIGNER` người giao, `PROJECT_MANAGER` quản lý
+dự án, `DEPARTMENT_HEAD` trưởng phòng của người giao, `PROJECT_MEMBER` thành viên dự án (trừ Người xem), `ADMIN`; nhãn tiếng
+Việt ở `actorLabels`. Dự án trả thêm `workflow: { id, name, isDefault }`.
+
+**Lưu sơ đồ** (`PUT`, nút Cập nhật quy trình):
+
+```json
+{
+  "version": 3,
+  "name": "Phát triển phần mềm",
+  "description": "Có kiểm thử",
+  "initialStatusKey": "11",
+  "statuses": [
+    { "id": 11, "key": "11", "name": "TO DO", "category": "TODO", "posX": 40, "posY": 300 },
+    { "key": "new-1", "name": "READY FOR TEST", "category": "IN_REVIEW", "posX": 460, "posY": 300 }
+  ],
+  "transitions": [
+    { "name": "Đã publish lên môi trường test", "fromAny": false, "fromKeys": ["13"], "toKey": "new-1", "actors": ["ASSIGNEE"], "requireReason": false, "onlySelfTask": false },
+    { "name": "Transition to CLOSED", "fromAny": true, "fromKeys": [], "toKey": "19", "actors": ["PROJECT_MANAGER"] }
+  ],
+  "statusMoves": [{ "fromStatusId": 12, "toKey": "11" }]
+}
+```
+
+- Trạng thái có `id` là sửa, không có là thêm; trạng thái cũ không gửi là xoá. `key` là mã tạm trong lần lưu, đường chuyển trỏ
+  bằng `key`; trạng thái đã có dùng id dạng chữ cho gọn. Thứ tự trong `statuses` là thứ tự cột.
+- Bước chuyển được thay toàn bộ mỗi lần lưu nên **id bước đổi sau mỗi lần lưu**: giao diện tải lại việc trước khi bấm bước.
+- Luật hợp lệ (400 `TASK_WORKFLOW_INVALID`, câu tiếng Việt chỉ đúng chỗ sai): ít nhất một trạng thái nhóm Hoàn thành và một
+  nhóm Đã huỷ; trạng thái đầu thuộc nhóm Chưa làm hoặc Đang làm; tên trạng thái không trùng (không phân biệt hoa thường); bước
+  phải có tên, đích, nguồn (hoặc `fromAny`), ít nhất một người bấm, không đi từ chính trạng thái đích.
+- **Đổi nhóm của trạng thái đang có việc**: 409 `TASK_WORKFLOW_STATUS_IN_USE`, `details: { statusId, taskCount }`. Muốn đổi
+  thì thêm trạng thái mới rồi dời việc.
+- **Xoá trạng thái còn việc** phải kèm `statusMoves` sang trạng thái **cùng nhóm**; thiếu thì 409 `TASK_WORKFLOW_STATUS_IN_USE`
+  kèm `details.taskCount`, khác nhóm thì 400.
+- `version` lệch: 409 `TASK_WORKFLOW_VERSION_CONFLICT`. Trùng tên quy trình: 409 `TASK_WORKFLOW_NAME_EXISTS`. Không có quyền:
+  403 `TASK_ACTION_NOT_ALLOWED`.
+
+**Đổi quy trình của dự án**: mỗi trạng thái cũ **đang có việc** (kể cả việc đã đóng) phải có một dòng `statusMap` sang trạng thái
+cùng nhóm của quy trình mới, thiếu hay khác nhóm thì 400 `TASK_WORKFLOW_INVALID` kèm câu nói trạng thái nào. Web lấy số việc
+từng trạng thái ở `taskCount` của `GET /task-workflows/:id` quy trình cũ (số của mọi dự án dùng quy trình đó) hoặc gửi đủ mọi
+trạng thái có cùng nhóm bên quy trình mới; gợi ý sẵn trạng thái đầu tiên cùng nhóm.
+
+Quyền mới `task-workflow:manage` ("Tạo, sửa, cất quy trình công việc") ở nhóm "Công việc và KPI" của màn Phân quyền, không gán
+sẵn cho vai trò nào; ADMIN luôn có. `canManage` trong response cho biết có hiện nút sửa không.
+
+### 34.6 Nhật ký, thời gian thực, thông báo
+
+- `GET /tasks/:id/activity` (dòng `event`) thêm `fromName`, `toName` (tên trạng thái lúc đổi, việc cũ là nhãn nhóm) và
+  `transitionName` (tên bước, null với lần đổi cũ hay do hệ thống). Dòng thời gian hiện "TESTING → RE-OPEN (Fail on test)".
+- Kênh `/tasks`: sự kiện mới **`task.workflow.changed`** `{ workflowId, projectId }` gửi tới phòng dự án khi quy trình của dự
+  án được sửa hay đổi. Bảng việc, khung việc đang mở tải lại.
+- Bước trong cùng nhóm (READY FOR TEST → TESTING) và khôi phục việc đã huỷ: người làm (nếu không phải người bấm) và người theo
+  dõi nhận `TASK_WATCHED_UPDATED` "… chuyển việc "…" sang "TESTING".". Các bước đổi nhóm giữ thông báo cũ (cần nghiệm thu, đã
+  nghiệm thu, trả lại, mở lại, rút lại, huỷ). Không có `NotificationType` mới.
+
+### 34.7 Mobile
+
+Mobile chưa có màn Công việc. Khi làm: hiện `workflowStatus.name`, nút trạng thái mở `transitions`, gửi `transitionId`.
+`status` vẫn đủ cho lọc, màu và đếm.
+
+### 34.8 Kịch bản phải thử trên web
+
+1. Dự án "Cơ bản": nút trạng thái hiện menu đúng bước theo vai (người làm, người nghiệm thu, quản lý dự án, người xem); kéo thẻ
+   như cũ; Trả lại, Mở lại, Huỷ mở hộp lý do.
+2. Hộp Xem quy trình (ảnh 2): trạng thái hiện tại, "có thể chuyển sang", sơ đồ có nhãn bước, bật tắt nhãn, phóng to thu nhỏ.
+3. Danh sách quy trình: người không có quyền không thấy nút tạo, sửa; người có `task-workflow:manage` (không phải ADMIN) thấy.
+4. Trình sửa (ảnh 3): thêm trạng thái, chọn nhóm; kéo mũi tên nối hai ô thành bước; bước Bất kỳ; sửa tên, người bấm, bắt lý
+   do, chỉ việc tự giao; xoá trạng thái còn việc phải chọn nơi dời (chỉ cùng nhóm); lưu; người khác lưu trước thì báo xung đột.
+   Lỗi 400, 409 hiện đúng câu, không trắng trang.
+5. Cài đặt dự án: quản lý dự án đổi quy trình, hộp ánh xạ trạng thái gợi ý sẵn; thành viên thường không thấy nút.
+6. Bảng dự án quy trình nhiều trạng thái: đủ cột, thứ tự đúng, cột không có bước thì mờ kèm câu, kéo sang cột có hai bước hỏi
+   chọn, giới hạn thẻ theo cột.
+7. Việc của tôi: thẻ hiện tên trạng thái quy trình, kéo giữa năm cột nhóm.
+8. Tạo dự án chọn quy trình; màn Phân quyền có mã mới.
