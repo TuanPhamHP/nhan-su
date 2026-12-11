@@ -3,10 +3,10 @@
 	import TaskCardMenu from '~/components/modules/tasks/TaskCardMenu.vue';
 	import TaskPriorityBadge from '~/components/modules/tasks/TaskPriorityBadge.vue';
 	import TaskQuickCreate from '~/components/modules/tasks/TaskQuickCreate.vue';
-	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
+	import TaskStatusButton from '~/components/modules/tasks/TaskStatusButton.vue';
 	import type { TaskActionResult } from '~/composables/useTaskActions';
 	import type { TaskListGroupBy } from '~/composables/useTaskFilters';
-	import type { TaskDetail, TaskGroup as TaskGroupData, TaskListItem, TaskPriority, TaskStatus } from '~/types/tasks.types';
+	import type { TaskDetail, TaskGroup as TaskGroupData, TaskListItem, TaskPriority, TaskTransitionOption } from '~/types/tasks.types';
 	import {
 		BOARD_STATUSES,
 		DUE_TONE_CLASS,
@@ -14,7 +14,6 @@
 		PRIORITY_LABELS,
 		PRIORITY_TONE,
 		STATUS_LABELS,
-		STATUS_TONE,
 		dueTone,
 		groupMyTasks,
 		taskDueText,
@@ -246,16 +245,9 @@
 		if (result.conflict || result.stale) emit('reload');
 	}
 
-	/** Trạng thái chọn được trên ô: chỉ các cột máy chủ cho chuyển tới, giống menu trên thẻ. */
-	function statusOptions(task: TaskListItem): TaskStatus[] {
-		return BOARD_STATUSES.filter(s => s !== task.status && task.columnRules[s]?.allowed);
-	}
-
-	async function onStatus(task: TaskListItem, value: string) {
-		const status = value as TaskStatus;
-		const action = task.columnRules[status]?.action;
-		if (!action) return;
-		handle(await actions.runAction(task, action));
+	/** Bấm một bước ở nút trạng thái hay menu ba chấm (bridge mục 34.3). */
+	async function onTransition(task: TaskListItem, tr: TaskTransitionOption) {
+		handle(await actions.runTransition(task, tr));
 	}
 
 	async function onPriority(task: TaskListItem, value: string) {
@@ -274,15 +266,10 @@
 		handle(await actions.changeDue(task));
 	}
 
-	async function onMenuStatus(task: TaskListItem, status: TaskStatus) {
-		await onStatus(task, status);
-	}
-
 	const NO_EDIT = 'Chỉ người giao hoặc quản lý dự án sửa được ô này.';
 	const PRIORITY_OPTIONS = Object.entries(PRIORITY_LABELS).map(([value, label]) => ({ value, label }));
 	const NO_REASSIGN = 'Chỉ người giao, quản lý dự án hoặc trưởng phòng của người giao đổi được người thực hiện.';
 	const NO_DUE = 'Chỉ người giao, quản lý dự án hoặc trưởng phòng của người giao đổi được hạn.';
-	const NO_STATUS = 'Bạn không chuyển được việc này sang trạng thái nào khác.';
 	const NO_GROUP = 'Chỉ quản lý dự án và thành viên đổi được giai đoạn. Người xem chỉ xem.';
 
 	const showGroupCol = computed(() => props.taskGroups.length > 0);
@@ -362,7 +349,7 @@
 							<span v-if="kids" :class="KIDS_CHIP" :title="`${kids} việc con`" data-testid="task-subtask-count">
 								<Icon name="heroicons:arrow-turn-down-right" class="h-3 w-3" aria-hidden="true" />{{ kids }}<span class="sr-only"> việc con</span>
 							</span>
-							<TaskStatusBadge :status="t.status" :label="t.statusLabel" />
+							<TaskStatusButton :task="t" :read-only="disabled" @transition="tr => onTransition(t, tr)" />
 							<span :class="DUE_TONE_CLASS[dueTone(t, today)]">{{ taskDueText(t, today) }}</span>
 							<span v-if="t.dueChangeCount" :class="DUE_CHANGED" :title="`Đã đổi hạn ${t.dueChangeCount} lần`" role="img" :aria-label="`Đã đổi hạn ${t.dueChangeCount} lần`">
 								<Icon name="heroicons:arrow-path" class="h-3 w-3" aria-hidden="true" />{{ t.dueChangeCount }}
@@ -383,7 +370,7 @@
 						v-if="!disabled"
 						:task="t"
 						@open="emit('open', t)"
-						@status="s => onMenuStatus(t, s)"
+						@transition="tr => onTransition(t, tr)"
 						@change-due="doDue(t)"
 						@reassign="doReassign(t)"
 					/>
@@ -547,18 +534,7 @@
 								chỉ trong bảng này (`ring-inset` là lớp chung của cả hai), nơi khác vẫn 24px.
 							-->
 							<div class="w-32 [&_.ring-inset]:h-5">
-								<TaskBadgeSelect
-									v-if="statusOptions(t).length && !disabled"
-									:value="t.status"
-									:options="[
-										{ value: t.status, label: t.statusLabel },
-										...statusOptions(t).map(s => ({ value: s, label: STATUS_LABELS[s] })),
-									]"
-									:tone="STATUS_TONE[t.status].badge"
-									:aria-label="`Trạng thái ${t.code}`"
-									@change="v => onStatus(t, v)"
-								/>
-								<span v-else :title="NO_STATUS" class="flex"><TaskStatusBadge :status="t.status" :label="t.statusLabel" fill /></span>
+								<TaskStatusButton :task="t" :read-only="disabled" fill mini @transition="tr => onTransition(t, tr)" />
 							</div>
 						</td>
 						<td class="px-3 py-1.5">
@@ -603,7 +579,7 @@
 								:task="t"
 								compact
 								@open="emit('open', t)"
-								@status="s => onMenuStatus(t, s)"
+								@transition="tr => onTransition(t, tr)"
 								@change-due="doDue(t)"
 								@reassign="doReassign(t)"
 							/>

@@ -18,7 +18,7 @@
 		timelineWindow,
 		type TimelineScale,
 	} from '~/utils/task-timeline';
-	import { DUE_TONE_CLASS, TASK_HINTS, dueTone, shortDate, taskDueText, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
+	import { DUE_TONE_CLASS, TASK_HINTS, dueTone, shortDate, taskDueText, taskErrorInfo, vnToday, statusName } from '~/utils/tasks.utils';
 
 	/**
 	 * Biểu đồ tiến độ kiểu Gantt (mục 9.2), tự vẽ theo cách màn đặt phòng họp, không thêm thư viện.
@@ -196,7 +196,7 @@
 		const from = b.impliedStart ? `tạo ngày ${shortDate(b.start, today)}` : `từ ${shortDate(b.start, today)}`;
 		const to = b.openEnd ? 'chưa có hạn nộp' : `hạn nộp ${shortDate(b.end, today)}`;
 		const pct = Math.round(timelineProgress(t) * 100);
-		return `${t.code} ${t.title}: ${from}, ${to}, ${t.statusLabel}${pct && t.status !== 'DONE' ? `, xong ${pct}%` : ''}`;
+		return `${t.code} ${t.title}: ${from}, ${to}, ${statusName(t)}${pct && t.status !== 'DONE' ? `, xong ${pct}%` : ''}`;
 	}
 
 	/** Tên việc ghi ngay sau thanh (chừa chỗ cho chấm nối khi có). */
@@ -446,7 +446,7 @@
 								<span class="block truncate text-sm text-gray-900 dark:text-gray-100">{{ t.title }}</span>
 								<span class="text-xs text-gray-500">{{ t.code }} · {{ t.assignee.fullName }}<template v-if="t.startDate"> · từ {{ shortDate(t.startDate, today) }}</template></span>
 							</span>
-							<TaskStatusBadge :status="t.status" :label="t.statusLabel" />
+							<TaskStatusBadge :status="t.status" :label="statusName(t)" />
 						</button>
 					</li>
 				</ul>

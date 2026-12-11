@@ -3,15 +3,24 @@
 	import TaskQuickCreate from '~/components/modules/tasks/TaskQuickCreate.vue';
 	import type { SortableDropEvent } from '~/composables/useSortableList';
 	import type { TaskActionResult } from '~/composables/useTaskActions';
-	import type { TaskBoard, TaskDetail, TaskListItem, TaskStatus, TaskWipLimits } from '~/types/tasks.types';
+	import type {
+		TaskBoard,
+		TaskDetail,
+		TaskListItem,
+		TaskStatus,
+		TaskTransitionOption,
+		TaskWipLimits,
+	} from '~/types/tasks.types';
 	import { BOARD_STATUSES, STATUS_LABELS, vnToday } from '~/utils/tasks.utils';
 
 	/**
-	 * Bảng việc năm cột cố định (mục 9.2). Đã huỷ ẩn mặc định, trang bật bằng công tắc.
+	 * Bảng việc. Bảng của một dự án (`view=project`): một cột mỗi trạng thái của quy trình dự án, theo thứ tự quy trình,
+	 * luật thả đọc `statusRules` (bridge mục 34.4). Bảng trộn nhiều dự án (Việc của tôi…): năm cột theo nhóm, luật đọc
+	 * `columnRules`, thẻ hiện tên trạng thái quy trình của việc. Cột nhóm Đã huỷ ẩn mặc định, trang bật bằng công tắc.
 	 *
 	 * Kéo thẻ: bắt đầu kéo thì cột không thả được mờ đi kèm câu lý do; thả vào cột đó thì thẻ về chỗ
-	 * cũ kèm thông báo. Cột cần thông tin (Nghiệm thu, Trả lại, Mở lại, Huỷ) mở hộp trước, chỉ đổi sau
-	 * khi xác nhận. Cột không cần hộp thì thẻ sang ngay (cập nhật lạc quan), máy chủ từ chối thì về chỗ
+	 * cũ kèm thông báo. Cột có nhiều bước sang (hỏi chọn bước), cột cần thông tin (lý do, điểm) mở hộp trước, chỉ đổi
+	 * sau khi xác nhận. Cột không cần hộp thì thẻ sang ngay (cập nhật lạc quan), máy chủ từ chối thì về chỗ
 	 * cũ kèm câu máy chủ gửi; lệch phiên bản thì trang tải lại để thẻ về đúng cột mới.
 	 */
 	const props = withDefaults(
@@ -22,11 +31,11 @@
 			/** Được đổi thứ tự trong cột (thành viên dự án, hoặc bảng của tôi). */
 			reorder: boolean;
 			showCancelled?: boolean;
-			/** Có thì hiện dòng tạo nhanh cuối cột Chưa làm. */
+			/** Có thì hiện dòng tạo nhanh cuối cột đầu tiên nhóm Chưa làm. */
 			quickCreate?: { projectId?: number | null; defaultAssigneeId?: number | null } | null;
 			activeCode?: string | null;
 			disabled?: boolean;
-			/** Lô 2: giới hạn số thẻ mỗi cột của dự án, chỉ để cảnh báo. */
+			/** Giới hạn số thẻ mỗi cột của dự án, khoá là id trạng thái; chỉ để cảnh báo. */
 			wipLimits?: TaskWipLimits | null;
 		}>(),
 		{ showCancelled: false, quickCreate: null, activeCode: null, disabled: false, wipLimits: null },
@@ -47,25 +56,56 @@
 	const group = `task-board-${Math.random().toString(36).slice(2)}`;
 
 	interface Col {
+		/** Vùng thả: mã nhóm, hay `ws-<id>` khi cột là trạng thái quy trình. */
+		key: string;
+		/** Nhóm của cột. */
 		status: TaskStatus;
+		/** Id trạng thái quy trình; `null` ở bảng trộn (cột là nhóm). */
+		workflowStatusId: number | null;
 		label: string;
 		total: number;
 		tasks: TaskListItem[];
 	}
 
+	/** Bảng của một dự án: máy chủ trả cột theo trạng thái quy trình. */
+	const byWorkflow = computed(() => !!props.board?.columns.some(c => c.workflowStatus));
+
 	const cols = ref<Col[]>([]);
 
 	watch(
-		() => props.board,
-		b => {
+		() => [props.board, props.showCancelled] as const,
+		([b]) => {
+			if (b?.columns.some(c => c.workflowStatus)) {
+				cols.value = b.columns
+					.filter(c => c.workflowStatus && (c.status !== 'CANCELLED' || props.showCancelled))
+					.map(c => ({
+						key: `ws-${c.workflowStatus!.id}`,
+						status: c.status,
+						workflowStatusId: c.workflowStatus!.id,
+						label: c.workflowStatus!.name || c.label,
+						total: c.total,
+						tasks: [...c.tasks],
+					}));
+				return;
+			}
 			const byStatus = new Map((b?.columns ?? []).map(c => [c.status, c]));
 			cols.value = BOARD_STATUSES.filter(s => s !== 'CANCELLED' || props.showCancelled).map(s => {
 				const c = byStatus.get(s);
-				return { status: s, label: c?.label ?? STATUS_LABELS[s], total: c?.total ?? 0, tasks: [...(c?.tasks ?? [])] };
+				return {
+					key: s,
+					status: s,
+					workflowStatusId: null,
+					label: c?.label ?? STATUS_LABELS[s],
+					total: c?.total ?? 0,
+					tasks: [...(c?.tasks ?? [])],
+				};
 			});
 		},
 		{ immediate: true },
 	);
+
+	/** Cột đầu tiên nhóm Chưa làm: chỗ đặt dòng tạo nhanh (bảng dự án thường là trạng thái đầu). */
+	const quickCol = computed(() => cols.value.find(c => c.status === 'TODO')?.key ?? cols.value[0]?.key ?? null);
 
 	const dragging = ref<TaskListItem | null>(null);
 
@@ -77,12 +117,22 @@
 		return null;
 	}
 
-	function blockedReason(status: TaskStatus): string | null {
+	/** Cột đang chứa việc này theo bản đang có (trạng thái quy trình hay nhóm). */
+	function colOf(task: Pick<TaskListItem, 'status' | 'workflowStatus'>): Col | undefined {
+		if (byWorkflow.value) return cols.value.find(c => c.workflowStatusId === task.workflowStatus?.id);
+		return cols.value.find(c => c.status === task.status);
+	}
+
+	function isSameColumn(task: TaskListItem, col: Col): boolean {
+		return col.workflowStatusId != null ? task.workflowStatus?.id === col.workflowStatusId : task.status === col.status;
+	}
+
+	function blockedReason(col: Col): string | null {
 		const t = dragging.value;
-		if (!t || t.status === status) return null;
-		const rule = t.columnRules[status];
+		if (!t || isSameColumn(t, col)) return null;
+		const rule = col.workflowStatusId != null ? t.statusRules?.[String(col.workflowStatusId)] : t.columnRules[col.status];
 		if (rule?.allowed) return null;
-		return rule?.reason ?? `Không chuyển được sang ${STATUS_LABELS[status]}.`;
+		return rule?.reason ?? `Không chuyển được sang ${col.label}.`;
 	}
 
 	function onDragStart(id: number) {
@@ -94,12 +144,10 @@
 		return cols.value.map(c => ({ ...c, tasks: [...c.tasks] }));
 	}
 
-	function placeLocal(task: TaskListItem, toStatus: TaskStatus, beforeId: number | null, afterId: number | null) {
+	function placeLocal(task: TaskListItem, to: Col, beforeId: number | null, afterId: number | null) {
 		const found = findTask(task.id);
 		if (!found) return;
 		found.col.tasks.splice(found.index, 1);
-		const to = cols.value.find(c => c.status === toStatus);
-		if (!to) return;
 		if (found.col !== to) {
 			found.col.total = Math.max(0, found.col.total - 1);
 			to.total += 1;
@@ -112,20 +160,20 @@
 			const i = to.tasks.findIndex(t => t.id === afterId);
 			if (i >= 0) index = i;
 		}
-		to.tasks.splice(index, 0, { ...task, status: toStatus });
+		to.tasks.splice(index, 0, { ...task, status: to.status });
 	}
 
 	/** Thay thẻ bằng bản mới của máy chủ; trạng thái khác cột đang đứng thì dời sang cột đúng. */
 	function applyServer(updated: TaskListItem) {
 		const found = findTask(updated.id);
 		if (!found) return;
-		if (found.col.status === updated.status) {
+		const to = colOf(updated);
+		if (to === found.col) {
 			found.col.tasks.splice(found.index, 1, updated);
 			return;
 		}
 		found.col.tasks.splice(found.index, 1);
 		found.col.total = Math.max(0, found.col.total - 1);
-		const to = cols.value.find(c => c.status === updated.status);
 		if (to) {
 			to.tasks.push(updated);
 			to.total += 1;
@@ -142,25 +190,35 @@
 		if (result.conflict || result.stale) emit('reload');
 	}
 
-	async function move(task: TaskListItem, toStatus: TaskStatus, beforeId: number | null, afterId: number | null) {
-		const changingColumn = toStatus !== task.status;
-		const rule = changingColumn ? task.columnRules[toStatus] : null;
+	async function move(task: TaskListItem, to: Col, beforeId: number | null, afterId: number | null) {
+		const changingColumn = !isSameColumn(task, to);
+		const rule = changingColumn
+			? to.workflowStatusId != null
+				? task.statusRules?.[String(to.workflowStatusId)]
+				: task.columnRules[to.status]
+			: null;
 		// Đổi thứ tự trên bảng chung mà không được quyền thì không gửi thẻ cạnh: máy chủ đặt cuối cột.
 		const withNeighbors = props.reorder;
 		if (!changingColumn && !props.reorder) return;
-		const needsDialog = !!rule?.allowed && (rule.needsReason || rule.action === 'accept');
+		// Cột sẽ mở hộp (chọn bước, lý do, điểm): đợi xác nhận rồi mới dời thẻ.
+		const needsDialog =
+			!!rule?.allowed && (rule.needsReason || rule.action === 'accept' || (rule.transitionIds?.length ?? 0) > 1);
 		let before: Col[] | null = null;
 		if (!needsDialog && (!changingColumn || rule?.allowed)) {
 			before = snapshot();
-			placeLocal(task, toStatus, beforeId, afterId);
+			placeLocal(task, to, beforeId, afterId);
 		}
+		const target =
+			to.workflowStatusId != null
+				? { workflowStatusId: changingColumn ? to.workflowStatusId : undefined }
+				: { status: changingColumn ? to.status : undefined };
 		const result = await actions.moveTask(task, {
-			status: changingColumn ? toStatus : undefined,
+			...target,
 			beforeId: withNeighbors ? (beforeId ?? undefined) : undefined,
 			afterId: withNeighbors ? (afterId ?? undefined) : undefined,
 			board: props.boardKind,
 		});
-		if (result.ok && needsDialog) placeLocal(task, toStatus, beforeId, afterId);
+		if (result.ok && needsDialog) placeLocal(task, to, beforeId, afterId);
 		afterResult(result, before);
 	}
 
@@ -168,28 +226,34 @@
 		const found = findTask(e.id);
 		dragging.value = null;
 		if (!found) return;
-		const toStatus = e.toZone as TaskStatus;
-		if (toStatus === found.col.status) {
+		const to = cols.value.find(c => c.key === e.toZone);
+		if (!to) return;
+		if (to === found.col) {
 			// Thả về đúng chỗ cũ thì thôi.
 			const prev = found.col.tasks[found.index - 1]?.id ?? null;
 			const next = found.col.tasks[found.index + 1]?.id ?? null;
 			if (prev === e.beforeId && next === e.afterId) return;
 		}
-		move(found.task, toStatus, e.beforeId, e.afterId);
+		move(found.task, to, e.beforeId, e.afterId);
 	}
 
 	function moveTop(task: TaskListItem) {
 		const col = findTask(task.id)?.col;
 		const first = col?.tasks[0];
-		if (!first || first.id === task.id) return;
-		move(task, task.status, null, first.id);
+		if (!col || !first || first.id === task.id) return;
+		move(task, col, null, first.id);
 	}
 
 	function moveBottom(task: TaskListItem) {
 		const col = findTask(task.id)?.col;
 		const last = col?.tasks[col.tasks.length - 1];
-		if (!last || last.id === task.id) return;
-		move(task, task.status, last.id, null);
+		if (!col || !last || last.id === task.id) return;
+		move(task, col, last.id, null);
+	}
+
+	/** Bấm một bước trong menu của thẻ (thay cho kéo thả). */
+	async function runTransition(task: TaskListItem, tr: TaskTransitionOption) {
+		afterResult(await actions.runTransition(task, tr), null);
 	}
 
 	async function changeDue(task: TaskListItem) {
@@ -201,7 +265,7 @@
 	}
 
 	function onCreated(task: TaskDetail) {
-		const todo = cols.value.find(c => c.status === task.status);
+		const todo = colOf(task);
 		if (todo) {
 			todo.tasks.push(task);
 			todo.total += 1;
@@ -275,24 +339,26 @@
 	>
 		<TaskBoardColumn
 			v-for="col in cols"
-			:key="col.status"
+			:key="col.key"
+			:column-key="col.key"
 			:status="col.status"
+			:show-status="!byWorkflow"
 			:label="col.label"
 			:total="col.total"
 			:tasks="col.tasks"
 			:today="today"
 			:group="group"
-			:blocked-reason="blockedReason(col.status)"
-			:is-source="dragging?.status === col.status"
+			:blocked-reason="blockedReason(col)"
+			:is-source="!!dragging && isSameColumn(dragging, col)"
 			:reorder="reorder"
 			:active-code="activeCode"
 			:disabled="disabled"
-			:wip-limit="wipLimits?.[col.status as keyof TaskWipLimits] ?? null"
+			:wip-limit="col.workflowStatusId != null ? (wipLimits?.[String(col.workflowStatusId)] ?? null) : null"
 			@drag-start="onDragStart"
 			@drag-end="dragging = null"
 			@drop="onDrop"
 			@open="t => emit('open', t)"
-			@status="(t, s) => move(t, s, null, null)"
+			@transition="runTransition"
 			@move-top="moveTop"
 			@move-bottom="moveBottom"
 			@change-due="changeDue"
@@ -315,7 +381,7 @@
 					<template v-else>Còn {{ col.total - col.tasks.length }} việc, lọc bớt để xem</template>
 				</p>
 				<TaskQuickCreate
-					v-if="quickCreate && col.status === 'TODO' && !disabled"
+					v-if="quickCreate && col.key === quickCol && !disabled"
 					:project-id="quickCreate.projectId"
 					:default-assignee-id="quickCreate.defaultAssigneeId"
 					@created="onCreated"

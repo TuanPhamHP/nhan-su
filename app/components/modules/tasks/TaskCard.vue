@@ -1,8 +1,8 @@
 <script setup lang="ts">
 	import TaskCardMenu from '~/components/modules/tasks/TaskCardMenu.vue';
 	import TaskPriorityBadge from '~/components/modules/tasks/TaskPriorityBadge.vue';
-	import type { TaskListItem, TaskStatus } from '~/types/tasks.types';
-	import { DUE_TONE_CLASS, dueTone, taskDueText, taskPointsText, waitingText } from '~/utils/tasks.utils';
+	import type { TaskListItem, TaskTransitionOption } from '~/types/tasks.types';
+	import { DUE_TONE_CLASS, STATUS_TONE, dueTone, statusName, taskDueText, taskPointsText, waitingText } from '~/utils/tasks.utils';
 
 	/**
 	 * Thẻ trên bảng việc (mục 9.2): số hiệu, tiêu đề tối đa ba dòng, ảnh người thực hiện, hạn có màu,
@@ -14,11 +14,16 @@
 		today: string;
 		active?: boolean;
 		reorder?: boolean;
+		/**
+		 * Bảng trộn nhiều dự án (Việc của tôi…): cột là nhóm nên thẻ hiện tên trạng thái quy trình của việc (TESTING,
+		 * READY FOR TEST), bridge mục 34.4. Bảng của một dự án thì cột đã là trạng thái, không hiện lại.
+		 */
+		showStatus?: boolean;
 	}>();
 
 	const emit = defineEmits<{
 		open: [];
-		status: [status: TaskStatus];
+		transition: [tr: TaskTransitionOption];
 		moveTop: [];
 		moveBottom: [];
 		changeDue: [];
@@ -40,7 +45,7 @@
 		:data-task-code="task.code"
 		tabindex="0"
 		role="button"
-		:aria-label="`${task.code} ${task.title}, ${task.statusLabel}, hạn nộp ${taskDueText(task, today)}`"
+		:aria-label="`${task.code} ${task.title}, ${statusName(task)}, hạn nộp ${taskDueText(task, today)}`"
 		class="group cursor-pointer rounded-lg border bg-white p-3 shadow-sm transition-shadow hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-gray-900"
 		:class="active ? 'border-brand-500 ring-1 ring-brand-500' : 'border-gray-200 dark:border-gray-700'"
 		@click="emit('open')"
@@ -64,7 +69,7 @@
 				:reorder="reorder"
 				compact
 				@open="emit('open')"
-				@status="s => emit('status', s)"
+				@transition="tr => emit('transition', tr)"
 				@move-top="emit('moveTop')"
 				@move-bottom="emit('moveBottom')"
 				@change-due="emit('changeDue')"
@@ -77,6 +82,14 @@
 		</p>
 
 		<div class="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+			<span
+				v-if="showStatus"
+				class="inline-flex h-5 items-center rounded px-1.5 text-[11px] font-semibold ring-1 ring-inset"
+				:class="STATUS_TONE[task.status].badge"
+				data-testid="task-card-status"
+			>
+				{{ statusName(task) }}
+			</span>
 			<span :class="DUE_TONE_CLASS[tone]" class="inline-flex items-center gap-1">
 				<Icon name="heroicons:calendar" class="h-3.5 w-3.5" aria-hidden="true" />
 				{{ taskDueText(task, today) }}

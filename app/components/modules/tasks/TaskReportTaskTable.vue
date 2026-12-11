@@ -3,7 +3,7 @@
 	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskListItem, TaskReportQuery, TaskStatus } from '~/types/tasks.types';
 	import { vnCalendarDate } from '~/utils/date';
-	import { DUE_TONE_CLASS, dueTone, shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
+	import { DUE_TONE_CLASS, dueTone, shortDate, taskErrorInfo, vnToday, statusName } from '~/utils/tasks.utils';
 
 	/**
 	 * Báo cáo công việc, cách xem Theo công việc (sửa 01/12/2026): mỗi dòng một việc của ô Được giao, như danh sách việc
@@ -172,7 +172,7 @@
 							</span>
 							<span v-else class="text-gray-300 dark:text-gray-600">—</span>
 						</td>
-						<td class="px-3 py-2"><TaskStatusBadge :status="t.status" :label="t.statusLabel" /></td>
+						<td class="px-3 py-2"><TaskStatusBadge :status="t.status" :label="statusName(t)" /></td>
 						<td class="whitespace-nowrap px-3 py-2 tabular-nums" :class="t.dueDate ? DUE_TONE_CLASS[dueTone(t, today)] : 'text-gray-400'">
 							{{ t.dueDate ? shortDate(t.dueDate, today) : 'Chưa có' }}
 						</td>

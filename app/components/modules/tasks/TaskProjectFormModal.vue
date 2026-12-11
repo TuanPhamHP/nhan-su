@@ -5,7 +5,8 @@
 	import * as z from 'zod';
 	import { useDirectoryStore } from '~/stores/directory';
 	import { useTasksService } from '~/services/tasks.service';
-	import type { TaskProject, TaskProjectDetail } from '~/types/tasks.types';
+	import { useTaskWorkflowsService } from '~/services/task-workflows.service';
+	import type { TaskProject, TaskProjectDetail, TaskWorkflowSummary } from '~/types/tasks.types';
 	import { projectCodeError, taskErrorInfo } from '~/utils/tasks.utils';
 	import TaskDiscardConfirm from '~/components/modules/tasks/TaskDiscardConfirm.vue';
 	import { useDiscardGuard } from '~/composables/useDiscardGuard';
@@ -28,6 +29,25 @@
 	const isEdit = computed(() => !!props.project);
 
 	onMounted(() => directoryStore.load().catch(() => {}));
+
+	// ─── Quy trình (bridge mục 34.5): chọn khi tạo, đổi sau ở Cài đặt dự án ─────────
+	const wfService = useTaskWorkflowsService();
+	const workflows = ref<TaskWorkflowSummary[]>([]);
+	const workflowId = ref<number | null>(null);
+	onMounted(async () => {
+		if (isEdit.value) return;
+		try {
+			const list = await wfService.list();
+			workflows.value = list.items.filter(w => !w.archivedAt);
+			workflowId.value = workflows.value.find(w => w.isDefault)?.id ?? workflows.value[0]?.id ?? null;
+		} catch {
+			// Không tải được danh sách: tạo dự án với quy trình mặc định "Cơ bản" (máy chủ tự chọn).
+			workflows.value = [];
+		}
+	});
+	const workflowOptions = computed(() =>
+		workflows.value.map(w => ({ value: w.id, label: w.isDefault ? `${w.name} (mặc định)` : `${w.name}, ${w.statusCount} trạng thái` })),
+	);
 
 	const schema = toTypedSchema(
 		z
@@ -101,6 +121,7 @@
 						category: v.category.trim() || undefined,
 						startDate: v.startDate || undefined,
 						endDate: v.endDate || undefined,
+						workflowId: workflowId.value ?? undefined,
 					});
 			toast.success(isEdit.value ? 'Đã lưu dự án' : `Đã tạo dự án ${saved.code}`);
 			emit('saved', saved);
@@ -192,6 +213,18 @@
 						<p v-if="errors.endDate" class="mt-1 text-xs text-rose-600">{{ errors.endDate }}</p>
 						<p v-else class="mt-1 text-xs text-gray-500">Không bắt buộc. Qua hạn chót mà dự án còn chạy thì dự án hiện Quá hạn.</p>
 					</div>
+					<div v-if="!isEdit && workflowOptions.length" data-testid="project-form-workflow">
+						<UiSelect
+							:model-value="workflowId ?? undefined"
+							label="Quy trình"
+							:options="workflowOptions"
+							hint="Bộ trạng thái và bước chuyển của việc trong dự án. Quản lý dự án đổi được sau ở thẻ Cài đặt."
+							@update:model-value="v => (workflowId = v == null ? null : Number(v))"
+						/>
+					</div>
+					<p v-else-if="isEdit && project && 'workflow' in project && project.workflow" class="text-sm text-gray-600 dark:text-gray-300">
+						Quy trình: <span class="font-medium">{{ project.workflow.name }}</span>. Đổi quy trình ở thẻ Cài đặt của dự án.
+					</p>
 					<UiSelect :model-value="departmentId" label="Phòng chủ quản" :options="deptOptions" searchable @update:model-value="v => (departmentId = v == null ? '' : String(v))" />
 					<div>
 						<label for="project-desc" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Mô tả</label>

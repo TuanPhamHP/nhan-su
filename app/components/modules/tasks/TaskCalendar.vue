@@ -5,7 +5,7 @@
 	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskCalendar, TaskListItem, TaskListQuery, TaskStatus } from '~/types/tasks.types';
 	import { monthGrid, calendarMonthLabel, shiftMonth, tasksByDue } from '~/utils/task-timeline';
-	import { shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
+	import { shortDate, taskErrorInfo, vnToday, statusName } from '~/utils/tasks.utils';
 
 	/**
 	 * Lịch tháng theo hạn (UI-04), dùng chung thanh lọc với ba chế độ kia. Mỗi ô ngày hiện tối đa ba
@@ -136,7 +136,7 @@
 									type="button"
 									class="flex w-full items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-[11px] leading-4 focus:outline-none focus:ring-2 focus:ring-brand-500"
 									:class="[CHIP[t.status], t.overdue ? 'border-rose-400 dark:border-rose-600' : '', activeCode === t.code ? 'ring-2 ring-brand-500' : '']"
-									:title="`${t.code} ${t.title} · ${t.assignee.fullName} · ${t.statusLabel}`"
+									:title="`${t.code} ${t.title} · ${t.assignee.fullName} · ${statusName(t)}`"
 									:data-testid="`calendar-task-${t.code}`"
 									@click="emit('open', t)"
 								>
@@ -174,7 +174,7 @@
 									<span class="block truncate text-sm text-gray-900 dark:text-gray-100">{{ t.title }}</span>
 									<span class="text-xs text-gray-500">{{ t.code }} · {{ t.assignee.fullName }}</span>
 								</span>
-								<TaskStatusBadge :status="t.status" :label="t.statusLabel" />
+								<TaskStatusBadge :status="t.status" :label="statusName(t)" />
 							</button>
 						</li>
 					</ul>

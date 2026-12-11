@@ -96,7 +96,7 @@
 	const statusOptions = computed(() => [
 		{ value: '', label: 'Mọi trạng thái' },
 		{ value: 'TODO,IN_PROGRESS,IN_REVIEW', label: 'Chưa xong' },
-		...BOARD_STATUSES.map(s => ({ value: s, label: STATUS_LABELS[s] })),
+		...BOARD_STATUSES.map(s => ({ value: s, label: `Nhóm ${STATUS_LABELS[s]}` })),
 	]);
 	const dueOptions = [
 		{ value: '', label: 'Mọi hạn nộp' },
@@ -132,7 +132,10 @@
 		{ value: 'backlog', label: 'Việc chờ xếp' },
 		...(props.sprints ?? []).map(s => ({ value: String(s.id), label: `${s.name} (${s.statusLabel.toLowerCase()})` })),
 	]);
-	/** Ô Trạng thái có ở mọi chế độ trừ Bảng việc (bảng đã chia cột theo trạng thái). */
+	/**
+	 * Ô Trạng thái có ở mọi chế độ trừ Bảng việc (bảng đã chia cột theo trạng thái). Lọc theo NHÓM (bridge mục 34.1): một
+	 * nhóm gồm mọi trạng thái quy trình thuộc nhóm đó, VD Nhóm Chờ nghiệm thu gồm READY FOR TEST, TESTING.
+	 */
 	const showStatus = computed(() => props.state.mode !== 'board');
 
 	/** Số ô lọc đang bật, ghi trên nút Lọc ở điện thoại. */

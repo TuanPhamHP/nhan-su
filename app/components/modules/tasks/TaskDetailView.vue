@@ -12,6 +12,7 @@
 	import TaskPriorityBadge from '~/components/modules/tasks/TaskPriorityBadge.vue';
 	import TaskQuickCreate from '~/components/modules/tasks/TaskQuickCreate.vue';
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
+	import TaskStatusButton from '~/components/modules/tasks/TaskStatusButton.vue';
 	import TaskBadgeSelect from '~/components/modules/tasks/TaskBadgeSelect.vue';
 	import { TASK_PROJECT_CONTEXT, useTaskDetailCache } from '~/composables/useTaskDetailCache';
 	import type { TaskProjectBits } from '~/composables/useTaskDetailCache';
@@ -21,7 +22,6 @@
 	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskActionResult } from '~/composables/useTaskActions';
 	import type {
-		TaskAction,
 		TaskAttachment,
 		TaskDependency,
 		TaskDetail,
@@ -29,10 +29,9 @@
 		TaskListItem,
 		TaskPriority,
 		TaskSprint,
-		TaskStatus,
+		TaskTransitionOption,
 	} from '~/types/tasks.types';
 	import {
-		ACTION_LABELS,
 		CHECKLIST_ITEM_MAX,
 		DUE_TONE_CLASS,
 		POINT_SCALE,
@@ -42,7 +41,10 @@
 		TASK_FILE_MAX_MB,
 		dueTone,
 		isBlankHtml,
-		primaryActions,
+		isDangerKind,
+		primaryTransitions,
+		statusName,
+		transitionKind,
 		lateBlockerText,
 		linkHost,
 		safeLinkHref,
@@ -128,18 +130,15 @@
 		}
 	}
 
-	async function run(action: TaskAction) {
+	/** Bấm một bước của quy trình: nút chính, nút trạng thái, menu ba chấm (bridge mục 34.3). */
+	async function runTransition(tr: TaskTransitionOption) {
 		if (!task.value) return;
-		handle(await actions.runAction(task.value, action));
+		handle(await actions.runTransition(task.value, tr));
 	}
 
-	async function onMenuStatus(status: TaskStatus) {
-		const t = task.value;
-		const action = t?.columnRules[status]?.action;
-		if (t && action) handle(await actions.runAction(t, action));
-	}
-
-	const primary = computed(() => (task.value && !readOnly.value ? primaryActions(task.value.allowedActions) : []));
+	/** Một đến hai bước hay bấm nhất làm nút chính; mọi bước khác ở nút trạng thái và menu ba chấm. */
+	const primary = computed(() => (task.value && !readOnly.value ? primaryTransitions(task.value) : []));
+	const primaryIds = computed(() => primary.value.map(tr => tr.id));
 	/** Nút báo xong, nghiệm thu, đóng việc, mở lại bị ẩn vì luật việc cha và việc con: câu của máy chủ, hiện dưới hàng nút. */
 	const blockReason = computed(() => (task.value && !readOnly.value ? subtaskBlockReason(task.value) : null));
 
@@ -162,6 +161,10 @@
 			},
 			onComment: e => {
 				if (task.value && e.taskId === task.value.id) activityRef.value?.onRemoteComment();
+			},
+			// Quy trình của việc vừa sửa: id bước đổi sau mỗi lần lưu (bridge mục 34.5), tải lại trước khi bấm bước.
+			onWorkflowChanged: e => {
+				if (task.value && e.workflowId === task.value.workflowId) load(true);
 			},
 		});
 	});
@@ -780,7 +783,7 @@
 					</h2>
 				</div>
 				<div class="mt-2 flex flex-wrap items-center gap-2">
-					<TaskStatusBadge :status="task.status" :label="task.statusLabel" />
+					<TaskStatusButton :task="task" :read-only="readOnly" @transition="runTransition" />
 					<span v-if="task.overdue" class="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">Quá hạn</span>
 					<span v-if="task.returnCount" class="text-xs text-gray-500 dark:text-gray-400">đã trả lại {{ task.returnCount }} lần</span>
 					<span v-if="task.recurrenceId" class="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700 dark:bg-teal-900/30 dark:text-teal-300">Việc định kỳ</span>
@@ -789,23 +792,23 @@
 					<span v-if="task.dependencies?.late" class="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-900/40 dark:text-rose-300" data-testid="task-late-blocker">{{ lateBlockerText(task, task.blockers, today) ?? 'Phải chờ việc khác đang trễ hạn.' }}</span>
 					<div class="ml-auto flex flex-wrap items-center gap-2" data-tour="task-primary">
 						<CommonAppButton
-							v-for="(a, i) in primary"
-							:key="a"
+							v-for="(tr, i) in primary"
+							:key="tr.id"
 							size="sm"
-							:variant="a === 'return' ? 'danger_outline' : i === 0 ? 'primary' : 'outline'"
+							:variant="isDangerKind(transitionKind(task, tr)) ? 'danger_outline' : i === 0 ? 'primary' : 'outline'"
 							:loading="actions.busy.value"
-							:data-testid="`task-action-${a}`"
-							@click="run(a)"
+							:data-testid="`task-action-${transitionKind(task, tr)}`"
+							@click="runTransition(tr)"
 						>
-							{{ ACTION_LABELS[a] }}
+							{{ tr.name }}
 						</CommonAppButton>
 						<TaskCardMenu
 							v-if="!readOnly"
 							:task="task"
 							in-detail
-							:primary-shown="primary.length"
+							:hide-transition-ids="primaryIds"
 							@open="() => {}"
-							@status="onMenuStatus"
+							@transition="runTransition"
 							@change-due="changeDue"
 							@due-requested="t => handle({ ok: true, task: t })"
 							@reassign="reassign"
@@ -1161,7 +1164,7 @@
 							</div>
 							<ul v-if="task.children.length" class="mt-2 divide-y divide-gray-100 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-700">
 								<li v-for="c in task.children" :key="c.id" class="flex items-center gap-2 px-3 py-2">
-									<TaskStatusBadge :status="c.status" :label="c.statusLabel" />
+									<TaskStatusBadge :status="c.status" :label="statusName(c)" />
 									<button type="button" class="min-w-0 flex-1 truncate text-left text-sm text-gray-800 hover:underline dark:text-gray-200" @click="openChild(c)">
 										<span class="text-xs text-gray-500">{{ c.code }}</span> {{ c.title }}
 									</button>
