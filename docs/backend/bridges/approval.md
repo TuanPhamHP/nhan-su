@@ -106,6 +106,7 @@ export interface ApprovalCountsResponseDto {
   assetDisposals: number;
   profileChanges: number; // lô 3a: yêu cầu thay đổi thông tin nhân sự chờ duyệt
   generalRequests: number; // lô 4a: phiếu đề xuất đang chờ tôi ở bước hiện tại
+  expenseRequests: number; // module EXPENSE (V-09): phiếu tạm ứng, đề nghị thanh toán đang chờ tôi
   total: number;
 }
 ```
@@ -114,6 +115,11 @@ export interface ApprovalCountsResponseDto {
 > quyền. Phiếu đề xuất thuộc lõi, luôn bật. Hộp chờ duyệt lấy ở `GET /v1/general-requests/pending-for-me` (không có route
 > `/v1/approval/general-requests`), chi tiết ở [general-requests.md](./general-requests.md). Người duyệt có thể là
 > EMPLOYEE, nên tab "Phiếu đề xuất" cần hiện cả ngoài trang Phê duyệt (trang phiếu đề xuất, tab "Chờ tôi duyệt").
+
+> `expenseRequests` (module `EXPENSE`, V-09, 11/12/2026): số phiếu tạm ứng, đề nghị thanh toán có lượt duyệt **của tôi** ở
+> bước đang chờ, kể cả duyệt thay theo uỷ quyền. Cộng vào `total`. Trả 0 khi công ty chưa cấp module, module chỉ xem hoặc đã
+> tắt. Hộp chờ duyệt lấy ở `GET /v1/me/expense/approvals`, chi tiết ở [expense.md](./expense.md). Web chưa có màn hình
+> (làm ở V-12): trong lúc chờ, client chưa có tab cho khoá này thì bỏ qua khoá, nhưng `total` đã tính cả nó.
 
 > `profileChanges` (lô 3a): số yêu cầu thay đổi thông tin đang chờ của **người khác**, khi người gọi có
 > `employee:profile-change:approve` (ADMIN luôn có); không có quyền thì 0. Hồ sơ nhân viên thuộc lõi nên không phụ thuộc module.
@@ -134,6 +140,7 @@ Ví dụ:
     "assetDisposals": 0,
     "profileChanges": 2,
     "generalRequests": 1,
+    "expenseRequests": 0,
     "total": 14
   }
 }

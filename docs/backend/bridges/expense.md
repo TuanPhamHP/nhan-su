@@ -3,9 +3,9 @@
 Cho web `nhan-su` và mobile. Thiết kế: `docs/modules/19-expense.md`. Phiếu yêu cầu: `docs/templates/expense/tam-ung-thanh-toan.md`.
 Kế hoạch từng việc: `docs/templates/expense/ke-hoach-trien-khai.md`. Mọi response bọc `{ success, data }` như các module khác.
 
-> **Module đang dựng.** Bản này có phần khung (V-04), danh mục khoản chi (V-07) và lập phiếu nháp kèm chứng từ (V-08). Gửi
-> duyệt, chi tiền thêm dần ở các việc sau; mỗi lần thêm sẽ ghi vào mục "Nhật ký" cuối file. Web **chưa cần làm màn hình** cho
-> tới khi có bàn giao `_fe-prompt-expense-1.md` (V-12).
+> **Module đang dựng.** Bản này có phần khung (V-04), danh mục khoản chi (V-07), lập phiếu nháp kèm chứng từ (V-08) và gửi,
+> duyệt qua engine phê duyệt (V-09). Chi tiền thêm dần ở các việc sau; mỗi lần thêm sẽ ghi vào mục "Nhật ký" cuối file. Web
+> **chưa cần làm màn hình** cho tới khi có bàn giao `_fe-prompt-expense-1.md` (V-12).
 
 ---
 
@@ -50,6 +50,20 @@ Lập, gửi, thu hồi phiếu của mình và duyệt bước được giao (t
 | PATCH | `/v1/expense/requests/:id/attachments/:attachmentId` | Người lập | Chuyển chứng từ sang dòng khác hoặc thành chứng từ chung |
 | DELETE | `/v1/expense/requests/:id/attachments/:attachmentId` | Người lập | Gỡ chứng từ |
 | GET | `/v1/expense/requests/:id/attachments/:attachmentId/url` | JWT, xem được phiếu | Link mở chứng từ, sống 1 giờ |
+| GET | `/v1/expense/requests/:id/approval-preview` | Người lập | Chuỗi người duyệt nếu gửi ngay bây giờ |
+| PATCH | `/v1/expense/requests/:id/submit` | Người lập | Gửi duyệt, hoặc nộp lại phiếu bị trả lại |
+| PATCH | `/v1/expense/requests/:id/approve` | Người giữ lượt | Đồng ý ở bước hiện tại |
+| PATCH | `/v1/expense/requests/:id/reject` | Người giữ lượt | Từ chối, phải ghi lý do |
+| PATCH | `/v1/expense/requests/:id/return` | Người giữ lượt | Trả lại để bổ sung, phải ghi cần bổ sung gì |
+| PATCH | `/v1/expense/requests/:id/override` | ADMIN | Duyệt thay bước hiện tại, phải ghi lý do |
+| PATCH | `/v1/expense/requests/:id/transfer` | Người giữ lượt | Chuyển lượt của mình cho người khác |
+| PATCH | `/v1/expense/requests/:id/reassign` | `request:reassign`, xem được phiếu | Đổi người duyệt của phiếu bị kẹt |
+| PATCH | `/v1/expense/requests/:id/cancel` | Người lập | Thu hồi (cả khi module chỉ xem) |
+| GET | `/v1/expense/requests/:id/submissions` | JWT, xem được phiếu | Các lần gửi |
+| GET | `/v1/expense/requests/:id/submissions/:round` | JWT, xem được phiếu | Một lần gửi kèm phần đổi so với lần trước |
+| GET | `/v1/me/expense/approvals` | JWT | Phiếu chờ tôi duyệt |
+| GET | `/v1/expense/flows` | `expense:config` | Luồng duyệt của ba loại phiếu |
+| PUT | `/v1/expense/flows/:kind` | `expense:config` | Lưu luồng duyệt một loại phiếu (phiên bản mới) |
 
 ### `GET /v1/me/expense/capabilities`
 
@@ -221,9 +235,10 @@ nhưng gửi lên số JSON `1200000`. Tổng và `amountInWords` do máy chủ 
 | Người lập | Mọi phiếu của mình, kể cả nháp |
 | Trưởng phòng | Phiếu đã gửi của phòng mình làm trưởng (phòng ghi trên phiếu) |
 | Có `expense:read:all` (ADMIN luôn có) | Mọi phiếu đã gửi |
+| Người được giao duyệt ở bất kỳ vòng nào, kể cả duyệt thay theo uỷ quyền (từ V-09) | Phiếu đó, kể cả bước chưa tới lượt |
 | Người khác, kể cả HR không có `expense:read:all` | Không thấy; mở bằng id thì 404 |
 
-Nháp chỉ người lập thấy, kể cả ADMIN. Người duyệt được giao thêm vào phạm vi ở V-09.
+Nháp chỉ người lập thấy, kể cả ADMIN. Giám đốc chỉ thấy phiếu mình được giao duyệt, trừ khi được tick `expense:read:all`.
 
 **Danh sách:** `GET /v1/me/expense/requests` (tab "Phiếu của tôi") và `GET /v1/expense/requests` (tab "Phiếu cần xem", không
 có nháp) cùng tham số `page`, `limit` (tối đa 100), `status`, `kind`, `categoryId`, `code`. `code` so bằng cả số hiệu mới và số
@@ -268,6 +283,132 @@ thành chứng từ chung.
 | Bỏ hết `id` dòng cũ ở phiếu bị trả lại, dòng cũ có chứng từ | 422 `EXPENSE_LINES_REPLACE_UNCONFIRMED` |
 | Module chỉ xem | GET 200; POST, PATCH, DELETE 403 `MODULE_READ_ONLY` |
 
+### Gửi, duyệt (V-09)
+
+Đi qua engine phê duyệt dùng chung với phiếu đề xuất, nên các khái niệm bước, lượt, uỷ quyền, dòng thời gian giống hệt
+[general-requests.md](./general-requests.md). Luồng mặc định 4 bước: Trưởng phòng → Kế toán kiểm (`expense:review`) → Kế toán
+trưởng (`expense:review:chief`) → Giám đốc, mỗi bước một người đồng ý là đủ. Người lập không bao giờ là người duyệt phiếu của
+mình. Bước không tìm được ai thì engine giao quản lý trực tiếp của người lập, không có thì HR.
+
+**Chi tiết phiếu thêm các trường** (mọi route ghi trả lại chi tiết sau khi làm):
+
+```typescript
+interface ExpenseRequestDetail {
+  // ... các trường ở V-08
+  currentStep: {
+    order: number;           // gửi lại làm `stepOrder` khi duyệt
+    name: string;            // "Kế toán kiểm"
+    dueAt: string | null;
+    overdue: boolean;
+    approvers: { id: number; fullName: string }[];  // người đang giữ lượt
+  } | null;                  // null khi phiếu không chờ duyệt
+  steps: RequestStep[];      // các bước của vòng mới nhất, như phiếu đề xuất (status, assignments, basis, dueAt…)
+  timeline: TimelineEntry[]; // mọi vòng, cũ trước; action SUBMIT/RESUBMIT/APPROVE/REJECT/RETURN/OVERRIDE/TRANSFER/REASSIGN/CANCEL…
+  canSubmit: boolean;        // người lập, nháp hoặc bị trả lại
+  canDelete: boolean;        // người lập, nháp
+  canCancel: boolean;        // người lập; bị trả lại, hoặc chờ duyệt mà chưa ai đồng ý ở vòng này
+  canApprove: boolean;       // người gọi đang giữ lượt; canReject, canReturn, canTransfer cùng giá trị
+  canReject: boolean;
+  canReturn: boolean;
+  canTransfer: boolean;
+  canOverride: boolean;      // ADMIN, phiếu đang chờ, không phải phiếu của mình
+  canReassign: boolean;      // có request:reassign, phiếu đang chờ, không phải phiếu của mình
+}
+```
+
+**Gửi:** `PATCH …/submit`, không có body. Cần ít nhất một dòng và tổng lớn hơn 0. Lần đầu máy chủ cấp số hiệu
+`TU-0001/2026` (tạm ứng) hoặc `DNTT-0001/2026` (đề nghị thanh toán), đếm riêng từng loại, theo năm giờ Việt Nam, và ghi phòng
+hiện tại của người lập vào phiếu. Từ đó phiếu giữ phòng này: nhân viên chuyển phòng rồi nộp lại thì bước trưởng phòng vẫn
+theo phòng cũ (phòng cũ đổi trưởng phòng thì giao người mới; phòng cũ giải thể hoặc không còn trưởng phòng thì giao quản lý
+trực tiếp, không có thì HR). Nộp lại phiếu bị trả lại giữ số hiệu, mở vòng mới và duyệt lại từ bước đầu. Nên gọi
+`GET …/approval-preview` trước để hiện chuỗi người duyệt; nó trả các bước kèm người duyệt, `basis` (vì sao người này), `skipped`.
+
+**Duyệt:** body như phiếu đề xuất, để nút duyệt nhanh trong thông báo dùng chung:
+
+```typescript
+// PATCH …/approve
+{ stepOrder?: number; note?: string }
+// PATCH …/reject — lý do bắt buộc, gửi `note` hoặc `rejectNote`
+{ stepOrder?: number; note?: string; rejectNote?: string }
+// PATCH …/return — cần bổ sung gì, bắt buộc
+{ stepOrder?: number; note: string }
+// PATCH …/override — chỉ ADMIN, lý do từ 5 ký tự
+{ stepOrder?: number; decision: 'APPROVE' | 'REJECT' | 'RETURN'; note: string }
+// PATCH …/transfer — người đang giữ lượt chuyển cho người khác
+{ toEmployeeId: number; note?: string }
+// PATCH …/reassign — đổi người duyệt của phiếu bị kẹt
+{ fromEmployeeId: number; toEmployeeId: number; note: string }
+```
+
+Luôn gửi `stepOrder` là `currentStep.order` đang hiện trên màn. Hai người cùng bước bấm cùng lúc thì một người nhận 409
+`REQUEST_NOT_PENDING`: tải lại chi tiết và báo "phiếu vừa được người khác xử lý". Đổi người duyệt dùng quyền `request:reassign`
+có sẵn của HR (chung với phiếu đề xuất); người gọi vẫn phải xem được phiếu, nên HR cần thêm `expense:read:all` để thấy danh
+sách phiếu. Không đổi sang chính mình: người đổi không tự nhận lượt rồi tự duyệt khoản chi.
+
+**Thu hồi:** `PATCH …/cancel`, không có body. Được khi phiếu bị trả lại, hoặc đang chờ duyệt mà chưa ai đồng ý ở vòng này.
+Phiếu nháp thì xoá bằng `DELETE`. Vẫn thu hồi được khi module ở chế độ chỉ xem; người đang giữ lượt nhận thông báo.
+
+**Hộp chờ duyệt:** `GET /v1/me/expense/approvals` trả `{ data: ExpensePendingItem[] }`, hạn gần nhất trước. Mỗi phần tử là
+`ExpenseRequestListItem` cộng `myStep: { order, name, dueAt, overdue, onBehalfOf }` (`onBehalfOf` khác null khi duyệt thay
+theo uỷ quyền). Số đếm cùng nghĩa ở `expenseRequests` của `GET /v1/approval/counts` ([approval.md](./approval.md)).
+
+**Lần gửi:** mỗi lần gửi lưu một ảnh chụp không sửa được. `GET …/submissions` trả
+`{ round, submittedAt, submittedBy }[]`; `GET …/submissions/:round` trả thêm:
+
+```typescript
+interface ExpenseSubmission {
+  round: number;
+  submittedAt: string;
+  submittedBy: { id: number; code: string; fullName: string } | null;
+  snapshot: {
+    schemaVersion: 1;
+    request: { kind; code; title; description; categoryId; categoryName; amount: string; paymentDeadline;
+               departmentId; departmentName; beneficiaryKind; beneficiaryName; bankName; bankBranch; bankAccountNumber };
+    lines: { lineId: number; order: number; content: string; invoiceNumber: string | null; amount: string; note: string | null }[];
+    attachments: { attachmentId: number; lineId: number | null; fileName: string; mimeType: string; size: number }[];
+  };
+  diff: {                    // null ở vòng 1
+    request: { field: string; before: string | number | null; after: string | number | null }[];
+    lines: { added: SnapshotLine[]; removed: SnapshotLine[]; changed: { lineId: number; changes: FieldChange[] }[] };
+    attachments: { added: SnapshotAttachment[]; removed: SnapshotAttachment[];
+                   moved: { attachmentId: number; fileName: string; fromLineId: number | null; toLineId: number | null }[] };
+  } | null;
+}
+```
+
+Số tiền trong ảnh chụp là chuỗi (`"1200000"`). Ảnh chụp không có link file: mở chứng từ của vòng cũ bằng
+`GET …/attachments/:attachmentId/url`, kể cả chứng từ đã gỡ sau đó.
+
+**Luồng duyệt (cài đặt):** `GET /v1/expense/flows` trả `{ kind, kindLabel, version, steps }[]` cho `ADVANCE`, `PAYMENT`,
+`SETTLEMENT`. `PUT /v1/expense/flows/:kind` nhận `{ steps, expectedVersion }` cùng dạng với luồng phiếu đề xuất. Trường
+dùng được trong điều kiện: `amountVnd` (số, VD bước Giám đốc chỉ khi `amountVnd >= 10000000`), `categoryId` (id danh mục,
+so như lựa chọn), `submitter.departmentId`, `submitter.role`. Không nhận kiểu người duyệt `SUBMITTER_PICK`. Lưu là thêm
+phiên bản mới: phiếu đang chờ duyệt giữ chuỗi đã tính lúc gửi.
+
+**Thông báo:** `refType: 'expense_request'`, `refId` là id phiếu. Người tới lượt nhận thông báo `APPROVE_REJECT` (nút duyệt
+nhanh gọi `/v1/expense/requests/{id}/approve`, `/reject`); người lập nhận kết quả. Web mở `/tam-ung-thanh-toan?id={id}`, hộp
+chờ duyệt ở `/tam-ung-thanh-toan?tab=cho-duyet`: màn hình V-12 phải nhận hai đường này. Nội dung ở
+`docs/notifications/notification-content-map.md`. Mobile chưa có màn hình thì mở danh sách thông báo như `refType` lạ khác.
+
+| Tình huống | Kết quả |
+|---|---|
+| Gửi phiếu chưa có dòng / tổng 0 | 400 `EXPENSE_REQUEST_NO_LINES` / `EXPENSE_REQUEST_ZERO_AMOUNT` |
+| Gửi lần đầu khi danh mục của phiếu đã ngừng dùng | 400 `EXPENSE_CATEGORY_UNAVAILABLE` |
+| Gửi phiếu đang chờ duyệt hoặc đã xong | 409 `EXPENSE_REQUEST_NOT_EDITABLE` |
+| Từ chối, trả lại, đổi người duyệt không ghi lý do | 400 `EXPENSE_NOTE_REQUIRED` |
+| Không giữ lượt ở bước hiện tại | 403 `REQUEST_NOT_ASSIGNEE` |
+| Tự quyết phiếu của mình | 403 `REQUEST_SELF_APPROVE` |
+| `stepOrder` khác bước hiện tại, hoặc người khác vừa quyết định | 409 `REQUEST_NOT_PENDING` |
+| Quyết định khi phiếu không còn chờ duyệt | 409 `EXPENSE_REQUEST_NOT_PENDING` |
+| Duyệt thay mà không phải ADMIN / phiếu của chính mình | 403 `EXPENSE_OVERRIDE_FORBIDDEN` / `EXPENSE_SELF_OVERRIDE` |
+| Chuyển lượt cho người lập / cho chính người đang giữ / người nhận đã nghỉ | 400 `REQUEST_SELF_APPROVER` / `REQUEST_TRANSFER_SAME` / `REQUEST_TRANSFER_INVALID` |
+| Đổi người duyệt trên phiếu của chính mình / sang chính mình | 403 `EXPENSE_SELF_REASSIGN` / 400 `EXPENSE_REASSIGN_TO_SELF` |
+| Thu hồi khi đã có người đồng ý ở vòng này | 409 `REQUEST_ALREADY_IN_PROGRESS` |
+| Thu hồi phiếu nháp hoặc phiếu đã kết thúc | 409 `EXPENSE_REQUEST_NOT_CANCELLABLE` |
+| Lần gửi không có | 404 `EXPENSE_SUBMISSION_NOT_FOUND` |
+| Lưu luồng có `SUBMITTER_PICK` / sai cấu trúc / `expectedVersion` cũ | 400 `EXPENSE_FLOW_PICK_NOT_SUPPORTED` / 400 `APPROVAL_FLOW_INVALID` / 409 `APPROVAL_FLOW_CHANGED` |
+| Module chỉ xem | Xem 200; gửi, duyệt, chuyển, lưu luồng 403 `MODULE_READ_ONLY`; thu hồi vẫn được |
+
 ---
 
 ## 3. Nhật ký
@@ -277,3 +418,4 @@ thành chứng từ chung.
 | 10/12/2026 | V-04 | Mã module `EXPENSE`, ô `exp`, bốn permission, `GET /v1/me/expense/capabilities` |
 | 11/12/2026 | V-07 | `GET/POST /v1/expense/categories`, `PATCH /v1/expense/categories/:id`; 6 danh mục và 3 luồng duyệt mặc định có sẵn |
 | 11/12/2026 | V-08 | Lập, sửa, xoá phiếu nháp tạm ứng và đề nghị thanh toán; dòng; chứng từ; số tiền bằng chữ; `GET /v1/me/expense/requests`, `/v1/expense/requests/*` |
+| 11/12/2026 | V-09 | Gửi, duyệt, trả lại, từ chối, duyệt thay, chuyển, đổi người duyệt, thu hồi; số hiệu `TU-`, `DNTT-`; ảnh chụp lần gửi và phần đổi; hộp chờ duyệt `GET /v1/me/expense/approvals`, khoá `expenseRequests`; luồng `GET/PUT /v1/expense/flows`; chi tiết thêm `currentStep`, `steps`, `timeline`, cờ `can*`; người được giao duyệt xem được phiếu; thông báo `refType: expense_request` |
