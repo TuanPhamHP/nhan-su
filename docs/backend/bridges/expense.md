@@ -310,10 +310,10 @@ interface ExpenseRequestDetail {
   canSubmit: boolean;        // người lập, nháp hoặc bị trả lại
   canDelete: boolean;        // người lập, nháp
   canCancel: boolean;        // người lập; bị trả lại, hoặc chờ duyệt mà chưa ai đồng ý ở vòng này
-  canApprove: boolean;       // người gọi đang giữ lượt; canReject, canReturn, canTransfer cùng giá trị
+  canApprove: boolean;       // người gọi đang giữ lượt, và có quyền của bước nếu bước theo quyền (V-26); canReject, canReturn cùng giá trị
   canReject: boolean;
   canReturn: boolean;
-  canTransfer: boolean;
+  canTransfer: boolean;      // người gọi đang giữ lượt, kể cả khi thiếu quyền của bước (để giao lại)
   canOverride: boolean;      // ADMIN, phiếu đang chờ, không phải phiếu của mình
   canReassign: boolean;      // có expense:reassign, phiếu đang chờ, không phải phiếu của mình
 }
@@ -348,6 +348,19 @@ Luôn gửi `stepOrder` là `currentStep.order` đang hiện trên màn. Hai ng�
 không vai trò nào có sẵn (ADMIN tick cho đúng người; `request:reassign` của phiếu đề xuất không mở quyền này). Người gọi vẫn
 phải xem được phiếu, nên thường cần thêm `expense:read:all`. Không đổi sang chính mình (người đổi không tự nhận lượt rồi tự
 duyệt khoản chi), không đổi sang người lập.
+
+**Bước theo quyền (V-26).** Bước "Kế toán kiểm" (`expense:review`), "Kế toán trưởng" (`expense:review:chief`), và mọi bước công
+ty cấu hình kiểu `PERMISSION`, chỉ người có đúng quyền đó hoặc ADMIN mới đồng ý, từ chối, trả lại được, và chỉ những người đó
+mới nhận được lượt khi chuyển lượt hay đổi người duyệt. Người giữ lượt mà thiếu quyền thì `canApprove`, `canReject`,
+`canReturn` là false, `canTransfer` vẫn true: web ẩn ba nút quyết định, chỉ để "Chuyển lượt" (và "Đổi người duyệt" khi
+`canReassign`). Ô chọn người nhận nên gợi ý người có quyền; chọn sai thì máy chủ trả 403 `EXPENSE_RECEIVER_PERMISSION_REQUIRED`
+kèm câu tiếng Việt, hiện nguyên câu đó. Bước Trưởng phòng, Giám đốc không theo quyền nên không đổi.
+
+**Người duyệt nghỉ việc (V-26).** Người đang giữ lượt nghỉ việc hoặc bị khoá thì lượt chuyển cho **người điều phối** (người có
+`expense:reassign`), không có ai thì cho ADMIN; trước V-26 là HR. Người nhận được thông báo `NAVIGATE_ONLY` "… cần bạn giao
+người duyệt" (không có nút duyệt nhanh), mở phiếu rồi đổi người duyệt. Ở bước theo quyền họ không bấm duyệt được (cờ như trên);
+ở bước Trưởng phòng, Giám đốc thì vẫn bấm được, đây là giới hạn đã biết. Dòng thời gian có dòng `REASSIGN` không người làm, ghi
+chú "Người duyệt đã nghỉ việc, hệ thống chuyển cho người điều phối để giao lại người duyệt".
 
 **Thu hồi:** `PATCH …/cancel`, không có body. Được khi phiếu bị trả lại, hoặc đang chờ duyệt mà chưa ai đồng ý ở vòng này.
 Phiếu nháp thì xoá bằng `DELETE`. Vẫn thu hồi được khi module ở chế độ chỉ xem; người đang giữ lượt nhận thông báo.
@@ -390,7 +403,8 @@ so như lựa chọn), `submitter.departmentId`, `submitter.role`. Không nhận
 phiên bản mới: phiếu đang chờ duyệt giữ chuỗi đã tính lúc gửi.
 
 **Thông báo:** `refType: 'expense_request'`, `refId` là id phiếu. Người tới lượt nhận thông báo `APPROVE_REJECT` (nút duyệt
-nhanh gọi `/v1/expense/requests/{id}/approve`, `/reject`); người lập nhận kết quả. Web mở `/tam-ung-thanh-toan?id={id}`, hộp
+nhanh gọi `/v1/expense/requests/{id}/approve`, `/reject`); người điều phối nhận lượt của người nghỉ việc nhận `NAVIGATE_ONLY`
+(V-26); người lập nhận kết quả. Web mở `/tam-ung-thanh-toan?id={id}`, hộp
 chờ duyệt ở `/tam-ung-thanh-toan?tab=cho-duyet`: màn hình V-12 phải nhận hai đường này. Nội dung ở
 `docs/notifications/notification-content-map.md`. Mobile chưa có màn hình thì mở danh sách thông báo như `refType` lạ khác.
 
@@ -401,6 +415,8 @@ chờ duyệt ở `/tam-ung-thanh-toan?tab=cho-duyet`: màn hình V-12 phải nh
 | Gửi phiếu đang chờ duyệt hoặc đã xong | 409 `EXPENSE_REQUEST_NOT_EDITABLE` |
 | Từ chối, trả lại, đổi người duyệt không ghi lý do | 400 `EXPENSE_NOTE_REQUIRED` |
 | Không giữ lượt ở bước hiện tại | 403 `REQUEST_NOT_ASSIGNEE` |
+| Giữ lượt nhưng thiếu quyền của bước theo quyền (đồng ý, từ chối, trả lại) | 403 `EXPENSE_STEP_PERMISSION_REQUIRED` |
+| Chuyển lượt, đổi người duyệt cho người thiếu quyền của bước theo quyền | 403 `EXPENSE_RECEIVER_PERMISSION_REQUIRED` |
 | Tự quyết phiếu của mình | 403 `REQUEST_SELF_APPROVE` |
 | `stepOrder` khác bước hiện tại, hoặc người khác vừa quyết định | 409 `REQUEST_NOT_PENDING` |
 | Quyết định khi phiếu không còn chờ duyệt | 409 `EXPENSE_REQUEST_NOT_PENDING` |
@@ -449,3 +465,4 @@ Nội dung giấy in:
 | 11/12/2026 | V-08 | Lập, sửa, xoá phiếu nháp tạm ứng và đề nghị thanh toán; dòng; chứng từ; số tiền bằng chữ; `GET /v1/me/expense/requests`, `/v1/expense/requests/*` |
 | 11/12/2026 | V-09 | Gửi, duyệt, trả lại, từ chối, duyệt thay, chuyển, đổi người duyệt, thu hồi; số hiệu `TU-`, `DNTT-`; ảnh chụp lần gửi và phần đổi; hộp chờ duyệt `GET /v1/me/expense/approvals`, khoá `expenseRequests`; luồng `GET/PUT /v1/expense/flows`; chi tiết thêm `currentStep`, `steps`, `timeline`, cờ `can*`; người được giao duyệt xem được phiếu; thông báo `refType: expense_request`; quyền mới `expense:reassign`, `GET /v1/me/expense/capabilities` thêm `reassign` |
 | 11/12/2026 | V-10 | Giấy in `GET /v1/expense/requests/:id/print.pdf`: người duyệt thật của vòng mới nhất, dấu chìm khi chưa duyệt xong, logo công ty |
+| 11/12/2026 | V-26 | Bước theo quyền: chỉ người có quyền hoặc ADMIN quyết định, nhận lượt; `canApprove`, `canReject`, `canReturn` tính thêm quyền của bước, `canTransfer` giữ theo người giữ lượt; 403 `EXPENSE_STEP_PERMISSION_REQUIRED`, `EXPENSE_RECEIVER_PERMISSION_REQUIRED`. Người duyệt nghỉ việc thì lượt về người điều phối (`expense:reassign`), không có thì ADMIN, thông báo `NAVIGATE_ONLY` |
