@@ -130,6 +130,8 @@ Foreground (app đang mở) → OS KHÔNG hiện noti → SDK fire onMessage()
 | `GENERAL_REQUEST_APPROVED` | `REQUEST` | `general_request` | Phiếu đề xuất duyệt xong |
 | `GENERAL_REQUEST_REJECTED` | `REQUEST` | `general_request` | Phiếu đề xuất bị từ chối |
 | `GENERAL_REQUEST_RETURNED`, `_CANCELLED`, `_COMMENTED`, `_CONSULT`, `_DUE_SOON`, `_OVERDUE` | `REQUEST` | `general_request` | Lô 4a, xem [general-requests.md](./general-requests.md) mục 9 và `fcm-notification-routing.json` |
+| `EXPENSE_REQUEST_PENDING` | `REQUEST` | `expense_request` | Phiếu tạm ứng, đề nghị thanh toán tới lượt duyệt (`APPROVE_REJECT`, endpoint `/v1/expense/requests/{id}/approve`, `/reject`) |
+| `EXPENSE_REQUEST_APPROVED`, `_REJECTED`, `_RETURNED`, `_CANCELLED`, `_DUE_SOON`, `_OVERDUE` | `REQUEST` | `expense_request` | Module EXPENSE (V-09), xem [expense.md](./expense.md) mục "Gửi, duyệt"; web mở `/tam-ung-thanh-toan?id={refId}` |
 | `TEST` | `EVENT` | `''` | Gọi từ admin qua `/v1/notifications/test-fcm` |
 
 Xem full enum: `prisma/schema.prisma → enum NotificationType`.
