@@ -3,8 +3,8 @@
 Cho web `nhan-su` và mobile. Thiết kế: `docs/modules/19-expense.md`. Phiếu yêu cầu: `docs/templates/expense/tam-ung-thanh-toan.md`.
 Kế hoạch từng việc: `docs/templates/expense/ke-hoach-trien-khai.md`. Mọi response bọc `{ success, data }` như các module khác.
 
-> **Module đang dựng.** Bản này có phần khung (V-04), danh mục khoản chi (V-07), lập phiếu nháp kèm chứng từ (V-08) và gửi,
-> duyệt qua engine phê duyệt (V-09). Chi tiền thêm dần ở các việc sau; mỗi lần thêm sẽ ghi vào mục "Nhật ký" cuối file. Web
+> **Module đang dựng.** Bản này có phần khung (V-04), danh mục khoản chi (V-07), lập phiếu nháp kèm chứng từ (V-08), gửi,
+> duyệt qua engine phê duyệt (V-09) và giấy in PDF (V-10). Chi tiền thêm dần ở các việc sau; mỗi lần thêm sẽ ghi vào mục "Nhật ký" cuối file. Web
 > **chưa cần làm màn hình** cho tới khi có bàn giao `_fe-prompt-expense-1.md` (V-12).
 
 ---
@@ -62,6 +62,7 @@ Lập, gửi, thu hồi phiếu của mình và duyệt bước được giao (t
 | PATCH | `/v1/expense/requests/:id/cancel` | Người lập | Thu hồi (cả khi module chỉ xem) |
 | GET | `/v1/expense/requests/:id/submissions` | JWT, xem được phiếu | Các lần gửi |
 | GET | `/v1/expense/requests/:id/submissions/:round` | JWT, xem được phiếu | Một lần gửi kèm phần đổi so với lần trước |
+| GET | `/v1/expense/requests/:id/print.pdf` | JWT, xem được phiếu | Giấy in PDF (V-10) |
 | GET | `/v1/me/expense/approvals` | JWT | Phiếu chờ tôi duyệt |
 | GET | `/v1/expense/flows` | `expense:config` | Luồng duyệt của ba loại phiếu |
 | PUT | `/v1/expense/flows/:kind` | `expense:config` | Lưu luồng duyệt một loại phiếu (phiên bản mới) |
@@ -412,6 +413,31 @@ chờ duyệt ở `/tam-ung-thanh-toan?tab=cho-duyet`: màn hình V-12 phải nh
 | Lưu luồng có `SUBMITTER_PICK` / sai cấu trúc / `expectedVersion` cũ | 400 `EXPENSE_FLOW_PICK_NOT_SUPPORTED` / 400 `APPROVAL_FLOW_INVALID` / 409 `APPROVAL_FLOW_CHANGED` |
 | Module chỉ xem | Xem 200; gửi, duyệt, chuyển, lưu luồng 403 `MODULE_READ_ONLY`; thu hồi vẫn được |
 
+### Giấy in (V-10)
+
+`GET /v1/expense/requests/:id/print.pdf` trả thẳng file PDF khổ A4, không bọc `{ success, data }`: `Content-Type:
+application/pdf`, `Content-Disposition: inline; filename="DNTT-0001-2026.pdf"` (dấu `/` của số hiệu thành `-`, nháp là
+`NHAP-<id>.pdf`), `Cache-Control: no-store`. Lỗi vẫn là JSON như các route khác. Phạm vi xem giống hệt chi tiết phiếu: nháp chỉ
+người lập in được, người khác nhận 404. Module chỉ xem vẫn in được. In không ghi nhật ký, không đổi gì trong database.
+
+Web gọi bằng `fetch` kèm token rồi mở blob ở tab mới (thẻ `<a href>` thường không gửi được token). Mobile tải về rồi mở bằng trình
+xem PDF của máy.
+
+Nội dung giấy in:
+
+- Logo và tên công ty. Logo chỉ in khi là PNG hoặc JPEG; logo WebP thì giấy in chỉ có tên.
+- Tiêu đề theo loại phiếu ("GIẤY ĐỀ NGHỊ TẠM ỨNG", "GIẤY ĐỀ NGHỊ THANH TOÁN"), số hiệu, số cũ nếu có, ngày gửi lần đầu (nháp
+  thì ngày lập).
+- Người đề nghị, phòng ban, danh mục, nội dung, thời hạn thanh toán, người nhận tiền, ngân hàng, số tài khoản; bảng dòng có tổng
+  và số tiền bằng chữ.
+- Quá trình duyệt của vòng mới nhất: mỗi bước ghi người **đã bấm** và thời điểm, kết quả kèm lý do. Duyệt thay theo uỷ quyền và
+  quản trị viên quyết định thay đều ghi rõ. Người cùng bước không cần duyệt nữa và lượt đã chuyển cho người khác không được in.
+  Bước đang chờ ghi người đang giữ lượt; bước sau ghi "Chưa tới lượt"; bước bỏ qua ghi lý do.
+- Ô ký: người đề nghị và mỗi bước một ô, in sẵn tên người đã đồng ý ở bước đó.
+- Phiếu chưa duyệt xong có dấu chìm chéo trang (NHÁP, ĐANG DUYỆT, CẦN BỔ SUNG, BỊ TỪ CHỐI, ĐÃ THU HỒI) và dòng "Phiếu chưa duyệt
+  xong, chưa dùng để chi". Phiếu đã duyệt không có dấu chìm.
+- Chân trang: giờ in, người in, số trang.
+
 ---
 
 ## 3. Nhật ký
@@ -422,3 +448,4 @@ chờ duyệt ở `/tam-ung-thanh-toan?tab=cho-duyet`: màn hình V-12 phải nh
 | 11/12/2026 | V-07 | `GET/POST /v1/expense/categories`, `PATCH /v1/expense/categories/:id`; 6 danh mục và 3 luồng duyệt mặc định có sẵn |
 | 11/12/2026 | V-08 | Lập, sửa, xoá phiếu nháp tạm ứng và đề nghị thanh toán; dòng; chứng từ; số tiền bằng chữ; `GET /v1/me/expense/requests`, `/v1/expense/requests/*` |
 | 11/12/2026 | V-09 | Gửi, duyệt, trả lại, từ chối, duyệt thay, chuyển, đổi người duyệt, thu hồi; số hiệu `TU-`, `DNTT-`; ảnh chụp lần gửi và phần đổi; hộp chờ duyệt `GET /v1/me/expense/approvals`, khoá `expenseRequests`; luồng `GET/PUT /v1/expense/flows`; chi tiết thêm `currentStep`, `steps`, `timeline`, cờ `can*`; người được giao duyệt xem được phiếu; thông báo `refType: expense_request`; quyền mới `expense:reassign`, `GET /v1/me/expense/capabilities` thêm `reassign` |
+| 11/12/2026 | V-10 | Giấy in `GET /v1/expense/requests/:id/print.pdf`: người duyệt thật của vòng mới nhất, dấu chìm khi chưa duyệt xong, logo công ty |
