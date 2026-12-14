@@ -12,7 +12,7 @@
 	import { useTasksService } from '~/services/tasks.service';
 	import { tasksReportTour } from '~/tours/tasks';
 	import type { TaskOverdueItem, TaskProgressCounts, TaskProgressReport, TaskReportPerson, TaskReportQuery } from '~/types/tasks.types';
-	import { PROGRESS_COLUMNS, downloadTaskBlob, pctText, shortDate, taskErrorInfo, vnToday, type ProgressColumn } from '~/utils/tasks.utils';
+	import { PROGRESS_COLUMNS, downloadTaskBlob, pctText, shortDate, taskErrorInfo, vnToday, type ProgressColumn, statusName } from '~/utils/tasks.utils';
 
 	/**
 	 * UI-06 Báo cáo công việc (F-10, F-18, RP-01, RP-02): tiến độ theo người trong khoảng ngày, việc quá
@@ -529,7 +529,7 @@
 								<td class="px-3 py-2">{{ shortDate(t.dueDate, today) }}</td>
 								<td class="px-3 py-2 text-gray-500">{{ shortDate(t.originalDueDate, today) }}</td>
 								<td class="px-3 py-2 text-right font-semibold text-rose-600">{{ t.daysOverdue }} ngày</td>
-								<td class="px-3 py-2"><TaskStatusBadge :status="t.status" :label="t.statusLabel" /></td>
+								<td class="px-3 py-2"><TaskStatusBadge :status="t.status" :label="statusName(t)" /></td>
 							</tr>
 						</tbody>
 					</table>

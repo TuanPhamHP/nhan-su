@@ -485,6 +485,7 @@
 			:empty-action="workspace.emptyAction"
 			@empty-action="onEmptyAction"
 			@changed="onWorkspaceChanged"
+			@workflow-changed="projectScope.refreshCounts()"
 		>
 			<template #filters-start>
 				<TaskScopeBar

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 	import { storeToRefs } from 'pinia';
 	import EmployeePicker, { type PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
+	import TaskWorkflowViewer from '~/components/modules/tasks/TaskWorkflowViewer.vue';
+	import type { TaskAction } from '~/types/tasks.types';
 	import { useAuthStore } from '~/stores/auth';
 	import { useDirectoryStore } from '~/stores/directory';
 	import { taskPickablePeople } from '~/utils/people-picker';
@@ -23,8 +25,27 @@
 	 * Bấm Huỷ hay Esc thì trả `null`, nơi gọi để thẻ về chỗ cũ. Vùng `aria-live` cuối file đọc câu
 	 * tiếng Việt sau mỗi lần chuyển cho trình đọc màn hình.
 	 */
-	const { dialog, liveMessage } = useTaskActions();
+	const { dialog, liveMessage, workflowView, closeWorkflow } = useTaskActions();
 	const directoryStore = useDirectoryStore();
+	/** Hộp chọn bước: bước đang chọn. */
+	const picked = ref<number | null>(null);
+
+	/** Thao tác cũ tương ứng của hộp chuyển trạng thái, để chọn câu hỏi. */
+	const reqAction = computed<TaskAction | null>(() => (dialog.value?.kind === 'transition' ? dialog.value.action : null));
+	/** Bước của quy trình người dùng bấm (null khi kéo thẻ ở máy chủ cũ). */
+	const reqTransition = computed(() => (dialog.value?.kind === 'transition' ? (dialog.value.transition ?? null) : null));
+	/** Ô điểm chất lượng: bước có `needsScore`, hay thao tác Nghiệm thu cũ. */
+	const showScore = computed(() => {
+		if (dialog.value?.kind !== 'transition') return false;
+		return reqTransition.value ? reqTransition.value.needsScore : reqAction.value === 'accept';
+	});
+	/** Bước bắt lý do: theo `needsReason` của bước, không có bước thì theo thao tác cũ. */
+	const transitionNeedsReason = computed(() => {
+		const req = dialog.value;
+		if (req?.kind !== 'transition') return false;
+		if (req.transition) return req.transition.needsReason;
+		return !!req.needsReason || (!!req.action && actionNeedsReason(req.action));
+	});
 	const { employees, departments } = storeToRefs(directoryStore);
 
 	const reason = ref('');
@@ -43,6 +64,7 @@
 		quality.value = null;
 		hoverQuality.value = null;
 		touched.value = false;
+		picked.value = null;
 		dueDate.value = req?.kind === 'due' ? (req.presetDate ?? req.task.dueDate ?? undefined) : undefined;
 		assignee.value = req?.kind === 'reassign' ? [req.task.assignee.id] : [];
 		reviewer.value = req?.kind === 'reassign' ? [req.task.reviewer.id] : [];
@@ -63,7 +85,9 @@
 		if (req.kind === 'requestDue') return `Xin dời hạn ${req.task.code}`;
 		if (req.kind === 'rejectDue') return `Không duyệt dời hạn ${req.task.code}`;
 		if (req.kind === 'confirmChild') return `Thêm việc con vào ${req.task.code}`;
-		return `${ACTION_LABELS[req.action]} ${req.task.code}`;
+		if (req.kind === 'chooseTransition') return `Chuyển ${req.task.code} sang ${req.targetName}`;
+		if (req.transition) return `${req.transition.name} ${req.task.code}`;
+		return `${req.action ? ACTION_LABELS[req.action] : 'Chuyển trạng thái'} ${req.task.code}`;
 	});
 
 	/** Việc chưa có hạn: hộp Đổi hạn thành Đặt hạn, lý do không bắt buộc (bridge mục 25). */
@@ -74,7 +98,7 @@
 		const req = dialog.value;
 		if (!req) return false;
 		if (req.kind === 'due' || req.kind === 'requestDue' || req.kind === 'reassign' || req.kind === 'rejectDue') return true;
-		return req.kind === 'transition' && actionNeedsReason(req.action);
+		return transitionNeedsReason.value;
 	});
 
 	const needsReason = computed(() => {
@@ -82,7 +106,7 @@
 		if (!req) return false;
 		if (req.kind === 'due') return !firstDue.value;
 		if (req.kind === 'requestDue') return true;
-		return req.kind === 'transition' && actionNeedsReason(req.action);
+		return transitionNeedsReason.value;
 	});
 
 	const reasonLabel = computed(() => {
@@ -94,13 +118,15 @@
 		if (req?.kind !== 'transition') return '';
 		if (req.action === 'return') return 'Lý do trả lại';
 		if (req.action === 'reopen') return 'Lý do mở lại';
-		return 'Lý do huỷ';
+		if (req.action === 'cancel') return 'Lý do huỷ';
+		return 'Lý do';
 	});
 
 	const reasonHint = computed(() => {
 		const req = dialog.value;
 		if (req?.kind === 'transition' && req.action === 'return') return 'Người thực hiện đọc câu này để sửa, nên ghi rõ cần sửa chỗ nào.';
 		if (req?.kind === 'transition' && req.action === 'cancel') return 'Việc phụ chưa xong cũng bị huỷ theo cùng lý do.';
+		if (req?.kind === 'transition' && req.transition) return `Bước "${req.transition.name}" cần ghi lý do, lý do lưu vào lịch sử của việc.`;
 		if (req?.kind === 'due') return firstDue.value ? 'Đặt hạn lần đầu không tính là đổi hạn.' : 'Hạn nộp ban đầu vẫn được giữ để xem lại sau.';
 		if (req?.kind === 'requestDue') return `${req.task.assigner.fullName} sẽ nhận phiếu và duyệt hoặc không duyệt.`;
 		if (req?.kind === 'reassign') return 'Người đang làm sẽ nhận thông báo kèm lý do này.';
@@ -113,7 +139,7 @@
 	/** Bắt đầu, báo xong, nghiệm thu khi việc còn phải chờ việc khác chưa xong: chỉ hỏi lại, không chặn. */
 	const blockerWarning = computed(() => {
 		const req = dialog.value;
-		if (req?.kind !== 'transition') return '';
+		if (req?.kind !== 'transition' || !req.action) return '';
 		const open = req.task.dependencies?.openBlockers ?? [];
 		return needsBlockerWarning(req.action, open) ? blockerWarningText(open) : '';
 	});
@@ -121,16 +147,20 @@
 	/** Báo xong, Đóng việc khi còn mục chưa tick: câu hỏi lại, API không chặn. */
 	const checklistWarning = computed(() => {
 		const req = dialog.value;
-		if (req?.kind !== 'transition' || !needsChecklistWarning(req.action, req.task.checklist)) return '';
+		if (req?.kind !== 'transition' || !req.action || !needsChecklistWarning(req.action, req.task.checklist)) return '';
 		const { total } = req.task.checklist;
-		const verb = req.action === 'self_close' ? 'Vẫn đóng việc?' : 'Vẫn báo xong?';
+		const verb = req.transition
+			? `Vẫn bấm ${req.transition.name}?`
+			: req.action === 'self_close'
+				? 'Vẫn đóng việc?'
+				: 'Vẫn báo xong?';
 		return `Còn ${checklistLeft(req.task.checklist)}/${total} mục kiểm tra chưa xong. ${verb}`;
 	});
 
 	/** Nghiệm thu: chỉ nhắc, không chặn. */
 	const acceptChecklistNote = computed(() => {
 		const req = dialog.value;
-		if (req?.kind !== 'transition' || req.action !== 'accept') return '';
+		if (req?.kind !== 'transition' || !showScore.value) return '';
 		const left = checklistLeft(req.task.checklist);
 		return left ? `Còn ${left} mục kiểm tra chưa tick.` : '';
 	});
@@ -176,6 +206,12 @@
 		touched.value = true;
 		if (reasonError.value || dueError.value) return;
 		if (req.kind === 'reassign' && !assignee.value[0]) return;
+		if (req.kind === 'chooseTransition') {
+			if (!picked.value) return;
+			dialog.value = null;
+			req.resolve({ transitionId: picked.value });
+			return;
+		}
 		dialog.value = null;
 		req.resolve({
 			reason: reason.value.trim() || undefined,
@@ -215,7 +251,9 @@
 		if (req.kind === 'requestDue') return 'Gửi xin dời hạn';
 		if (req.kind === 'rejectDue') return 'Không duyệt';
 		if (req.kind === 'confirmChild') return 'Vẫn thêm';
-		return ACTION_LABELS[req.action];
+		if (req.kind === 'chooseTransition') return 'Tiếp tục';
+		if (req.transition) return req.transition.name;
+		return req.action ? ACTION_LABELS[req.action] : 'Chuyển';
 	});
 
 	const confirmVariant = computed(() => {
@@ -223,6 +261,9 @@
 		if (req?.kind === 'rejectDue') return 'danger';
 		return req?.kind === 'transition' && (req.action === 'cancel' || req.action === 'return') ? 'danger' : 'primary';
 	});
+
+	/** Esc trong hộp Xem quy trình: đóng hộp đó, không đóng hộp khác hay khung việc. */
+	useEscapeLayer(() => !!workflowView.value && !dialog.value, closeWorkflow);
 
 	const today = vnToday();
 </script>
@@ -285,8 +326,37 @@
 						xong. Bạn vẫn thêm?
 					</p>
 
-					<!-- Nghiệm thu: điểm chất lượng tuỳ chọn, năm nút như phiếu KPI. -->
-					<div v-if="dialog.kind === 'transition' && dialog.action === 'accept'" class="space-y-2">
+					<!-- Nhiều bước sang cùng cột (409 TASK_TRANSITION_AMBIGUOUS, bridge mục 34.3): chọn một bước. -->
+					<fieldset v-if="dialog.kind === 'chooseTransition'" class="space-y-2" data-testid="task-dialog-choose-transition">
+						<legend class="mb-2 text-sm text-gray-700 dark:text-gray-300">
+							Có {{ dialog.options.length }} bước đưa việc sang {{ dialog.targetName }}. Bạn chọn bước muốn bấm.
+						</legend>
+						<label
+							v-for="(o, i) in dialog.options"
+							:key="o.id"
+							class="flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors"
+							:class="
+								picked === o.id
+									? 'border-brand-500 bg-brand-50 text-brand-900 dark:bg-brand-900/30 dark:text-brand-100'
+									: 'border-gray-200 text-gray-800 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800'
+							"
+						>
+							<input
+								v-model="picked"
+								type="radio"
+								name="task-dialog-transition"
+								:value="o.id"
+								:data-autofocus="i === 0 ? '' : undefined"
+								class="h-4 w-4 text-brand-600 focus:ring-brand-500"
+								:data-testid="`task-dialog-transition-${o.id}`"
+							/>
+							<span class="font-medium">{{ o.name }}</span>
+						</label>
+						<p v-if="touched && !picked" class="text-xs text-rose-600 dark:text-rose-400">Chọn một bước</p>
+					</fieldset>
+
+					<!-- Nghiệm thu, hay bước có ô điểm: điểm chất lượng tuỳ chọn, năm nút như phiếu KPI. -->
+					<div v-if="dialog.kind === 'transition' && showScore" class="space-y-2">
 						<p
 							v-if="acceptChecklistNote"
 							class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/20 dark:text-amber-200"
@@ -433,5 +503,12 @@
 			</div>
 		</div>
 		<div class="sr-only" aria-live="polite" role="status">{{ liveMessage }}</div>
+		<TaskWorkflowViewer
+			v-if="workflowView"
+			:key="`${workflowView.workflowId}-${workflowView.task?.id ?? 0}`"
+			:workflow-id="workflowView.workflowId"
+			:task="workflowView.task"
+			@close="closeWorkflow"
+		/>
 	</Teleport>
 </template>

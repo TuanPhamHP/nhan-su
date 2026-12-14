@@ -2,7 +2,7 @@
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
 	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskListItem, TaskProgressMetric, TaskReportQuery } from '~/types/tasks.types';
-	import { shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
+	import { shortDate, taskErrorInfo, vnToday, statusName } from '~/utils/tasks.utils';
 
 	/**
 	 * Bấm một ô số trên báo cáo tiến độ (T-13): mở đúng các việc làm nên con số đó, bằng
@@ -100,7 +100,7 @@
 										· {{ t.points == null ? 'chưa có điểm' : `${t.points} điểm` }}<template v-if="t.qualityScore"> · {{ t.qualityScore }} sao</template>
 									</span>
 								</span>
-								<TaskStatusBadge :status="t.status" :label="t.statusLabel" />
+								<TaskStatusBadge :status="t.status" :label="statusName(t)" />
 							</button>
 						</li>
 					</ul>

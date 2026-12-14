@@ -3,7 +3,7 @@
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
 	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskListItem, TaskRecurrence } from '~/types/tasks.types';
-	import { WEEKDAY_LABELS, recurrenceText, shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
+	import { WEEKDAY_LABELS, recurrenceText, shortDate, taskErrorInfo, vnToday, statusName } from '~/utils/tasks.utils';
 
 	/**
 	 * Khung chi tiết một việc định kỳ: quy tắc, năm hạn sắp tới máy chủ tính (ngày 31 ở tháng ngắn ra
@@ -133,7 +133,7 @@
 								<button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800" @click="emit('openTask', t.code)">
 									<span class="text-xs font-semibold text-gray-500">{{ t.code }}</span>
 									<span class="min-w-0 flex-1 truncate">hạn nộp {{ shortDate(t.dueDate, today) }}</span>
-									<TaskStatusBadge :status="t.status" :label="t.statusLabel" />
+									<TaskStatusBadge :status="t.status" :label="statusName(t)" />
 								</button>
 							</li>
 						</ul>

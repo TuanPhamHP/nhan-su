@@ -380,13 +380,35 @@
 		return null;
 	}
 
+	/** Loại dòng đổi trạng thái: hiện "TESTING → RE-OPEN (Fail on test)" (bridge mục 34.6). */
+	const STATUS_EVENTS = new Set<TaskEvent['type']>(['STATUS_CHANGED', 'SUBMITTED', 'ACCEPTED', 'RETURNED', 'REOPENED', 'CANCELLED', 'WITHDRAWN']);
+
+	/**
+	 * Tên trạng thái quy trình hai đầu kèm tên bước: "TESTING → RE-OPEN (Fail on test)". Việc cũ trước quy trình tuỳ biến
+	 * có `fromName`, `toName` là nhãn nhóm; bước do hệ thống tự chuyển không có tên bước.
+	 */
+	function statusMove(e: TaskEvent): string {
+		if (!STATUS_EVENTS.has(e.type)) return '';
+		const from = e.fromName ?? e.fromStatusLabel;
+		const to = e.toName ?? e.toStatusLabel;
+		if (!from || !to) return '';
+		return `${from} → ${to}${e.transitionName ? ` (${e.transitionName})` : ''}`;
+	}
+
 	function eventDetail(e: TaskEvent): string {
+		const move = statusMove(e);
+		const rest = eventDetailBase(e, !!move);
+		return [move, rest].filter(Boolean).join('. ');
+	}
+
+	/** `hasMove`: đã ghi hai đầu trạng thái, bỏ câu "từ … sang …", "việc về Đang làm" cho khỏi lặp. */
+	function eventDetailBase(e: TaskEvent, hasMove: boolean): string {
 		const p = (e.payload ?? {}) as Record<string, unknown>;
 		const rawReason = splitAgentMark(typeof p.reason === 'string' ? p.reason : '');
 		const reason = rawReason.viaAgent ? `${rawReason.text} (soạn qua Trợ lý AI)` : rawReason.text;
 		switch (e.type) {
 			case 'WITHDRAWN':
-				return 'việc về Đang làm';
+				return hasMove ? '' : 'việc về Đang làm';
 			case 'DUE_REQUESTED':
 				return `xin dời hạn sang ${shortDate(String(p.to ?? ''), today)}${reason ? `. Lý do: ${reason}` : ''}`;
 			case 'DUE_REQUEST_DECIDED': {
@@ -419,7 +441,7 @@
 			case 'ATTACHMENT_REMOVED':
 				return typeof p.fileName === 'string' ? p.fileName : '';
 			default:
-				if (e.fromStatusLabel && e.toStatusLabel) return `từ ${e.fromStatusLabel} sang ${e.toStatusLabel}`;
+				if (!hasMove && e.fromStatusLabel && e.toStatusLabel) return `từ ${e.fromStatusLabel} sang ${e.toStatusLabel}`;
 				return '';
 		}
 	}

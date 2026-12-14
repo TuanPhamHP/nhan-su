@@ -512,6 +512,15 @@ export const APP_MODULES: AppScreensDef[] = [
 				scope: 'personal',
 			},
 			{
+				// Quy trình tuỳ biến (bridge tasks mục 34): ai dùng module cũng xem được; tạo, sửa, cất cần
+				// `task-workflow:manage` (trang tự ẩn nút theo `canManage` của máy chủ).
+				label: 'Quy trình',
+				route: '/cong-viec/quy-trinh',
+				icon: 'M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5',
+				module: 'TASKS',
+				scope: 'personal',
+			},
+			{
 				// Lô 2 (UI-07): ai cũng đặt được việc định kỳ, người đặt là người giao.
 				label: 'Việc định kỳ',
 				route: '/cong-viec/dinh-ky',

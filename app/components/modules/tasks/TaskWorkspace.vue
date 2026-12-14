@@ -71,7 +71,12 @@
 			wipLimits: null,
 		},
 	);
-	const emit = defineEmits<{ emptyAction: []; changed: [] }>();
+	const emit = defineEmits<{
+		emptyAction: [];
+		changed: [];
+		/** Quy trình của dự án vừa đổi (socket): trang chứa tải lại dự án để giới hạn thẻ, tên quy trình theo bản mới. */
+		workflowChanged: [];
+	}>();
 
 	const service = useTasksService();
 	const panel = useTaskPanel();
@@ -191,6 +196,12 @@
 					if (timer) clearTimeout(timer);
 					timer = setTimeout(() => load(false, true), 600);
 				},
+				onWorkflowChanged: e => {
+					if (props.realtimeProjectId && e.projectId && e.projectId !== props.realtimeProjectId) return;
+					if (timer) clearTimeout(timer);
+					timer = setTimeout(() => load(false, true), 300);
+					emit('workflowChanged');
+				},
 			},
 			props.realtimeProjectId,
 		);
@@ -202,7 +213,14 @@
 
 	/** Trường làm đổi số đếm, tóm tắt của trang chứa (số việc theo trạng thái, theo người, quá hạn). */
 	function affectsSummary(old: TaskListItem | undefined, t: TaskDetail) {
-		return !old || old.status !== t.status || old.assignee.id !== t.assignee.id || old.dueDate !== t.dueDate || old.points !== t.points;
+		return (
+			!old ||
+			old.status !== t.status ||
+			old.workflowStatus?.id !== t.workflowStatus?.id ||
+			old.assignee.id !== t.assignee.id ||
+			old.dueDate !== t.dueDate ||
+			old.points !== t.points
+		);
 	}
 	function onChanged(t: TaskDetail) {
 		const old = shownRow(t.id);

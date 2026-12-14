@@ -3,7 +3,7 @@
 	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskListItem, TaskSprint, TaskSprintCloseResult, TaskSprintMoveTo } from '~/types/tasks.types';
 	import { timelineAddDays } from '~/utils/task-timeline';
-	import { shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
+	import { shortDate, taskErrorInfo, vnToday, statusName } from '~/utils/tasks.utils';
 
 	/**
 	 * Hộp Đóng đợt (mục 9.2): liệt kê việc chưa xong (kể cả Chờ nghiệm thu, vì chưa nghiệm thu là chưa
@@ -127,7 +127,7 @@
 								<li v-for="t in open" :key="t.id" class="flex items-center gap-2 px-3 py-2 text-sm">
 									<span class="text-xs font-semibold text-gray-500">{{ t.code }}</span>
 									<span class="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">{{ t.title }}</span>
-									<TaskStatusBadge :status="t.status" :label="t.statusLabel" />
+									<TaskStatusBadge :status="t.status" :label="statusName(t)" />
 								</li>
 							</ul>
 

@@ -1,6 +1,6 @@
 import type { Socket } from 'socket.io-client';
 import { useSocket } from './useSocket';
-import type { TaskChangedEvent, TaskCommentEvent } from '~/types/tasks.types';
+import type { TaskChangedEvent, TaskCommentEvent, TaskWorkflowChangedEvent } from '~/types/tasks.types';
 
 /**
  * Kênh thời gian thực `/tasks` (`docs/realtime-websocket.md` mục 2). Sự kiện chỉ mang id, số hiệu,
@@ -27,6 +27,11 @@ function ensureBound(s: Socket) {
 export interface TaskRealtimeHandlers {
 	onTaskChanged?: (event: TaskChangedEvent) => void;
 	onComment?: (event: TaskCommentEvent) => void;
+	/**
+	 * Quy trình của dự án vừa được sửa hay đổi (`task.workflow.changed`, bridge mục 34.6): cột bảng việc, bước của việc
+	 * đã khác, tải lại. Chỉ gửi tới phòng dự án.
+	 */
+	onWorkflowChanged?: (event: TaskWorkflowChangedEvent) => void;
 }
 
 export function useTaskRealtime() {
@@ -52,11 +57,14 @@ export function useTaskRealtime() {
 		}
 		const changed = handlers.onTaskChanged ?? null;
 		const comment = handlers.onComment ?? null;
+		const workflow = handlers.onWorkflowChanged ?? null;
 		if (changed) s.on('task.changed', changed);
 		if (comment) s.on('task.comment', comment);
+		if (workflow) s.on('task.workflow.changed', workflow);
 		return () => {
 			if (changed) s.off('task.changed', changed);
 			if (comment) s.off('task.comment', comment);
+			if (workflow) s.off('task.workflow.changed', workflow);
 			if (projectId) {
 				const left = (activeProjects.get(projectId) ?? 1) - 1;
 				if (left <= 0) {

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-	import type { TaskDetail, TaskListItem, TaskStatus } from '~/types/tasks.types';
-	import { BOARD_STATUSES, STATUS_LABELS, primaryActions } from '~/utils/tasks.utils';
+	import type { TaskDetail, TaskListItem, TaskTransitionOption } from '~/types/tasks.types';
+	import { STATUS_TONE, transitionLabel } from '~/utils/tasks.utils';
 
 	/**
 	 * Menu ba chấm của một việc, cũng mở bằng chuột phải. Đây là cách làm thay cho kéo thả
-	 * (WCAG 2.5.7): mọi chuyển cột, đổi thứ tự, đổi hạn đều có ở đây.
+	 * (WCAG 2.5.7): mọi chuyển trạng thái, đổi thứ tự, đổi hạn đều có ở đây.
 	 *
-	 * Cột không chuyển tới được vẫn hiện, mờ, kèm câu lý do máy chủ trả trong `columnRules`, để người
-	 * dùng biết vì sao và phải nhờ ai (T-04: người thực hiện thấy vì sao không có Nghiệm thu).
+	 * Chuyển trạng thái là các bước của quy trình người xem bấm được ngay (`transitions`, bridge mục 34.2), ghi
+	 * "tên bước → trạng thái đích" như nút trạng thái. Bước có trên quy trình mà người xem không bấm được thì hiện mờ kèm câu
+	 * lý do máy chủ trả trong `statusRules` (T-04: người thực hiện thấy vì sao không có Nghiệm thu). Cuối là "Xem quy trình".
 	 */
 	const props = defineProps<{
 		task: TaskListItem;
@@ -15,18 +16,15 @@
 		reorder?: boolean;
 		/** Nút nhỏ (thẻ bảng việc) hay vừa (dòng danh sách). */
 		compact?: boolean;
-		/**
-		 * Số nút thao tác chính đang bày cạnh menu (dòng Việc của tôi 1, đầu khung chi tiết 2). Dòng chuyển
-		 * trạng thái trùng các nút đó ("Chuyển sang Chờ nghiệm thu" khi đã có Báo xong) không hiện lại.
-		 */
-		primaryShown?: number;
+		/** Bước đang bày thành nút chính cạnh menu (đầu khung chi tiết): không hiện lại trong menu. */
+		hideTransitionIds?: number[];
 		/** Menu nằm trong khung chi tiết của chính việc này: bỏ dòng "Mở việc". */
 		inDetail?: boolean;
 	}>();
 
 	const emit = defineEmits<{
 		open: [];
-		status: [status: TaskStatus];
+		transition: [tr: TaskTransitionOption];
 		moveTop: [];
 		moveBottom: [];
 		changeDue: [];
@@ -50,27 +48,35 @@
 	interface MenuEntry {
 		key: string;
 		label: string;
+		/** Trạng thái đích của bước, hiện thành nhãn màu theo nhóm sau mũi tên. */
+		to?: TaskTransitionOption['to'];
 		disabled?: boolean;
 		reason?: string | null;
 		danger?: boolean;
 		run?: () => void;
 	}
 
-	const shownActions = computed(() => (props.primaryShown ? primaryActions(props.task.allowedActions, props.primaryShown) : []));
+	/** Mã lỗi trong `statusRules` cho biết bước có trên quy trình nhưng người xem không bấm được: hiện mờ kèm lý do. */
+	const EXPLAIN_CODES = new Set(['TASK_ACTION_NOT_ALLOWED', 'TASK_SUBTASKS_OPEN', 'TASK_PARENT_CLOSED']);
 
-	const statusEntries = computed<MenuEntry[]>(() =>
-		BOARD_STATUSES.filter(s => s !== props.task.status)
-			.filter(s => {
-				const action = props.task.columnRules[s]?.action;
-				return !(props.task.columnRules[s]?.allowed && action && shownActions.value.includes(action));
-			})
-			.map(s => {
-			const rule = props.task.columnRules[s];
-			const label = s === 'CANCELLED' ? 'Huỷ việc' : `Chuyển sang ${STATUS_LABELS[s]}`;
-			if (rule?.allowed) return { key: `s-${s}`, label, danger: s === 'CANCELLED', run: () => emit('status', s) };
-			return { key: `s-${s}`, label, disabled: true, reason: rule?.reason ?? 'Không chuyển được từ trạng thái hiện tại.' };
-		}),
-	);
+	const statusEntries = computed<MenuEntry[]>(() => {
+		const hidden = new Set(props.hideTransitionIds ?? []);
+		const list: MenuEntry[] = (props.task.transitions ?? [])
+			.filter(tr => !hidden.has(tr.id))
+			.map(tr => ({
+				key: `t-${tr.id}`,
+				label: transitionLabel(tr).name,
+				to: tr.to,
+				danger: tr.to.category === 'CANCELLED',
+				run: () => emit('transition', tr),
+			}));
+		const reasons = new Set<string>();
+		for (const rule of Object.values(props.task.statusRules ?? {})) {
+			if (!rule.allowed && rule.reason && rule.code && EXPLAIN_CODES.has(rule.code)) reasons.add(rule.reason);
+		}
+		for (const reason of reasons) list.push({ key: `r-${reason}`, label: '', disabled: true, reason });
+		return list;
+	});
 
 	const otherEntries = computed<MenuEntry[]>(() => {
 		const list: MenuEntry[] = [];
@@ -200,6 +206,7 @@
 				Sao chép đường dẫn
 			</button>
 			<div class="my-1 border-t border-gray-100 dark:border-gray-800" />
+			<p v-if="statusEntries.some(e => !e.disabled)" class="px-3 pb-0.5 pt-1 text-xs font-medium text-gray-500 dark:text-gray-400">Chuyển sang</p>
 			<button
 				v-for="entry in statusEntries"
 				:key="entry.key"
@@ -211,12 +218,26 @@
 					entry.disabled ? 'cursor-not-allowed opacity-60' : '',
 					entry.danger ? 'text-rose-600 dark:text-rose-400' : '',
 				]"
+				:data-testid="entry.disabled ? 'task-menu-reason' : `task-menu-${entry.key}`"
 				@click="pick(entry)"
 			>
-				<span class="block">{{ entry.label }}</span>
-				<span v-if="entry.reason" class="mt-0.5 block text-xs font-normal leading-snug text-gray-500 dark:text-gray-400">
+				<span v-if="entry.to" class="flex items-center gap-1.5">
+					<span v-if="entry.label" class="min-w-0 truncate">{{ entry.label }}</span>
+					<Icon name="heroicons:arrow-right" class="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />
+					<span
+						class="inline-flex h-5 shrink-0 items-center rounded px-1.5 text-[11px] font-semibold ring-1 ring-inset"
+						:class="STATUS_TONE[entry.to.category].badge"
+					>
+						{{ entry.to.name }}
+					</span>
+				</span>
+				<span v-else-if="entry.label" class="block">{{ entry.label }}</span>
+				<span v-if="entry.reason" class="block text-xs font-normal leading-snug text-gray-500 dark:text-gray-400" :class="entry.label ? 'mt-0.5' : ''">
 					{{ entry.reason }}
 				</span>
+			</button>
+			<button type="button" role="menuitem" :class="ITEM" data-testid="task-menu-view-workflow" @click="pick({ key: 'wf', label: '', run: () => actions.viewWorkflow(task) })">
+				Xem quy trình
 			</button>
 			<template v-if="otherEntries.length">
 				<div class="my-1 border-t border-gray-100 dark:border-gray-800" />

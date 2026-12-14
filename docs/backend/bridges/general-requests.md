@@ -20,6 +20,8 @@ Thiết kế ở `docs/modules/16-approval.md` mục "Đợt làm chặt". Thay 
 | Trường dùng làm điều kiện để trống | Điều kiện không khớp, bước bị bỏ qua | **Giữ bước** (thà hỏi thêm một người còn hơn bỏ qua Giám đốc). Xem trước cũng hiện bước đó. Riêng `submitter.departmentId` trống (chưa thuộc phòng nào) vẫn so như thường |
 | Kiểu người duyệt | 6 kiểu | Thêm `PERMISSION`: mọi người đang làm việc có một mã quyền, kể cả ADMIN |
 | `PATCH /:id/reassign` trên phiếu của chính mình | Được | 403 `REQUEST_SELF_REASSIGN`; `canReassign` là false với người gửi |
+| `PATCH /:id/reassign` đổi sang chính người đang đổi (**đổi hành vi 11/12/2026**) | Được: người có `request:reassign` tự nhận lượt rồi tự duyệt | 400 `REQUEST_REASSIGN_TO_SELF` |
+| `PATCH /:id/reassign` đổi sang người gửi (**đổi mã lỗi 11/12/2026**) | 400 `REQUEST_SELF_APPROVER` từ engine | 400 `REQUEST_REASSIGN_TO_SUBMITTER`, báo trước khi chạm engine |
 | Ghi chú bắt buộc (trả lại, duyệt thay, đổi người duyệt) | Kiểm độ dài trước khi bỏ khoảng trắng | Chuỗi toàn khoảng trắng → 400 `REQUEST_NOTE_REQUIRED` |
 | Người gửi nằm trong chuỗi của chính mình (chỉ có ở phiếu chuyển sang từ trước lô 4a) | Tự duyệt được | 403 `REQUEST_SELF_APPROVE` |
 | ADMIN duyệt thay bước không còn ai giữ lượt | 403 | Được, để phiếu cũ không kẹt |
@@ -93,7 +95,7 @@ Bộ lọc chung (query): `page`, `limit` (≤100), `status`, `templateId`, `emp
 | PATCH | `/:id/return` | Người đang giữ lượt | `{ note, stepOrder? }` → `RETURNED` |
 | PATCH | `/:id/transfer` | Người đang giữ lượt | `{ toEmployeeId, note? }`. Không chuyển cho người gửi, cho mình, người đã nghỉ |
 | PATCH | `/:id/override` | Chỉ ADMIN | `{ decision: APPROVE\|REJECT\|RETURN, note (≥5 ký tự), stepOrder? }`. Không với phiếu của mình |
-| PATCH | `/:id/reassign` | Quyền `request:reassign` (HR), không phải người gửi | `{ fromEmployeeId, toEmployeeId, note }` đổi người duyệt ở mọi bước còn mở. Phiếu của chính mình → 403 `REQUEST_SELF_REASSIGN` |
+| PATCH | `/:id/reassign` | Quyền `request:reassign` (HR), không phải người gửi | `{ fromEmployeeId, toEmployeeId, note }` đổi người duyệt ở mọi bước còn mở. Phiếu của chính mình → 403 `REQUEST_SELF_REASSIGN`; `toEmployeeId` là chính mình → 400 `REQUEST_REASSIGN_TO_SELF`, là người gửi → 400 `REQUEST_REASSIGN_TO_SUBMITTER`. Ô chọn người nhận nên bỏ sẵn hai người này |
 | PATCH | `/:id/cancel` | Người gửi | Thu hồi: nháp, cần bổ sung, hoặc chờ duyệt **khi chưa ai đồng ý ở vòng này** |
 | POST | `/:id/print` | Người xem được, phiếu `APPROVED` | Tăng `printCount`, trả `printTemplate`, `printFields` của bản chụp lúc gửi (mục 7) |
 | GET | `/:id/comments` | Người xem được | |
@@ -350,6 +352,8 @@ Có thể chèn số hiệu `code` vào đầu bản in. `printTemplate` null �
 | `REQUEST_OVERRIDE_FORBIDDEN` | 403 | Không phải ADMIN mà gọi `/override` |
 | `REQUEST_SELF_OVERRIDE` | 403 | ADMIN duyệt thay phiếu của mình |
 | `REQUEST_SELF_REASSIGN` | 403 | Đổi người duyệt trên phiếu của chính mình |
+| `REQUEST_REASSIGN_TO_SELF` | 400 | Đổi người duyệt sang chính người đang đổi (từ 11/12/2026) |
+| `REQUEST_REASSIGN_TO_SUBMITTER` | 400 | Đổi người duyệt sang người gửi (từ 11/12/2026; trước đó là `REQUEST_SELF_APPROVER`) |
 | `REQUEST_SELF_APPROVE` | 403 | Người gửi bấm duyệt phiếu của mình (phiếu cũ có người gửi trong chuỗi) |
 | `REQUEST_CONSULT_FORBIDDEN` | 403 | Mời ý kiến khi không phải người gửi hoặc người đang duyệt, hoặc phiếu không chờ duyệt |
 | `REQUEST_FIELDS_INVALID` | 400 | Giá trị sai kiểu, thiếu trường bắt buộc, key lạ. `message` nối các câu, `error.errors[]` từng câu |
