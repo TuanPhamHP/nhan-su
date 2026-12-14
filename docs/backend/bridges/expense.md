@@ -414,7 +414,12 @@ xác nhận trước khi gửi, câu như "Phiếu sẽ quay lại duyệt từ 
 lập nộp lại như thường. Lỗi: 400 `EXPENSE_BENEFICIARY_UNCHANGED` (bốn ô y như cũ), 403 `EXPENSE_BENEFICIARY_SELF_EDIT` (phiếu
 của chính mình), 409 `EXPENSE_BENEFICIARY_NOT_EDITABLE` (đề nghị thanh toán, phiếu từ chối, đã thu hồi); hiện nguyên câu máy
 chủ trả. Người lập nhận thông báo `NAVIGATE_ONLY` "Kế toán đã sửa tài khoản nhận tiền" (type
-`EXPENSE_REQUEST_BENEFICIARY_CHANGED`), kèm email và push; thông báo không có số tài khoản.
+`EXPENSE_REQUEST_BENEFICIARY_CHANGED`), kèm email và push; thông báo ghi ngân hàng mới và 4 số cuối tài khoản dạng `****1234`,
+không bao giờ có số đầy đủ (V-25b).
+
+Dòng thời gian của vòng mới (V-25b): ngay trước dòng `RESUBMIT` ("Nộp lại", đứng tên người lập) có một dòng `action: 'AMEND'`,
+`actionLabel: 'Sửa phiếu'`, `actor` là kế toán, `note` là "{kế toán} sửa tài khoản: {lý do} → duyệt lại từ đầu". Web hiện như
+các dòng khác (người làm, nhãn, ghi chú); không cần xử lý riêng. Bị trả lại thì không mở vòng nên không có dòng này.
 
 **Một người duyệt nhiều bước (B20, giữ nguyên).** Người giữ lượt của bước kế đều vừa đồng ý ở bước trước thì bước kế tự qua.
 Dòng thời gian có dòng `AUTO_APPROVE` ("Tự duyệt vì vừa đồng ý ở bước trước"), từ V-27 `detail` là tên người đó; giấy in ghi
@@ -532,3 +537,4 @@ Nội dung giấy in:
 | 11/12/2026 | V-27 | ADMIN đồng ý bằng quyền quản trị tối đa một bước trên phiếu (mọi vòng; từ chối, trả lại không tính): chi tiết thêm `canOverrideApprove`, `adminApprovedStep`, `canApprove` xét thêm giới hạn; 403 `EXPENSE_ADMIN_STEP_LIMIT`, `EXPENSE_RECEIVER_ADMIN_STEP_LIMIT`; thông báo `EXPENSE_REQUEST_ADMIN_APPROVED` cho người có `expense:review:chief` (không có thì ADMIN khác). Dòng `AUTO_APPROVE` có `detail` là tên người; giấy in ghi bước tự qua và ô ký của bước đó |
 | 14/12/2026 | V-27a | ADMIN còn được gán vai trò khác vai trò Admin mặc định mang `expense:review` / `expense:review:chief` là người duyệt thường ở bước đòi mã đó: `canApprove` true, không tính giới hạn, không có thông báo `EXPENSE_REQUEST_ADMIN_APPROVED`, nhận lượt được; ADMIN có vai trò kế toán trưởng riêng cũng nhận thông báo đó khi ADMIN khác duyệt thay. Không đổi trường nào |
 | 14/12/2026 | V-25 | Tạm ứng: bốn ô người nhận, ngân hàng khi lập, sửa bị bỏ qua, luôn lấy từ hồ sơ. Route mới `PATCH /v1/expense/requests/:id/beneficiary` cho kế toán, ADMIN (lý do bắt buộc; chờ duyệt, đã duyệt thì duyệt lại từ đầu). Chi tiết thêm `beneficiaryDiffersFromProfile`, `canEditBeneficiary`; ảnh chụp lần gửi thêm `beneficiaryDiffersFromProfile`. Thông báo mới `EXPENSE_REQUEST_BENEFICIARY_CHANGED` cho người lập |
+| 14/12/2026 | V-25b | Thông báo, email `EXPENSE_REQUEST_BENEFICIARY_CHANGED` ghi ngân hàng mới và `****1234`. Dòng thời gian có loại hành động mới `AMEND` ("Sửa phiếu") ngay trước dòng nộp lại của vòng mở vì kế toán sửa tài khoản |

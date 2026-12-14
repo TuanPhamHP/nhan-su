@@ -146,7 +146,8 @@ export type ApprovalStepStatus = 'WAITING' | 'PENDING' | 'APPROVED' | 'REJECTED'
 export type ApprovalAssignmentStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'TRANSFERRED' | 'SUPERSEDED';
 export type ApprovalActionType =
   | 'SUBMIT' | 'RESUBMIT' | 'APPROVE' | 'REJECT' | 'RETURN' | 'TRANSFER' | 'REASSIGN'
-  | 'DELEGATE' | 'AUTO_APPROVE' | 'SKIP' | 'OVERRIDE' | 'CANCEL';
+  | 'DELEGATE' | 'AUTO_APPROVE' | 'SKIP' | 'OVERRIDE' | 'CANCEL'
+  | 'AMEND';  // chỉ phiếu chi (V-25b): kế toán sửa phiếu làm vòng mới mở; phiếu đề xuất không có
 export type WatcherSource = 'DEFAULT' | 'ADDED' | 'CONSULT';
 
 export interface Person { id: number; fullName: string }
