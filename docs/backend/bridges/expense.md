@@ -310,11 +310,16 @@ interface ExpenseRequestDetail {
   canSubmit: boolean;        // người lập, nháp hoặc bị trả lại
   canDelete: boolean;        // người lập, nháp
   canCancel: boolean;        // người lập; bị trả lại, hoặc chờ duyệt mà chưa ai đồng ý ở vòng này
-  canApprove: boolean;       // người gọi đang giữ lượt; canReject, canReturn, canTransfer cùng giá trị
-  canReject: boolean;
+  canApprove: boolean;       // người gọi đang giữ lượt, và có quyền của bước nếu bước theo quyền (V-26); false thêm khi ADMIN
+                             // ở bước theo quyền mà adminApprovedStep khác null (V-27)
+  canReject: boolean;        // như canApprove nhưng không xét giới hạn của ADMIN (từ chối không tính); canReturn cùng giá trị
   canReturn: boolean;
-  canTransfer: boolean;
-  canOverride: boolean;      // ADMIN, phiếu đang chờ, không phải phiếu của mình
+  canTransfer: boolean;      // người gọi đang giữ lượt, kể cả khi thiếu quyền của bước (để giao lại)
+  canOverride: boolean;      // ADMIN, phiếu đang chờ, không phải phiếu của mình: hiện nút "Duyệt thay"
+  canOverrideApprove: boolean; // như canOverride, và chưa đồng ý bằng quyền quản trị ở bước khác (V-27); false thì
+                             // hộp duyệt thay chỉ còn "Từ chối", "Trả lại"
+  adminApprovedStep: { order: number; name: string } | null; // chỉ ADMIN: bước khác mà người gọi đã đồng ý bằng quyền
+                             // quản trị trên phiếu này (V-27); null khi không có
   canReassign: boolean;      // có expense:reassign, phiếu đang chờ, không phải phiếu của mình
 }
 ```
@@ -348,6 +353,42 @@ Luôn gửi `stepOrder` là `currentStep.order` đang hiện trên màn. Hai ng�
 không vai trò nào có sẵn (ADMIN tick cho đúng người; `request:reassign` của phiếu đề xuất không mở quyền này). Người gọi vẫn
 phải xem được phiếu, nên thường cần thêm `expense:read:all`. Không đổi sang chính mình (người đổi không tự nhận lượt rồi tự
 duyệt khoản chi), không đổi sang người lập.
+
+**Bước theo quyền (V-26).** Bước "Kế toán kiểm" (`expense:review`), "Kế toán trưởng" (`expense:review:chief`), và mọi bước công
+ty cấu hình kiểu `PERMISSION`, chỉ người có đúng quyền đó hoặc ADMIN mới đồng ý, từ chối, trả lại được, và chỉ những người đó
+mới nhận được lượt khi chuyển lượt hay đổi người duyệt. Người giữ lượt mà thiếu quyền thì `canApprove`, `canReject`,
+`canReturn` là false, `canTransfer` vẫn true: web ẩn ba nút quyết định, chỉ để "Chuyển lượt" (và "Đổi người duyệt" khi
+`canReassign`). Ô chọn người nhận nên gợi ý người có quyền; chọn sai thì máy chủ trả 403 `EXPENSE_RECEIVER_PERMISSION_REQUIRED`
+kèm câu tiếng Việt, hiện nguyên câu đó. Bước Trưởng phòng, Giám đốc không theo quyền nên không đổi.
+
+**Người duyệt nghỉ việc (V-26).** Người đang giữ lượt nghỉ việc hoặc bị khoá thì lượt chuyển cho **người điều phối** (người có
+`expense:reassign`), không có ai thì cho ADMIN; trước V-26 là HR. Người nhận được thông báo `NAVIGATE_ONLY` "… cần bạn giao
+người duyệt" (không có nút duyệt nhanh), mở phiếu rồi đổi người duyệt. Ở bước theo quyền họ không bấm duyệt được (cờ như trên);
+ở bước Trưởng phòng, Giám đốc thì vẫn bấm được, đây là giới hạn đã biết. Dòng thời gian có dòng `REASSIGN` không người làm, ghi
+chú "Người duyệt đã nghỉ việc, hệ thống chuyển cho người điều phối để giao lại người duyệt".
+
+**Quản trị viên đồng ý thay tối đa một bước (V-27).** Mỗi ADMIN chỉ **đồng ý** bằng quyền quản trị ở **một bước** trên một
+phiếu, tính mọi vòng; vòng sau đồng ý lại đúng bước cũ thì được. "Bằng quyền quản trị" là duyệt thay (`PATCH …/override`,
+quyết định lượt của người khác), hoặc đồng ý ở bước theo quyền (ADMIN luôn có tên ở bước "Kế toán kiểm", "Kế toán trưởng").
+Từ chối, trả lại không tính. ADMIN giữ lượt ở bước Trưởng phòng, Giám đốc như người thường (VD ADMIN là giám đốc, hay được
+chuyển lượt) thì không tính. ADMIN còn được gán một vai trò khác vai trò Admin mặc định mang `expense:review` /
+`expense:review:chief` thì là người duyệt thường ở bước đòi đúng mã đó (V-27a): đồng ý không tính, không có thông báo, nhận
+lượt được. Web làm theo cờ:
+
+- `adminApprovedStep` khác null: trong hộp "Duyệt thay" hiện câu "Bạn đã đồng ý bằng quyền quản trị ở bước {name} của phiếu
+  này nên không đồng ý thay được bước khác"; `canOverrideApprove` false, "Từ chối", "Trả lại" vẫn hiện. Nút "Đồng ý" thường
+  theo `canApprove` (false ở bước theo quyền, trừ khi ADMIN có mã riêng của bước).
+- Bấm cũ (cờ chưa tải lại) thì máy chủ trả 403 `EXPENSE_ADMIN_STEP_LIMIT` kèm câu tiếng Việt, hiện nguyên câu đó.
+- Chuyển lượt, đổi người duyệt ở bước theo quyền cho một ADMIN đã đồng ý bằng quyền quản trị ở bước khác: 403
+  `EXPENSE_RECEIVER_ADMIN_STEP_LIMIT`.
+
+Mỗi lần ADMIN đồng ý bằng quyền quản trị, người được tick `expense:review:chief` (kể cả ADMIN có vai trò kế toán trưởng riêng) nhận thông báo `NAVIGATE_ONLY` "Thông tin:
+Quản trị viên duyệt thay {loại}" (type `EXPENSE_REQUEST_ADMIN_APPROVED`), kèm email và push; không ai được tick thì các ADMIN
+khác nhận, trừ chính người vừa duyệt thay.
+
+**Một người duyệt nhiều bước (B20, giữ nguyên).** Người giữ lượt của bước kế đều vừa đồng ý ở bước trước thì bước kế tự qua.
+Dòng thời gian có dòng `AUTO_APPROVE` ("Tự duyệt vì vừa đồng ý ở bước trước"), từ V-27 `detail` là tên người đó; giấy in ghi
+bước đó với tên người và có ô ký mang tên người đó.
 
 **Thu hồi:** `PATCH …/cancel`, không có body. Được khi phiếu bị trả lại, hoặc đang chờ duyệt mà chưa ai đồng ý ở vòng này.
 Phiếu nháp thì xoá bằng `DELETE`. Vẫn thu hồi được khi module ở chế độ chỉ xem; người đang giữ lượt nhận thông báo.
@@ -390,7 +431,9 @@ so như lựa chọn), `submitter.departmentId`, `submitter.role`. Không nhận
 phiên bản mới: phiếu đang chờ duyệt giữ chuỗi đã tính lúc gửi.
 
 **Thông báo:** `refType: 'expense_request'`, `refId` là id phiếu. Người tới lượt nhận thông báo `APPROVE_REJECT` (nút duyệt
-nhanh gọi `/v1/expense/requests/{id}/approve`, `/reject`); người lập nhận kết quả. Web mở `/tam-ung-thanh-toan?id={id}`, hộp
+nhanh gọi `/v1/expense/requests/{id}/approve`, `/reject`); người điều phối nhận lượt của người nghỉ việc nhận `NAVIGATE_ONLY`
+(V-26); người có `expense:review:chief` nhận `NAVIGATE_ONLY` khi ADMIN đồng ý bằng quyền quản trị (V-27, type
+`EXPENSE_REQUEST_ADMIN_APPROVED`); người lập nhận kết quả. Web mở `/tam-ung-thanh-toan?id={id}`, hộp
 chờ duyệt ở `/tam-ung-thanh-toan?tab=cho-duyet`: màn hình V-12 phải nhận hai đường này. Nội dung ở
 `docs/notifications/notification-content-map.md`. Mobile chưa có màn hình thì mở danh sách thông báo như `refType` lạ khác.
 
@@ -401,6 +444,10 @@ chờ duyệt ở `/tam-ung-thanh-toan?tab=cho-duyet`: màn hình V-12 phải nh
 | Gửi phiếu đang chờ duyệt hoặc đã xong | 409 `EXPENSE_REQUEST_NOT_EDITABLE` |
 | Từ chối, trả lại, đổi người duyệt không ghi lý do | 400 `EXPENSE_NOTE_REQUIRED` |
 | Không giữ lượt ở bước hiện tại | 403 `REQUEST_NOT_ASSIGNEE` |
+| Giữ lượt nhưng thiếu quyền của bước theo quyền (đồng ý, từ chối, trả lại) | 403 `EXPENSE_STEP_PERMISSION_REQUIRED` |
+| Chuyển lượt, đổi người duyệt cho người thiếu quyền của bước theo quyền | 403 `EXPENSE_RECEIVER_PERMISSION_REQUIRED` |
+| ADMIN đồng ý (duyệt, hoặc duyệt thay "Đồng ý") khi đã đồng ý bằng quyền quản trị ở bước khác của phiếu | 403 `EXPENSE_ADMIN_STEP_LIMIT` |
+| Chuyển lượt, đổi người duyệt bước theo quyền cho ADMIN đã đồng ý bằng quyền quản trị ở bước khác | 403 `EXPENSE_RECEIVER_ADMIN_STEP_LIMIT` |
 | Tự quyết phiếu của mình | 403 `REQUEST_SELF_APPROVE` |
 | `stepOrder` khác bước hiện tại, hoặc người khác vừa quyết định | 409 `REQUEST_NOT_PENDING` |
 | Quyết định khi phiếu không còn chờ duyệt | 409 `EXPENSE_REQUEST_NOT_PENDING` |
@@ -432,8 +479,10 @@ Nội dung giấy in:
   và số tiền bằng chữ.
 - Quá trình duyệt của vòng mới nhất: mỗi bước ghi người **đã bấm** và thời điểm, kết quả kèm lý do. Duyệt thay theo uỷ quyền và
   quản trị viên quyết định thay đều ghi rõ. Người cùng bước không cần duyệt nữa và lượt đã chuyển cho người khác không được in.
-  Bước đang chờ ghi người đang giữ lượt; bước sau ghi "Chưa tới lượt"; bước bỏ qua ghi lý do.
-- Ô ký: người đề nghị và mỗi bước một ô, in sẵn tên người đã đồng ý ở bước đó.
+  Bước đang chờ ghi người đang giữ lượt; bước sau ghi "Chưa tới lượt"; bước bỏ qua ghi lý do. Bước tự qua theo B20 ghi tên người
+  vừa đồng ý ở bước trước và "Tự duyệt vì vừa đồng ý ở bước trước" (V-27).
+- Ô ký: người đề nghị và mỗi bước một ô, in sẵn tên người đã đồng ý ở bước đó. Bước tự qua theo B20 cũng có ô, mang tên người
+  đã đồng ý ở bước trước.
 - Phiếu chưa duyệt xong có dấu chìm chéo trang (NHÁP, ĐANG DUYỆT, CẦN BỔ SUNG, BỊ TỪ CHỐI, ĐÃ THU HỒI) và dòng "Phiếu chưa duyệt
   xong, chưa dùng để chi". Phiếu đã duyệt không có dấu chìm.
 - Chân trang: giờ in, người in, số trang.
@@ -449,3 +498,6 @@ Nội dung giấy in:
 | 11/12/2026 | V-08 | Lập, sửa, xoá phiếu nháp tạm ứng và đề nghị thanh toán; dòng; chứng từ; số tiền bằng chữ; `GET /v1/me/expense/requests`, `/v1/expense/requests/*` |
 | 11/12/2026 | V-09 | Gửi, duyệt, trả lại, từ chối, duyệt thay, chuyển, đổi người duyệt, thu hồi; số hiệu `TU-`, `DNTT-`; ảnh chụp lần gửi và phần đổi; hộp chờ duyệt `GET /v1/me/expense/approvals`, khoá `expenseRequests`; luồng `GET/PUT /v1/expense/flows`; chi tiết thêm `currentStep`, `steps`, `timeline`, cờ `can*`; người được giao duyệt xem được phiếu; thông báo `refType: expense_request`; quyền mới `expense:reassign`, `GET /v1/me/expense/capabilities` thêm `reassign` |
 | 11/12/2026 | V-10 | Giấy in `GET /v1/expense/requests/:id/print.pdf`: người duyệt thật của vòng mới nhất, dấu chìm khi chưa duyệt xong, logo công ty |
+| 11/12/2026 | V-26 | Bước theo quyền: chỉ người có quyền hoặc ADMIN quyết định, nhận lượt; `canApprove`, `canReject`, `canReturn` tính thêm quyền của bước, `canTransfer` giữ theo người giữ lượt; 403 `EXPENSE_STEP_PERMISSION_REQUIRED`, `EXPENSE_RECEIVER_PERMISSION_REQUIRED`. Người duyệt nghỉ việc thì lượt về người điều phối (`expense:reassign`), không có thì ADMIN, thông báo `NAVIGATE_ONLY` |
+| 11/12/2026 | V-27 | ADMIN đồng ý bằng quyền quản trị tối đa một bước trên phiếu (mọi vòng; từ chối, trả lại không tính): chi tiết thêm `canOverrideApprove`, `adminApprovedStep`, `canApprove` xét thêm giới hạn; 403 `EXPENSE_ADMIN_STEP_LIMIT`, `EXPENSE_RECEIVER_ADMIN_STEP_LIMIT`; thông báo `EXPENSE_REQUEST_ADMIN_APPROVED` cho người có `expense:review:chief` (không có thì ADMIN khác). Dòng `AUTO_APPROVE` có `detail` là tên người; giấy in ghi bước tự qua và ô ký của bước đó |
+| 14/12/2026 | V-27a | ADMIN còn được gán vai trò khác vai trò Admin mặc định mang `expense:review` / `expense:review:chief` là người duyệt thường ở bước đòi mã đó: `canApprove` true, không tính giới hạn, không có thông báo `EXPENSE_REQUEST_ADMIN_APPROVED`, nhận lượt được; ADMIN có vai trò kế toán trưởng riêng cũng nhận thông báo đó khi ADMIN khác duyệt thay. Không đổi trường nào |
