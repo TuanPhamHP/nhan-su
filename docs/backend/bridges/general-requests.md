@@ -112,7 +112,7 @@ Mọi route thao tác trả **chi tiết phiếu mới nhất** (`GeneralRequest
 | Method | Path | Ghi chú |
 |---|---|---|
 | GET | `/v1/approval-delegations` | Uỷ quyền tôi giao và người khác giao cho tôi, chưa huỷ. `isMine` = tôi là người uỷ quyền. `state` `UPCOMING`/`ACTIVE`/`EXPIRED` theo ngày Việt Nam, `stateLabel` ("Sắp tới", "Đang hiệu lực", "Đã hết hạn"), `canCancel` = của tôi và chưa hết hạn |
-| POST | `/v1/approval-delegations` | `{ delegateId, startDate, endDate, note? }`, ngày `YYYY-MM-DD`, từ hôm nay, tối đa 90 ngày. Người kia đang uỷ ngược lại cho mình trong khoảng chồng → 409 `APPROVAL_DELEGATION_CYCLE` |
+| POST | `/v1/approval-delegations` | `{ delegateId, startDate, endDate, note? }`, ngày `YYYY-MM-DD`, từ hôm nay, tối đa 90 ngày. Người kia đang uỷ ngược lại cho mình trong khoảng chồng → 409 `APPROVAL_DELEGATION_CYCLE`. Response 201 có thêm `warnings[]` (V-12, B23, xem dưới) |
 | DELETE | `/v1/approval-delegations/:id` | Chỉ người uỷ quyền huỷ được → 204. Chỉ hiện nút khi `canCancel` |
 
 Uỷ quyền áp khi **bước tới lượt** trong khoảng ngày: lượt của người vắng chuyển sang người được uỷ quyền, hiện
@@ -120,6 +120,23 @@ Uỷ quyền áp khi **bước tới lượt** trong khoảng ngày: lượt c�
 còn làm việc (tối đa 5 tầng). Bước đã tới lượt trước khi uỷ quyền thì không đổi, huỷ uỷ quyền cũng không lấy lại lượt đã
 chuyển; người duyệt tự chuyển nếu cần. Ở bước "tất cả", người được uỷ quyền đã có lượt riêng thì lượt của người vắng ở
 yên, để bước không mất một lượt đồng ý.
+
+**Cảnh báo sau khi tạo (V-12, B23, 14/12/2026).** Mỗi dòng uỷ quyền có `warnings: DelegationWarning[]`; danh sách `GET` luôn
+rỗng, chỉ response `POST` có nội dung. Uỷ quyền **vẫn được tạo**; cảnh báo nói người được uỷ quyền sẽ nhận lượt mà không quyết
+định được (hiện chỉ phiếu chi: thiếu quyền kế toán; phiếu đề xuất không có cảnh báo nào). Web hiện từng `message` ngay sau khi
+lưu (khung vàng, không chặn), kèm câu "Uỷ quyền chỉ áp cho bước tới lượt sau khi tạo; phiếu đang chờ bạn lúc này vẫn ở hộp duyệt
+của bạn, muốn giao thì chuyển lượt."
+
+```typescript
+interface DelegationWarning {
+  targetType: string;          // 'EXPENSE_REQUEST'
+  targetId: number | null;     // null: cảnh báo chung, không gắn phiếu (người nhận thiếu quyền mà bạn đang có)
+  targetCode: string | null;   // 'TU-0003/2026'
+  stepName: string | null;     // 'Kế toán kiểm'
+  permission: string | null;   // mã quyền người nhận thiếu, 'expense:review'
+  message: string;             // câu tiếng Việt, hiện nguyên
+}
+```
 
 ### 2.5 Số đếm
 
