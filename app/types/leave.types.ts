@@ -74,7 +74,32 @@ export interface LeavePreviewResponse {
 	leaveCode: LeaveCode;
 	warningMessage: string | null;
 	remainingAfter: number;
-	currentBalance: number;
+	/** null: loại phép không soi quỹ phép (không lương, chế độ, loại HR tự tạo…). */
+	currentBalance: number | null;
+}
+
+/** Ô số phút của form tạo đơn (đi muộn, về sớm). */
+export interface LeaveMinutesField {
+	/** Tên trường gửi lên POST /v1/leave-requests. */
+	field: 'lateMinutes' | 'earlyMinutes';
+	label: string;
+	min: number;
+	max: number;
+}
+
+/** Cách dựng form tạo đơn do máy chủ trả kèm mỗi loại phép (hotfix 14/12/2026). Dựng form theo khối này, không theo `code`. */
+export interface LeaveTypeForm {
+	/** RANGE: từ ngày, đến ngày. SINGLE: một ngày, gửi endDate = startDate. */
+	dateMode: 'RANGE' | 'SINGLE';
+	/** REQUIRED: bắt chọn buổi MORNING / AFTERNOON. NONE: không hiện, không gửi. */
+	halfDayPeriod: 'REQUIRED' | 'NONE';
+	/** Có thì hiện ô số phút (bắt buộc); null thì không có ô phút. */
+	minutes: LeaveMinutesField | null;
+	reasonRequired: boolean;
+	/** false: đơn không tính ngày nghỉ, không gọi preview. */
+	countsDays: boolean;
+	/** Câu hướng dẫn hiện dưới ô chọn loại phép. */
+	hint: string;
 }
 
 export interface LeaveType {
@@ -84,6 +109,7 @@ export interface LeaveType {
 	daysPerYear: number | null;
 	isPaid: boolean;
 	isActive: boolean;
+	form: LeaveTypeForm;
 }
 
 export interface LeaveBalanceTypeRef {

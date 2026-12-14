@@ -9,9 +9,8 @@
 	import { useEmployeeService } from '~/services/employee.service';
 	import { useShiftScheduleService } from '~/services/shift-schedule.service';
 	import type { LeaveBalance, HalfDayPeriod, CreateLeaveRequestDto, LeavePreviewResponse } from '~/types/leave.types';
-	import type { EmployeeSummary, EmploymentType } from '~/types/employee.types';
+	import type { EmployeeSummary } from '~/types/employee.types';
 	import type { WorkShiftSummary } from '~/types/shift.types';
-	import { canRequestLeaveType } from '~/utils/employment-type';
 
 	definePageMeta({ title: 'Tạo đơn nghỉ phép' });
 
@@ -27,37 +26,19 @@
 	const employeeService = useEmployeeService();
 	const shiftScheduleService = useShiftScheduleService();
 
-	// ─── Leave types (dùng chung composable useLeaveTypes) ────────────────────────
-	const { leaveTypes: allLeaveTypes, fetchLeaveTypes } = useLeaveTypes();
-	const leaveTypes = computed(() => allLeaveTypes.value.filter(t => t.isActive));
+	// ─── Leave types ──────────────────────────────────────────────────────────────
+	// Lấy từ GET /v1/leave-types/requestable: máy chủ đã lọc theo diện lao động của người đang đăng nhập
+	// và trả kèm `form` cho biết phải dựng ô nào. Form không rẽ nhánh theo `code` hay `id` loại phép.
+	const { leaveTypes: requestableLeaveTypes, fetchRequestableLeaveTypes } = useLeaveTypes();
+	const leaveTypes = computed(() => requestableLeaveTypes.value.filter(t => t.isActive));
 
 	async function loadLeaveTypes() {
 		try {
-			await fetchLeaveTypes();
+			await fetchRequestableLeaveTypes();
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : 'Lỗi tải danh sách loại phép');
 		}
 	}
-
-	// ─── Employment type của người đang tạo đơn ─────────────────────────────────
-	// Rule BE: INTERN/APPRENTICE/CONTRACTOR/PROBATION không được xin ANNUAL/HALF_DAY/WELFARE.
-	// FE hide các loại phép này khỏi dropdown; BE vẫn là hàng rào cuối và trả 403 nếu bypass.
-	const myEmploymentType = ref<EmploymentType | null>(null);
-
-	async function loadMyEmploymentType() {
-		try {
-			const me = await employeeService.findOne(user.value?.id ?? 0);
-			myEmploymentType.value = me.employmentType ?? null;
-		} catch {
-			myEmploymentType.value = null;
-		}
-	}
-
-	const activeEmploymentType = computed<EmploymentType | null>(
-		() => selectedEmployee.value?.employmentType ?? myEmploymentType.value,
-	);
-
-	const filteredLeaveTypes = computed(() => leaveTypes.value);
 
 	// ─── Employee search (HR/ADMIN only) ──────────────────────────────────────────
 	const employeeQuery = ref('');
@@ -145,29 +126,19 @@
 	// ─── Form setup ──────────────────────────────────────────────────────────────
 
 	// Static schema: only always-required fields enforced by zod.
-	// Conditional validation (endDate, halfDayPeriod, lateMinutes, earlyMinutes)
-	// is handled manually in onSubmit to avoid vee-validate resetting fields
-	// whenever a computed schema is rebuilt on selectedCode change.
+	// Phần phụ thuộc loại phép (ngày kết thúc, buổi, số phút và giới hạn của nó) kiểm trong onSubmit
+	// theo `form` của loại đang chọn, để vee-validate không reset field mỗi khi schema dựng lại.
 	const { handleSubmit, errors, defineField, isSubmitting, resetField, setFieldValue, setErrors } = useForm({
 		validationSchema: toTypedSchema(
 			z.object({
 				leaveTypeId: z.number({ required_error: 'Vui lòng chọn hình thức' }),
-				startDate: z.string().min(1, 'Vui lòng chọn ngày'),
+				startDate: z.string({ required_error: 'Vui lòng chọn ngày' }).min(1, 'Vui lòng chọn ngày'),
 				endDate: z.string().optional(),
 				halfDayPeriod: z.enum(['MORNING', 'AFTERNOON']).optional(),
-				lateMinutes: z
-					.number()
-					.int()
-					.min(1)
-					.max(MAX_LATE_EARLY_MINUTES, { message: 'Tối đa 120 phút. Vui lòng chuyển sang đơn nghỉ nửa ngày.' })
-					.optional(),
-				earlyMinutes: z
-					.number()
-					.int()
-					.min(1)
-					.max(MAX_LATE_EARLY_MINUTES, { message: 'Tối đa 120 phút. Vui lòng chuyển sang đơn nghỉ nửa ngày.' })
-					.optional(),
-				reason: z.string().min(10, 'Lý do phải có ít nhất 10 ký tự'),
+				minutes: z.number().int('Số phút phải là số nguyên').optional(),
+				reason: z
+					.string({ required_error: 'Vui lòng nhập lý do' })
+					.min(10, 'Lý do phải có ít nhất 10 ký tự'),
 			}),
 		),
 	});
@@ -176,13 +147,22 @@
 	const [startDate] = defineField('startDate');
 	const [endDate] = defineField('endDate');
 	const [halfDayPeriod, halfDayPeriodAttrs] = defineField('halfDayPeriod');
-	const [lateMinutes, lateMinutesAttrs] = defineField('lateMinutes');
-	const [earlyMinutes, earlyMinutesAttrs] = defineField('earlyMinutes');
+	const [minutes, minutesAttrs] = defineField('minutes');
 	const [reason, reasonAttrs] = defineField('reason');
 
-	// ─── 120-minute limit warning state ──────────────────────────────────────────
-	const showLimitWarning = ref(false);
-	const suggestHalfDay = ref(false);
+	// ─── Loại phép đang chọn và khối `form` của nó ───────────────────────────────
+	const selectedLeaveType = computed(
+		() => leaveTypes.value.find(t => t.id === (leaveTypeId.value as number | undefined)) ?? null,
+	);
+	const selectedForm = computed(() => selectedLeaveType.value?.form ?? null);
+	/** SINGLE: một ô ngày, gửi endDate = startDate. */
+	const singleDate = computed(() => selectedForm.value?.dateMode === 'SINGLE');
+	const showHalfDay = computed(() => selectedForm.value?.halfDayPeriod === 'REQUIRED');
+	/** Ô số phút: nhãn, giới hạn và tên trường gửi lên đều lấy từ máy chủ. */
+	const minutesField = computed(() => selectedForm.value?.minutes ?? null);
+	const minutesMax = computed(() => minutesField.value?.max ?? MAX_LATE_EARLY_MINUTES);
+	/** Loại nghỉ nửa ngày trong danh sách người gọi được xin (để gợi ý khi số phút quá giới hạn). */
+	const halfDayLeaveType = computed(() => leaveTypes.value.find(t => t.form.halfDayPeriod === 'REQUIRED') ?? null);
 
 	// ─── Shift for chosen date ───────────────────────────────────────────────────
 	// Dùng để biết ca của user (hoặc HR-target) có break time hay không, từ đó cho phép
@@ -232,67 +212,72 @@
 		shiftLookupTimer = setTimeout(fetchDayShift, 250);
 	}
 
-	// ─── ANNUAL preview state ─────────────────────────────────────────────────────
+	// ─── Preview số ngày (loại có `form.countsDays`) ─────────────────────────────
 	const preview = ref<LeavePreviewResponse | null>(null);
 	const previewLoading = ref(false);
 	const showConfirmDialog = ref(false);
 	const isConfirming = ref(false);
 	const pendingDto = ref<CreateLeaveRequestDto | null>(null);
 	let previewTimer: ReturnType<typeof setTimeout> | null = null;
+	let previewSeq = 0; // bỏ kết quả preview cũ về muộn sau khi người dùng đã đổi loại phép hoặc ngày
 
-	// Derived directly from leaveTypeId.value so it stays reactive without a watch
-	const selectedLeaveType = computed(
-		() => leaveTypes.value.find(t => t.id === (leaveTypeId.value as number | undefined)) ?? null,
+	/** Preview có soi quỹ phép (máy chủ trả `currentBalance` khác null): hiện khung tách P/KL. */
+	const balancePreview = computed(() =>
+		preview.value && preview.value.currentBalance !== null ? preview.value : null,
 	);
-	const selectedCode = computed(() => selectedLeaveType.value?.code ?? null);
 
 	// Reset type-specific fields when the selected leave type changes
-	watch(selectedCode, () => {
-		resetField('endDate');
-		resetField('halfDayPeriod');
-		resetField('lateMinutes');
-		resetField('earlyMinutes');
-		resetField('startDate');
-		showLimitWarning.value = false;
-		suggestHalfDay.value = false;
-		preview.value = null;
-		if (previewTimer) clearTimeout(previewTimer);
-	});
-
-	// HALF_DAY / LATE / EARLY: endDate must equal startDate
-	watch(startDate, d => {
-		const code = selectedCode.value;
-		if ((code === 'HALF_DAY' || code === 'LATE' || code === 'EARLY') && d) {
-			setFieldValue('endDate', d);
-		}
-	});
-
-	// ─── ANNUAL preview: debounced call when both dates are set ──────────────────
-	function triggerPreview() {
-		if (selectedCode.value !== 'ANNUAL' || !startDate.value || !endDate.value) {
+	watch(
+		() => selectedLeaveType.value?.id,
+		() => {
+			resetField('endDate');
+			resetField('halfDayPeriod');
+			resetField('minutes');
+			resetField('startDate');
 			preview.value = null;
+			previewLoading.value = false;
+			previewSeq++;
+			if (previewTimer) clearTimeout(previewTimer);
+		},
+	);
+
+	// dateMode SINGLE: endDate luôn bằng startDate
+	watch(startDate, d => {
+		if (singleDate.value && d) setFieldValue('endDate', d);
+	});
+
+	// ─── Preview: gọi (có debounce) khi loại phép tính ngày và đã đủ ngày, buổi ──
+	function triggerPreview() {
+		if (previewTimer) clearTimeout(previewTimer);
+		const seq = ++previewSeq;
+		const type = selectedLeaveType.value;
+		const start = startDate.value as string | undefined;
+		const end = singleDate.value ? start : (endDate.value as string | undefined);
+		const period = halfDayPeriod.value as HalfDayPeriod | undefined;
+		if (!type || !type.form.countsDays || !start || !end || (showHalfDay.value && !period)) {
+			preview.value = null;
+			previewLoading.value = false;
 			return;
 		}
-		if (previewTimer) clearTimeout(previewTimer);
 		previewTimer = setTimeout(async () => {
 			previewLoading.value = true;
 			try {
-				preview.value = await leaveRequestService.preview({
-					leaveTypeId: leaveTypeId.value as number,
-					startDate: startDate.value as string,
-					endDate: endDate.value as string,
+				const result = await leaveRequestService.preview({
+					leaveTypeId: type.id,
+					startDate: start,
+					endDate: end,
+					...(showHalfDay.value && period ? { halfDayPeriod: period } : {}),
 				});
+				if (seq === previewSeq) preview.value = result;
 			} catch {
-				preview.value = null;
+				if (seq === previewSeq) preview.value = null;
 			} finally {
-				previewLoading.value = false;
+				if (seq === previewSeq) previewLoading.value = false;
 			}
 		}, 500);
 	}
 
-	watch([startDate, endDate], () => {
-		if (selectedCode.value === 'ANNUAL') triggerPreview();
-	});
+	watch([startDate, endDate, halfDayPeriod], triggerPreview);
 
 	// Fetch shift bất cứ khi nào startDate hoặc target employee thay đổi
 	watch([startDate, selectedEmployee], triggerShiftLookup);
@@ -302,68 +287,42 @@
 	// client không đếm được (xem `leaveDurationText`).
 	const durationText = computed(() =>
 		leaveDurationText({
-			code: selectedCode.value,
+			form: selectedForm.value,
 			previewLoading: previewLoading.value,
 			totalDays: preview.value?.totalDays ?? null,
-			lateMinutes: lateMinutes.value,
-			earlyMinutes: earlyMinutes.value,
+			minutes: minutes.value as number | undefined,
 		}),
 	);
 
 	// ─── Side panel note ──────────────────────────────────────────────────────────
-	const typeNote = computed(() => {
-		switch (selectedCode.value) {
-			case 'ANNUAL':
-				return 'Số ngày nghỉ tính theo ca làm việc của bạn: ngày có ca thì tính, kể cả thứ Bảy, Chủ nhật; ngày lễ không tính.';
-			case 'HALF_DAY': {
-				const bs = dayShift.value?.breakStartTime;
-				const be = dayShift.value?.breakEndTime;
-				if (bs && be) {
-					return `Nghỉ nửa ngày tính 0.5 ngày phép. Buổi sáng: nghỉ đến ${bs}. Buổi chiều: đi làm từ ${be}.`;
-				}
-				return 'Nghỉ nửa ngày tính 0.5 ngày phép. Ranh giới sáng/chiều là giờ nghỉ trưa của ca làm việc theo ngày.';
-			}
-			case 'LATE':
-				return 'Đơn đi muộn không trừ ngày phép. Chỉ ghi nhận để báo cáo.';
-			case 'EARLY':
-				return 'Đơn về sớm không trừ ngày phép. Chỉ ghi nhận để báo cáo.';
-			default:
-				return null;
-		}
+	// Hướng dẫn chung của loại phép là `form.hint`, hiện ngay dưới ô Hình thức. Khung bên phải chỉ
+	// thêm ranh giới sáng, chiều theo ca của ngày đã chọn khi loại phép bắt chọn buổi.
+	const halfDayNote = computed(() => {
+		if (!showHalfDay.value) return null;
+		const bs = dayShift.value?.breakStartTime;
+		const be = dayShift.value?.breakEndTime;
+		if (!bs || !be) return null;
+		return `Buổi sáng: nghỉ đến ${bs}. Buổi chiều: đi làm từ ${be}.`;
 	});
 
-	// ─── 120-minute limit helpers ─────────────────────────────────────────────────
-	const isOverLimit = computed(() => {
-		if (selectedCode.value === 'LATE' && lateMinutes.value) {
-			return isOverLateEarlyLimit(lateMinutes.value as number);
-		}
-		if (selectedCode.value === 'EARLY' && earlyMinutes.value) {
-			return isOverLateEarlyLimit(earlyMinutes.value as number);
-		}
-		return false;
-	});
+	// ─── Giới hạn số phút (lấy từ `form.minutes.max`) ─────────────────────────────
+	const isOverLimit = computed(
+		() => !!minutesField.value && !!minutes.value && isOverLateEarlyLimit(minutes.value as number, minutesMax.value),
+	);
 
-	function onMinutesInput(value: number) {
-		if (!value) {
-			showLimitWarning.value = false;
-			suggestHalfDay.value = false;
-			return;
-		}
-		const over = isOverLateEarlyLimit(value);
-		showLimitWarning.value = over;
-		suggestHalfDay.value = over;
+	function onMinutesInput(e: Event) {
+		const v = (e.target as HTMLInputElement).valueAsNumber;
+		minutes.value = Number.isFinite(v) && v !== 0 ? v : undefined;
 	}
 
 	function switchToHalfDay() {
-		const halfDayType = leaveTypes.value.find(t => t.code === 'HALF_DAY');
+		const halfDayType = halfDayLeaveType.value;
 		if (!halfDayType) return;
 
 		// Save date before watch resets it
 		const savedDate = startDate.value as string | undefined;
 
 		setFieldValue('leaveTypeId', halfDayType.id);
-		showLimitWarning.value = false;
-		suggestHalfDay.value = false;
 
 		// Restore date after watch fires and resets fields
 		nextTick(() => {
@@ -413,48 +372,54 @@
 	}
 
 	const onSubmit = handleSubmit(async values => {
-		const code = selectedCode.value;
+		const type = selectedLeaveType.value;
+		if (!type) {
+			setErrors({ leaveTypeId: 'Vui lòng chọn hình thức' });
+			return;
+		}
+		const form = type.form;
 
-		// Conditional validation not handled by static Zod schema
-		if (code === 'ANNUAL') {
+		// Kiểm theo `form` của loại phép, phần zod tĩnh không biết
+		let end = values.startDate;
+		if (form.dateMode === 'RANGE') {
 			if (!values.endDate) {
 				setErrors({ endDate: 'Vui lòng chọn ngày kết thúc' });
 				return;
 			}
 			if (values.endDate < values.startDate) {
-				setErrors({ endDate: 'Ngày kết thúc phải >= ngày bắt đầu' });
+				setErrors({ endDate: 'Ngày kết thúc phải bằng hoặc sau ngày bắt đầu' });
+				return;
+			}
+			end = values.endDate;
+		}
+		if (form.halfDayPeriod === 'REQUIRED' && !values.halfDayPeriod) {
+			setErrors({ halfDayPeriod: 'Vui lòng chọn buổi nghỉ' });
+			return;
+		}
+		if (form.minutes) {
+			const m = values.minutes;
+			if (!m) {
+				setErrors({ minutes: `Vui lòng nhập ${form.minutes.label.toLowerCase()}` });
+				return;
+			}
+			if (m < form.minutes.min || m > form.minutes.max) {
+				setErrors({ minutes: `${form.minutes.label} phải từ ${form.minutes.min} đến ${form.minutes.max}` });
 				return;
 			}
 		}
-		if (code === 'HALF_DAY' && !values.halfDayPeriod) {
-			setErrors({ halfDayPeriod: 'Vui lòng chọn buổi' });
-			return;
-		}
-		if (code === 'LATE' && !values.lateMinutes) {
-			setErrors({ lateMinutes: 'Vui lòng nhập số phút đi muộn' });
-			return;
-		}
-		if (code === 'EARLY' && !values.earlyMinutes) {
-			setErrors({ earlyMinutes: 'Vui lòng nhập số phút về sớm' });
-			return;
-		}
 
+		// Chỉ gửi đúng trường `form` yêu cầu
 		const dto: CreateLeaveRequestDto = {
-			leaveTypeId: values.leaveTypeId,
+			leaveTypeId: type.id,
 			startDate: values.startDate,
-			endDate:
-				code === 'HALF_DAY' || code === 'LATE' || code === 'EARLY'
-					? values.startDate
-					: (values.endDate ?? values.startDate),
+			endDate: end,
 			reason: values.reason,
 		};
+		if (form.halfDayPeriod === 'REQUIRED') dto.halfDayPeriod = values.halfDayPeriod as HalfDayPeriod;
+		if (form.minutes) dto[form.minutes.field] = values.minutes;
 
-		if (code === 'HALF_DAY') dto.halfDayPeriod = values.halfDayPeriod as HalfDayPeriod;
-		if (code === 'LATE') dto.lateMinutes = values.lateMinutes;
-		if (code === 'EARLY') dto.earlyMinutes = values.earlyMinutes;
-
-		// ANNUAL with unpaid days → show confirm dialog first
-		if (code === 'ANNUAL' && preview.value && preview.value.unpaidDays > 0) {
+		// Loại soi quỹ phép mà có ngày không lương → hỏi xác nhận trước
+		if (balancePreview.value && balancePreview.value.unpaidDays > 0) {
 			pendingDto.value = dto;
 			showConfirmDialog.value = true;
 			return;
@@ -464,24 +429,9 @@
 	});
 
 	// ─── Lifecycle ─────────────────────────────────────────────────────────────────
-	const metaDataStore = useMetaDataStore();
-	metaDataStore.load().catch(() => {
-		/* metadata not critical */
-	});
-
 	onMounted(() => {
 		loadLeaveTypes();
 		loadBalances();
-		loadMyEmploymentType();
-	});
-
-	// Hiển thị hint dưới dropdown khi các loại phép hưởng lương bị hide do employmentType.
-	const restrictedLeaveHint = computed<string | null>(() => {
-		const t = activeEmploymentType.value;
-		if (!t || t === 'FULL_TIME' || t === 'PART_TIME') return null;
-		const typeLabel = metaDataStore.labelForEmploymentType(t);
-		const who = selectedEmployee.value ? `${selectedEmployee.value.fullName} (${typeLabel})` : typeLabel;
-		return `${who} không được xin phép năm / nửa ngày / phép có lương. Chỉ hiển thị các loại đơn phù hợp.`;
 	});
 </script>
 
@@ -612,38 +562,45 @@
 						>
 							<option value="" disabled selected>Chọn hình thức nghỉ phép</option>
 							<option
-								v-for="lt in filteredLeaveTypes"
+								v-for="lt in leaveTypes"
 								:key="lt.id"
 								:value="lt.id"
-								:disabled="lt.code === 'HALF_DAY' && dayShiftFetched && !canHalfDay"
+								:disabled="lt.form.halfDayPeriod === 'REQUIRED' && dayShiftFetched && !canHalfDay"
 							>
 								{{ lt.name
-								}}<template v-if="lt.code === 'HALF_DAY' && dayShiftFetched && !canHalfDay">
+								}}<template v-if="lt.form.halfDayPeriod === 'REQUIRED' && dayShiftFetched && !canHalfDay">
 									(ca không hỗ trợ)</template
 								>
 							</option>
 						</select>
 						<p v-if="errors.leaveTypeId" class="mt-1 text-xs text-red-500">{{ errors.leaveTypeId }}</p>
-						<p v-if="restrictedLeaveHint" class="mt-1 text-xs text-amber-600 dark:text-amber-400 leading-snug">
-							{{ restrictedLeaveHint }}
+						<p v-if="selectedForm?.hint" class="mt-1.5 text-xs text-gray-500 dark:text-gray-400 leading-snug">
+							{{ selectedForm.hint }}
 						</p>
 						<p
-							v-if="selectedCode !== 'HALF_DAY' && halfDayBlockedReason"
+							v-if="!showHalfDay && halfDayLeaveType && halfDayBlockedReason"
 							class="mt-1 text-xs text-gray-400 dark:text-gray-500 leading-snug"
 						>
 							{{ halfDayBlockedReason }}
 						</p>
 					</div>
 
-					<!-- Fields 2+3: Date/time — conditional by type -->
-					<template v-if="selectedCode">
-						<!-- ANNUAL: date range -->
-						<template v-if="selectedCode === 'ANNUAL'">
+					<!-- Fields 2+3: ngày, buổi, số phút — dựng theo `form` của loại phép, không theo mã -->
+					<template v-if="selectedForm">
+						<div class="grid gap-4" :class="singleDate && (showHalfDay || minutesField) ? 'sm:grid-cols-2' : ''">
+							<!-- Ô ngày: RANGE hai ô (từ ngày, đến ngày), SINGLE một ô -->
 							<div>
 								<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-									Thời gian <span class="text-red-500">*</span>
+									{{ singleDate ? 'Ngày' : 'Thời gian' }} <span class="text-red-500">*</span>
 								</label>
+								<UiDatePicker
+									v-if="singleDate"
+									:model-value="(startDate as string | undefined) || undefined"
+									placeholder="Chọn ngày"
+									@update:model-value="v => setFieldValue('startDate', v ?? '')"
+								/>
 								<UiDateRangePicker
+									v-else
 									:fromDate="(startDate as string) ?? ''"
 									:toDate="(endDate as string) ?? ''"
 									placeholder="Chọn khoảng ngày"
@@ -654,18 +611,107 @@
 								<p v-else-if="errors.endDate" class="mt-1 text-xs text-red-500">{{ errors.endDate }}</p>
 							</div>
 
-							<!-- Preview loading -->
-							<div v-if="previewLoading" class="mt-3 flex items-center gap-2 text-xs text-gray-400 dark:text-gray-500">
-								<svg class="animate-spin w-3 h-3" fill="none" viewBox="0 0 24 24">
-									<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
-									<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-								</svg>
-								Đang tính số dư phép...
+							<!-- Ô buổi: chỉ khi form.halfDayPeriod = REQUIRED -->
+							<div v-if="showHalfDay" id="half-day-period-field">
+								<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+									Buổi nghỉ <span class="text-red-500">*</span>
+								</label>
+								<select
+									:value="halfDayPeriod ?? ''"
+									v-bind="halfDayPeriodAttrs"
+									:disabled="!!halfDayBlockedReason"
+									class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-colors appearance-none disabled:opacity-50 disabled:cursor-not-allowed"
+									:class="
+										errors.halfDayPeriod ? 'border-red-400 dark:border-red-500' : 'border-gray-300 dark:border-gray-600'
+									"
+									@change="halfDayPeriod = ($event.target as HTMLSelectElement).value as HalfDayPeriod"
+								>
+									<option value="" disabled>Chọn buổi</option>
+									<option value="MORNING">Buổi sáng</option>
+									<option value="AFTERNOON">Buổi chiều</option>
+								</select>
+								<p v-if="errors.halfDayPeriod" class="mt-1 text-xs text-red-500">{{ errors.halfDayPeriod }}</p>
 							</div>
 
-							<!-- Preview card -->
+							<!-- Ô số phút: nhãn, giới hạn, tên trường lấy từ form.minutes -->
+							<div v-if="minutesField">
+								<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+									{{ minutesField.label }} <span class="text-red-500">*</span>
+								</label>
+								<input
+									:value="minutes ?? ''"
+									v-bind="minutesAttrs"
+									type="number"
+									inputmode="numeric"
+									step="1"
+									:min="minutesField.min"
+									:max="minutesField.max"
+									:placeholder="`Nhập số phút, tối đa ${minutesField.max}`"
+									class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-colors"
+									:class="errors.minutes ? 'border-red-400 dark:border-red-500' : 'border-gray-300 dark:border-gray-600'"
+									@input="onMinutesInput"
+								/>
+								<p v-if="errors.minutes" class="mt-1 text-xs text-red-500">{{ errors.minutes }}</p>
+							</div>
+						</div>
+
+						<!-- Cảnh báo: ca ngày này không hỗ trợ nghỉ nửa ngày -->
+						<div
+							v-if="showHalfDay && halfDayBlockedReason"
+							class="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg"
+						>
+							<div class="flex items-start gap-2">
+								<Icon
+									name="heroicons:exclamation-triangle"
+									class="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0"
+									aria-hidden="true"
+								/>
+								<div>
+									<p class="text-sm font-medium text-amber-800 dark:text-amber-300">Không thể tạo nghỉ nửa ngày</p>
+									<p class="text-sm text-amber-700 dark:text-amber-400 mt-1 leading-snug">
+										{{ halfDayBlockedReason }}
+									</p>
+								</div>
+							</div>
+						</div>
+
+						<!-- Cảnh báo: số phút vượt giới hạn form.minutes.max -->
+						<div
+							v-if="minutesField && isOverLimit"
+							class="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg"
+						>
+							<div class="flex items-start gap-2">
+								<Icon
+									name="heroicons:exclamation-triangle"
+									class="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0"
+									aria-hidden="true"
+								/>
+								<div>
+									<p class="text-sm font-medium text-amber-800 dark:text-amber-300">
+										Vượt quá giới hạn {{ minutesField.max }} phút
+									</p>
+									<p class="text-sm text-amber-700 dark:text-amber-400 mt-1">
+										{{ minutesField.label }} tối đa {{ minutesField.max }} phút.<template v-if="halfDayLeaveType">
+											Lâu hơn thì xin nghỉ nửa ngày.</template
+										>
+									</p>
+									<button
+										v-if="halfDayLeaveType"
+										type="button"
+										class="mt-2 inline-flex items-center gap-1 text-sm font-medium text-amber-900 dark:text-amber-200 underline underline-offset-2 hover:no-underline transition-all"
+										@click="switchToHalfDay"
+									>
+										<Icon name="heroicons:arrow-right" class="w-4 h-4" aria-hidden="true" />
+										Chuyển sang đơn nghỉ nửa ngày
+									</button>
+								</div>
+							</div>
+						</div>
+
+						<!-- Preview card: loại phép soi quỹ phép (máy chủ trả currentBalance) -->
+						<template v-if="balancePreview">
 							<div
-								v-else-if="preview"
+								v-if="preview"
 								:class="[
 									'mt-3 p-3 rounded-lg border',
 									preview.leaveCode === 'P'
@@ -725,256 +771,6 @@
 							</div>
 						</template>
 
-						<!-- HALF_DAY: single date + period -->
-						<template v-else-if="selectedCode === 'HALF_DAY'">
-							<div class="grid sm:grid-cols-2 gap-4">
-								<div>
-									<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-										Ngày <span class="text-red-500">*</span>
-									</label>
-									<UiDateRangePicker
-										:fromDate="(startDate as string) ?? ''"
-										:toDate="(startDate as string) ?? ''"
-										placeholder="Chọn ngày"
-										@update:fromDate="v => setFieldValue('startDate', v)"
-										@update:toDate="v => setFieldValue('startDate', v)"
-									/>
-									<p v-if="errors.startDate" class="mt-1 text-xs text-red-500">{{ errors.startDate }}</p>
-								</div>
-								<div id="half-day-period-field">
-									<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-										Thời gian <span class="text-red-500">*</span>
-									</label>
-									<select
-										:value="halfDayPeriod"
-										v-bind="halfDayPeriodAttrs"
-										:disabled="!!halfDayBlockedReason"
-										class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-colors appearance-none disabled:opacity-50 disabled:cursor-not-allowed"
-										:class="
-											errors.halfDayPeriod
-												? 'border-red-400 dark:border-red-500'
-												: 'border-gray-300 dark:border-gray-600'
-										"
-										@change="halfDayPeriod = ($event.target as HTMLSelectElement).value as HalfDayPeriod"
-									>
-										<option value="" disabled selected>Chọn buổi</option>
-										<option value="MORNING">Buổi sáng</option>
-										<option value="AFTERNOON">Buổi chiều</option>
-									</select>
-									<p v-if="errors.halfDayPeriod" class="mt-1 text-xs text-red-500">{{ errors.halfDayPeriod }}</p>
-								</div>
-							</div>
-
-							<!-- Cảnh báo: ca ngày này không hỗ trợ nửa ngày -->
-							<div
-								v-if="halfDayBlockedReason"
-								class="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg"
-							>
-								<div class="flex items-start gap-2">
-									<svg
-										class="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-										stroke-width="2"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
-										/>
-									</svg>
-									<div>
-										<p class="text-sm font-medium text-amber-800 dark:text-amber-300">Không thể tạo nghỉ nửa ngày</p>
-										<p class="text-sm text-amber-700 dark:text-amber-400 mt-1 leading-snug">
-											{{ halfDayBlockedReason }}
-										</p>
-									</div>
-								</div>
-							</div>
-						</template>
-
-						<!-- LATE: single date + minutes -->
-						<template v-else-if="selectedCode === 'LATE'">
-							<div class="grid sm:grid-cols-2 gap-4">
-								<div>
-									<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-										Ngày <span class="text-red-500">*</span>
-									</label>
-									<UiDateRangePicker
-										:fromDate="(startDate as string) ?? ''"
-										:toDate="(startDate as string) ?? ''"
-										placeholder="Chọn ngày"
-										@update:fromDate="v => setFieldValue('startDate', v)"
-										@update:toDate="v => setFieldValue('startDate', v)"
-									/>
-									<p v-if="errors.startDate" class="mt-1 text-xs text-red-500">{{ errors.startDate }}</p>
-								</div>
-								<div>
-									<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-										Số phút đi muộn <span class="text-red-500">*</span>
-									</label>
-									<input
-										:value="lateMinutes ?? ''"
-										v-bind="lateMinutesAttrs"
-										type="number"
-										min="1"
-										:max="MAX_LATE_EARLY_MINUTES"
-										placeholder="Nhập số phút (tối đa 120)"
-										class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-colors"
-										:class="
-											errors.lateMinutes ? 'border-red-400 dark:border-red-500' : 'border-gray-300 dark:border-gray-600'
-										"
-										@input="
-											e => {
-												const v = (e.target as HTMLInputElement).valueAsNumber;
-												lateMinutes = v || undefined;
-												onMinutesInput(v);
-											}
-										"
-									/>
-									<p v-if="errors.lateMinutes" class="mt-1 text-xs text-red-500">{{ errors.lateMinutes }}</p>
-								</div>
-							</div>
-
-							<!-- Warning banner: > 120 phút -->
-							<div
-								v-if="showLimitWarning"
-								class="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg"
-							>
-								<div class="flex items-start gap-2">
-									<svg
-										class="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-										stroke-width="2"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
-										/>
-									</svg>
-									<div>
-										<p class="text-sm font-medium text-amber-800 dark:text-amber-300">Vượt quá giới hạn 2 giờ</p>
-										<p class="text-sm text-amber-700 dark:text-amber-400 mt-1">
-											Thời gian đi muộn không được quá 120 phút.
-										</p>
-										<button
-											v-if="suggestHalfDay"
-											type="button"
-											class="mt-2 inline-flex items-center gap-1 text-sm font-medium text-amber-900 dark:text-amber-200 underline underline-offset-2 hover:no-underline transition-all"
-											@click="switchToHalfDay"
-										>
-											<Icon name="heroicons:arrow-right" class="w-4 h-4" aria-hidden="true" />
-											Chuyển sang đơn nghỉ nửa ngày
-										</button>
-									</div>
-								</div>
-							</div>
-						</template>
-
-						<!-- EARLY: single date + minutes -->
-						<template v-else-if="selectedCode === 'EARLY'">
-							<div class="grid sm:grid-cols-2 gap-4">
-								<div>
-									<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-										Ngày <span class="text-red-500">*</span>
-									</label>
-									<UiDateRangePicker
-										:fromDate="(startDate as string) ?? ''"
-										:toDate="(startDate as string) ?? ''"
-										placeholder="Chọn ngày"
-										@update:fromDate="v => setFieldValue('startDate', v)"
-										@update:toDate="v => setFieldValue('startDate', v)"
-									/>
-									<p v-if="errors.startDate" class="mt-1 text-xs text-red-500">{{ errors.startDate }}</p>
-								</div>
-								<div>
-									<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-										Số phút về sớm <span class="text-red-500">*</span>
-									</label>
-									<input
-										:value="earlyMinutes ?? ''"
-										v-bind="earlyMinutesAttrs"
-										type="number"
-										min="1"
-										:max="MAX_LATE_EARLY_MINUTES"
-										placeholder="Nhập số phút (tối đa 120)"
-										class="w-full px-3 py-2 text-sm rounded-lg border bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-colors"
-										:class="
-											errors.earlyMinutes
-												? 'border-red-400 dark:border-red-500'
-												: 'border-gray-300 dark:border-gray-600'
-										"
-										@input="
-											e => {
-												const v = (e.target as HTMLInputElement).valueAsNumber;
-												earlyMinutes = v || undefined;
-												onMinutesInput(v);
-											}
-										"
-									/>
-									<p v-if="errors.earlyMinutes" class="mt-1 text-xs text-red-500">{{ errors.earlyMinutes }}</p>
-								</div>
-							</div>
-
-							<!-- Warning banner: > 120 phút -->
-							<div
-								v-if="showLimitWarning"
-								class="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg"
-							>
-								<div class="flex items-start gap-2">
-									<svg
-										class="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor"
-										stroke-width="2"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
-										/>
-									</svg>
-									<div>
-										<p class="text-sm font-medium text-amber-800 dark:text-amber-300">Vượt quá giới hạn 2 giờ</p>
-										<p class="text-sm text-amber-700 dark:text-amber-400 mt-1">
-											Thời gian về sớm không được quá 120 phút.
-										</p>
-										<button
-											v-if="suggestHalfDay"
-											type="button"
-											class="mt-2 inline-flex items-center gap-1 text-sm font-medium text-amber-900 dark:text-amber-200 underline underline-offset-2 hover:no-underline transition-all"
-											@click="switchToHalfDay"
-										>
-											<Icon name="heroicons:arrow-right" class="w-4 h-4" aria-hidden="true" />
-											Chuyển sang đơn nghỉ nửa ngày
-										</button>
-									</div>
-								</div>
-							</div>
-						</template>
-
-						<!-- Fallback: loại phép khác (code không phải 4 loại chuẩn) → date range picker -->
-						<template v-else>
-							<div>
-								<label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-									Thời gian <span class="text-red-500">*</span>
-								</label>
-								<UiDateRangePicker
-									:fromDate="(startDate as string) ?? ''"
-									:toDate="(endDate as string) ?? ''"
-									placeholder="Chọn khoảng ngày"
-									@update:fromDate="v => setFieldValue('startDate', v)"
-									@update:toDate="v => setFieldValue('endDate', v)"
-								/>
-								<p v-if="errors.startDate" class="mt-1 text-xs text-red-500">{{ errors.startDate }}</p>
-								<p v-else-if="errors.endDate" class="mt-1 text-xs text-red-500">{{ errors.endDate }}</p>
-							</div>
-						</template>
 					</template>
 
 					<!-- Field 4: Duration (readonly computed) -->
@@ -1023,7 +819,7 @@
 							type="submit"
 							class="w-full justify-center"
 							:loading="isSubmitting"
-							:disabled="isOverLimit || (selectedCode === 'HALF_DAY' && !!halfDayBlockedReason)"
+							:disabled="isOverLimit || (showHalfDay && !!halfDayBlockedReason)"
 						>
 							<svg
 								v-if="!isSubmitting"
@@ -1109,8 +905,11 @@
 					</div>
 				</div>
 
-				<!-- Type note card -->
-				<div class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
+				<!-- Type note card: hướng dẫn của loại phép nằm dưới ô Hình thức (form.hint); khung này chỉ thêm giờ sáng, chiều -->
+				<div
+					v-if="!selectedLeaveType || halfDayNote"
+					class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-4"
+				>
 					<h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-2 flex items-center gap-2">
 						<svg class="w-4 h-4 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
 							<path
@@ -1121,8 +920,8 @@
 						</svg>
 						Ghi chú
 					</h3>
-					<p v-if="typeNote" class="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
-						{{ typeNote }}
+					<p v-if="halfDayNote" class="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
+						{{ halfDayNote }}
 					</p>
 					<p v-else class="text-sm text-gray-400 dark:text-gray-500 italic">Chọn hình thức để xem hướng dẫn.</p>
 				</div>

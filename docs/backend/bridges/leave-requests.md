@@ -12,6 +12,7 @@
 | GET | `/v1/leave-requests` | `HR`, `ADMIN`, `MANAGER` | Toàn bộ đơn (có filter) |
 | GET | `/v1/approval/leave-requests` | Bất kỳ ai được assign làm approver | **Inbox** đơn chờ tôi duyệt — xem [approval.md](./approval.md) |
 | GET | `/v1/approval/leave-requests/:id` | Approver của đơn / HR / ADMIN | Chi tiết (approver view) |
+| GET | `/v1/leave-types/requestable` | Mọi user đã đăng nhập | Loại phép tôi được xin, kèm `form` để dựng form tạo đơn — xem [leave-types.md](./leave-types.md) |
 | POST | `/v1/leave-requests/preview` | Mọi user đã đăng nhập | Preview split P/KL — **không tạo đơn** |
 | POST | `/v1/leave-requests` | `EMPLOYEE` | Tạo đơn mới |
 | PATCH | `/v1/leave-requests/:id/approve` | `HR`, `ADMIN`, `MANAGER` | Duyệt đơn |
@@ -54,15 +55,57 @@ chọn ngày, thay vì để họ điền xong form mới bị từ chối.
 
 ---
 
-## Hình thức đơn — 4 loại (phân biệt qua `leaveType.code`)
+## Hình thức đơn — dựng theo `form` của loại phép (hotfix 14/12/2026)
 
-| `leaveType.code` | Tên | Fields bắt buộc thêm | `totalDays` |
-|---|---|---|---|
-| `ANNUAL` | Nghỉ cả ngày | `startDate` + `endDate` (có thể nhiều ngày) | Số ngày người gửi **có ca** trong khoảng, trừ ngày lễ (xem mục dưới) |
-| `HALF_DAY` | Nghỉ nửa ngày | `startDate === endDate` + `halfDayPeriod` (`MORNING`/`AFTERNOON`) | `0.5` |
-| `LATE` | Đi muộn | `startDate === endDate` + `lateMinutes` (1–**120** phút) | `0` — không trừ phép |
-| `EARLY` | Về sớm | `startDate === endDate` + `earlyMinutes` (1–**120** phút) | `0` — không trừ phép |
-| `UNPAID` | Nghỉ không lương | `startDate` + `endDate` | Như `ANNUAL` — `leaveCode` luôn là `'KL'` |
+`id` loại phép khác nhau giữa các công ty, `code` cố định theo catalog nhưng HR tạo được mã riêng. Vì vậy web và
+mobile **không** rẽ nhánh form theo `id` hay `code`: mỗi loại phép trả kèm khối `form` cho biết phải hiện ô nào, gửi
+trường nào. Chi tiết khối `form` và cách dựng: [leave-types.md](./leave-types.md) mục "Form tạo đơn".
+
+Bảng hiện hành (server sinh, chỉ để đọc hiểu):
+
+| `code` | Tên | Ô phải hiện (`form`) | Body gửi thêm | `totalDays` |
+|---|---|---|---|---|
+| `ANNUAL` | Phép năm | `RANGE` | `startDate` ≤ `endDate` | Số ngày người gửi **có ca** trong khoảng, trừ ngày lễ (xem dưới) |
+| `UNPAID` | Nghỉ không lương | `RANGE` | `startDate` ≤ `endDate` | Như `ANNUAL`; `leaveCode` luôn `'KL'` |
+| `WELFARE` | Chế độ | `RANGE` | `startDate` ≤ `endDate` | Như `ANNUAL` |
+| `HALF_DAY` | Nghỉ nửa ngày | `SINGLE` + `halfDayPeriod: REQUIRED` | `endDate = startDate`, `halfDayPeriod` (`MORNING`/`AFTERNOON`) | `0.5`, trừ phép năm |
+| `LATE` | Đi muộn | `SINGLE` + `minutes.field = lateMinutes` | `endDate = startDate`, `lateMinutes` 1–**120** | `0`, không trừ phép |
+| `EARLY` | Về sớm | `SINGLE` + `minutes.field = earlyMinutes` | `endDate = startDate`, `earlyMinutes` 1–**120** | `0`, không trừ phép |
+| Mã HR tự tạo | (tên HR đặt) | `RANGE` | `startDate` ≤ `endDate` | Như `ANNUAL` |
+
+### Quy trình dựng form tạo đơn (web và mobile)
+
+1. Mở màn tạo đơn: gọi `GET /v1/leave-types/requestable`. Ô chọn loại phép chỉ hiện danh sách này (đã lọc theo diện
+   lao động, client không tự lọc).
+2. Người dùng chọn loại: dựng form theo `selected.form` (ô ngày theo `dateMode`, ô buổi khi `halfDayPeriod = REQUIRED`,
+   ô số phút khi `minutes` khác null, ô lý do luôn có, câu `hint`).
+3. `form.countsDays = true`: gọi `POST /v1/leave-requests/preview` để hiện số ngày, phần có lương, không lương. `false`:
+   bỏ qua preview.
+4. Gửi `POST /v1/leave-requests` với `leaveTypeId = selected.id` và đúng các trường `form` yêu cầu.
+
+### Server kiểm gì (từ 14/12/2026)
+
+- Loại có `dateMode = SINGLE` mà `endDate ≠ startDate`: **400** ("Đi muộn chỉ áp dụng cho 1 ngày", "Về sớm chỉ áp dụng
+  cho 1 ngày", hoặc "Loại phép này chỉ chọn 1 ngày…").
+- `HALF_DAY` thiếu `halfDayPeriod`: **400** "Vui lòng chọn buổi nghỉ (sáng hoặc chiều)". **Mới**: trước bản vá server
+  nhận đơn và tính cả ngày, trừ sai phép năm.
+- `LATE`/`EARLY` thiếu số phút: **400**; quá 120 phút: **400** (gợi ý chuyển sang nghỉ nửa ngày).
+- Thử việc, thực tập… xin `ANNUAL`/`HALF_DAY`/`WELFARE`: **403**.
+- Trường không thuộc loại phép (ví dụ `lateMinutes` gửi kèm `ANNUAL`, `earlyMinutes` kèm `LATE`) bị **bỏ qua**, không lưu
+  và không báo lỗi, để bản app cũ không hỏng. Client mới chỉ gửi đúng trường `form` yêu cầu.
+- Nghỉ nửa ngày **chỉ** qua loại `HALF_DAY` (người dùng chốt 14/12/2026). Server vẫn nhận `halfDayPeriod` kèm loại
+  `RANGE` (đơn thành nửa ngày) để bản app cũ không hỏng, nhưng `form` của các loại đó là `NONE`: client mới không hiện ô
+  buổi, không gửi.
+- `preview` không bắt các trường trên (nó là máy tính, gọi được khi form chưa điền xong).
+
+### Mobile
+
+- Lưu `leaveTypeId` theo `id` trả về của chính công ty đang đăng nhập; **không** hard-code id, không mang id sang công ty
+  khác (người dùng nhiều công ty có id khác nhau).
+- Dựng form hoàn toàn theo `form`. Gặp mã lạ (loại HR tự tạo) vẫn dựng đúng vì `form` đã có.
+- Hiển thị đơn đã tạo (danh sách, chi tiết): đọc `leaveType.name`, `totalDays`, `halfDayPeriod`, `lateMinutes`,
+  `earlyMinutes` của đơn; trường nào null thì không hiện. Nhãn buổi: `MORNING` "Buổi sáng", `AFTERNOON` "Buổi chiều".
+- Lỗi 400/403 trả `error.message` tiếng Việt: hiện thẳng cho người dùng.
 
 ### Cách tính số ngày nghỉ (`totalDays`)
 
@@ -82,13 +125,7 @@ Ví dụ: ca T2–CN nghỉ thứ Bảy, Chủ nhật → 2; ca T2–T6 nghỉ t
 **FE và mobile:** không tự đếm ngày (bỏ cuối tuần) trên client nữa, vì client không biết ca của từng người. Hiện số
 ngày bằng `totalDays` của `POST /v1/leave-requests/preview`.
 
-**Quy tắc chọn form phía frontend:**
-1. Gọi `GET /v1/leave-types` để lấy danh sách loại phép.
-2. Khi user chọn loại phép, dựa vào `leaveType.code` để hiện đúng fields phụ:
-   - `ANNUAL` → date range picker (startDate ≤ endDate)
-   - `HALF_DAY` → single date picker + radio MORNING/AFTERNOON
-   - `LATE` → single date picker + number input lateMinutes
-   - `EARLY` → single date picker + number input earlyMinutes
+**Chọn form:** theo `form` của loại phép, xem mục "Quy trình dựng form tạo đơn" ở trên (bản cũ rẽ nhánh theo `code` đã thay ngày 14/12/2026).
 
 ---
 
@@ -156,7 +193,9 @@ remainingAfter = 2
 
 ### POST /v1/leave-requests/preview — Preview split trước khi submit
 
-Body giống `CreateLeaveRequestDto`. Không tạo đơn, chỉ tính toán và trả về kết quả.
+Body giống `CreateLeaveRequestDto` nhưng **`reason` không bắt buộc** (từ hotfix 14/12/2026; trước đó thiếu lý do là 400
+"Lý do không được để trống."). Không tạo đơn, chỉ tính toán và trả về kết quả. `currentBalance` là `null` với loại phép
+không dùng quỹ phép (không lương, chế độ, loại tự tạo…): khi đó không hiện thẻ chia P/KL.
 
 **Ví dụ request:**
 ```json
@@ -167,7 +206,7 @@ Body giống `CreateLeaveRequestDto`. Không tạo đơn, chỉ tính toán và 
 }
 ```
 
-**Response 200:** `ApiSuccess<LeavePreviewResponse>`
+**Response 201:** `ApiSuccess<LeavePreviewResponse>` (POST nên server trả 201; client coi mọi mã 2xx là thành công)
 ```json
 {
   "success": true,
