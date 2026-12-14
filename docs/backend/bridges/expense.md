@@ -59,6 +59,7 @@ Lập, gửi, thu hồi phiếu của mình và duyệt bước được giao (t
 | PATCH | `/v1/expense/requests/:id/override` | ADMIN | Duyệt thay bước hiện tại, phải ghi lý do |
 | PATCH | `/v1/expense/requests/:id/transfer` | Người giữ lượt | Chuyển lượt của mình cho người khác |
 | PATCH | `/v1/expense/requests/:id/reassign` | `expense:reassign`, xem được phiếu | Đổi người duyệt của phiếu bị kẹt |
+| PATCH | `/v1/expense/requests/:id/beneficiary` | `expense:review` (ADMIN luôn được), xem được phiếu, không phải người lập | Kế toán sửa người nhận, tài khoản của phiếu tạm ứng (V-25) |
 | PATCH | `/v1/expense/requests/:id/cancel` | Người lập | Thu hồi (cả khi module chỉ xem) |
 | GET | `/v1/expense/requests/:id/submissions` | JWT, xem được phiếu | Các lần gửi |
 | GET | `/v1/expense/requests/:id/submissions/:round` | JWT, xem được phiếu | Một lần gửi kèm phần đổi so với lần trước |
@@ -170,6 +171,7 @@ interface ExpenseRequestDetail extends ExpenseRequestListItem {
   bankName: string | null;
   bankBranch: string | null;
   bankAccountNumber: string | null;
+  beneficiaryDiffersFromProfile: boolean; // V-25: khác hồ sơ người lập, web tô nổi bật cho người duyệt
   round: number;
   returnedAt: string | null;
   approvedAt: string | null;
@@ -206,6 +208,7 @@ interface CreateExpenseRequestBody {
   title: string;               // tối đa 200 ký tự
   description?: string;        // tối đa 5000
   paymentDeadline?: string;    // "YYYY-MM-DD"
+  // Tạm ứng (ADVANCE): bốn ô dưới bị bỏ qua, luôn lấy từ hồ sơ (V-25). Web ẩn ô nhập, hiện số của hồ sơ chỉ để xem.
   beneficiaryName?: string;    // bỏ trống: chủ tài khoản trong hồ sơ, không có thì họ tên người lập
   bankName?: string;           // ba ô ngân hàng bỏ trống thì lấy từ hồ sơ của người lập
   bankBranch?: string;
@@ -219,7 +222,7 @@ interface UpdateExpenseRequestBody {
   title?: string;
   description?: string | null;       // null hoặc "" là xoá; tương tự paymentDeadline và bốn ô người nhận, ngân hàng
   paymentDeadline?: string | null;
-  beneficiaryName?: string | null;
+  beneficiaryName?: string | null;   // bốn ô người nhận chỉ có tác dụng với đề nghị thanh toán; tạm ứng bị bỏ qua (V-25)
   bankName?: string | null;
   bankBranch?: string | null;
   bankAccountNumber?: string | null;
@@ -321,6 +324,8 @@ interface ExpenseRequestDetail {
   adminApprovedStep: { order: number; name: string } | null; // chỉ ADMIN: bước khác mà người gọi đã đồng ý bằng quyền
                              // quản trị trên phiếu này (V-27); null khi không có
   canReassign: boolean;      // có expense:reassign, phiếu đang chờ, không phải phiếu của mình
+  canEditBeneficiary: boolean; // V-25: hiện nút "Sửa tài khoản nhận tiền" (tạm ứng; chờ duyệt, bị trả lại, đã duyệt;
+                             // expense:review hoặc ADMIN; không phải người lập)
 }
 ```
 
@@ -385,6 +390,31 @@ lượt được. Web làm theo cờ:
 Mỗi lần ADMIN đồng ý bằng quyền quản trị, người được tick `expense:review:chief` (kể cả ADMIN có vai trò kế toán trưởng riêng) nhận thông báo `NAVIGATE_ONLY` "Thông tin:
 Quản trị viên duyệt thay {loại}" (type `EXPENSE_REQUEST_ADMIN_APPROVED`), kèm email và push; không ai được tick thì các ADMIN
 khác nhận, trừ chính người vừa duyệt thay.
+
+**Người nhận, tài khoản (V-25).** Tạm ứng luôn trả vào tài khoản trong hồ sơ của người lập: form lập, sửa phiếu tạm ứng ẩn bốn
+ô người nhận, ngân hàng (máy chủ bỏ qua nếu có gửi), chỉ hiện số của hồ sơ để xem; lần gửi đầu máy chủ chép lại từ hồ sơ. Đề
+nghị thanh toán nhập tự do như cũ. Chi tiết có `beneficiaryDiffersFromProfile`: true thì tô nổi bật khối tài khoản cho người
+duyệt, kèm câu "Tài khoản nhận tiền khác hồ sơ của người lập". Ảnh chụp lần gửi mới có cùng cờ ở `snapshot.request`.
+
+Kế toán sửa tài khoản phiếu tạm ứng khi `canEditBeneficiary`:
+
+```typescript
+// PATCH …/beneficiary — trả chi tiết phiếu sau khi sửa
+{
+  beneficiaryName?: string | null;   // ô không gửi giữ nguyên; null hoặc "" là xoá trắng
+  bankName?: string | null;
+  bankBranch?: string | null;
+  bankAccountNumber?: string | null;
+  note: string;                      // lý do, bắt buộc, tối đa 500 ký tự
+}
+```
+
+Phiếu chờ duyệt hoặc đã duyệt thì sau khi sửa quay lại duyệt từ bước đầu (vòng mới, `round` tăng, `status: PENDING`): web hỏi
+xác nhận trước khi gửi, câu như "Phiếu sẽ quay lại duyệt từ bước đầu. Bạn sửa tài khoản?". Phiếu bị trả lại thì chỉ ghi, người
+lập nộp lại như thường. Lỗi: 400 `EXPENSE_BENEFICIARY_UNCHANGED` (bốn ô y như cũ), 403 `EXPENSE_BENEFICIARY_SELF_EDIT` (phiếu
+của chính mình), 409 `EXPENSE_BENEFICIARY_NOT_EDITABLE` (đề nghị thanh toán, phiếu từ chối, đã thu hồi); hiện nguyên câu máy
+chủ trả. Người lập nhận thông báo `NAVIGATE_ONLY` "Kế toán đã sửa tài khoản nhận tiền" (type
+`EXPENSE_REQUEST_BENEFICIARY_CHANGED`), kèm email và push; thông báo không có số tài khoản.
 
 **Một người duyệt nhiều bước (B20, giữ nguyên).** Người giữ lượt của bước kế đều vừa đồng ý ở bước trước thì bước kế tự qua.
 Dòng thời gian có dòng `AUTO_APPROVE` ("Tự duyệt vì vừa đồng ý ở bước trước"), từ V-27 `detail` là tên người đó; giấy in ghi
@@ -501,3 +531,4 @@ Nội dung giấy in:
 | 11/12/2026 | V-26 | Bước theo quyền: chỉ người có quyền hoặc ADMIN quyết định, nhận lượt; `canApprove`, `canReject`, `canReturn` tính thêm quyền của bước, `canTransfer` giữ theo người giữ lượt; 403 `EXPENSE_STEP_PERMISSION_REQUIRED`, `EXPENSE_RECEIVER_PERMISSION_REQUIRED`. Người duyệt nghỉ việc thì lượt về người điều phối (`expense:reassign`), không có thì ADMIN, thông báo `NAVIGATE_ONLY` |
 | 11/12/2026 | V-27 | ADMIN đồng ý bằng quyền quản trị tối đa một bước trên phiếu (mọi vòng; từ chối, trả lại không tính): chi tiết thêm `canOverrideApprove`, `adminApprovedStep`, `canApprove` xét thêm giới hạn; 403 `EXPENSE_ADMIN_STEP_LIMIT`, `EXPENSE_RECEIVER_ADMIN_STEP_LIMIT`; thông báo `EXPENSE_REQUEST_ADMIN_APPROVED` cho người có `expense:review:chief` (không có thì ADMIN khác). Dòng `AUTO_APPROVE` có `detail` là tên người; giấy in ghi bước tự qua và ô ký của bước đó |
 | 14/12/2026 | V-27a | ADMIN còn được gán vai trò khác vai trò Admin mặc định mang `expense:review` / `expense:review:chief` là người duyệt thường ở bước đòi mã đó: `canApprove` true, không tính giới hạn, không có thông báo `EXPENSE_REQUEST_ADMIN_APPROVED`, nhận lượt được; ADMIN có vai trò kế toán trưởng riêng cũng nhận thông báo đó khi ADMIN khác duyệt thay. Không đổi trường nào |
+| 14/12/2026 | V-25 | Tạm ứng: bốn ô người nhận, ngân hàng khi lập, sửa bị bỏ qua, luôn lấy từ hồ sơ. Route mới `PATCH /v1/expense/requests/:id/beneficiary` cho kế toán, ADMIN (lý do bắt buộc; chờ duyệt, đã duyệt thì duyệt lại từ đầu). Chi tiết thêm `beneficiaryDiffersFromProfile`, `canEditBeneficiary`; ảnh chụp lần gửi thêm `beneficiaryDiffersFromProfile`. Thông báo mới `EXPENSE_REQUEST_BENEFICIARY_CHANGED` cho người lập |
