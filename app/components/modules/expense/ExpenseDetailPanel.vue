@@ -1,5 +1,7 @@
 <script setup lang="ts">
 	import ExpenseStatusBadge from '~/components/modules/expense/ExpenseStatusBadge.vue';
+	import ExpenseSubmitDialog from '~/components/modules/expense/ExpenseSubmitDialog.vue';
+	import RecruitConfirmModal from '~/components/modules/recruitment/RecruitConfirmModal.vue';
 	// `app/services/` không được Nuxt auto-import, chỉ `composables/` và `utils/`.
 	import { useExpenseService } from '~/services/expense.service';
 	import type { ExpenseRequestDetail } from '~/types/expense.types';
@@ -13,9 +15,18 @@
 	 * Lô A chỉ có phần đọc tối thiểu: số hiệu, loại, tiêu đề, trạng thái, tổng tiền, người lập, các dòng chi. Không tải
 	 * được (phiếu không có, không được xem, mất mạng) thì báo đúng câu máy chủ bằng toast rồi đóng khung, không để màn
 	 * trắng.
+	 *
+	 * Lô B thêm nút của người lập, hiện theo cờ máy chủ chứ không tự suy: Sửa (`canEdit`), Gửi duyệt hoặc Nộp lại
+	 * (`canSubmit`), Xoá nháp (`canDelete`), Thu hồi (`canCancel`); hai nút cuối hỏi xác nhận. Nút của người duyệt để lô C.
 	 */
 	const props = defineProps<{ requestId: number | null }>();
-	const emit = defineEmits<{ close: [] }>();
+	const emit = defineEmits<{
+		close: [];
+		/** Phiếu vừa đổi (gửi, thu hồi): trang tải lại danh sách. */
+		changed: [detail: ExpenseRequestDetail];
+		/** Phiếu nháp vừa xoá. */
+		deleted: [];
+	}>();
 
 	const toast = useToast();
 	const service = useExpenseService();
@@ -66,12 +77,67 @@
 	);
 
 	function onKey(e: KeyboardEvent) {
-		if (e.key !== 'Escape' || !props.requestId || e.defaultPrevented) return;
+		// Hộp thoại bên trong đang mở thì Esc là của hộp đó.
+		if (e.key !== 'Escape' || !props.requestId || e.defaultPrevented || dialog.value) return;
 		e.preventDefault();
 		emit('close');
 	}
 	onMounted(() => window.addEventListener('keydown', onKey));
 	onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+
+	// ─── Nút của người lập ────────────────────────────────────────────────────────
+	const dialog = ref<'submit' | 'delete' | 'cancel' | null>(null);
+	const acting = ref(false);
+
+	const hasOwnerActions = computed(
+		() => !!detail.value && (detail.value.canEdit || detail.value.canSubmit || detail.value.canDelete || detail.value.canCancel),
+	);
+
+	function edit() {
+		if (detail.value) navigateTo(`/tam-ung-thanh-toan/phieu/${detail.value.id}`);
+	}
+
+	function onSubmitted(next: ExpenseRequestDetail) {
+		dialog.value = null;
+		detail.value = next;
+		toast.success(next.code ? `Đã gửi phiếu ${next.code}.` : 'Đã gửi phiếu.');
+		emit('changed', next);
+	}
+
+	async function removeDraft() {
+		if (!detail.value) return;
+		acting.value = true;
+		try {
+			await service.remove(detail.value.id);
+			dialog.value = null;
+			toast.success('Đã xoá phiếu nháp.');
+			emit('deleted');
+		} catch (e) {
+			dialog.value = null;
+			toast.error(e instanceof Error ? e.message : 'Chưa xoá được phiếu nháp.');
+		} finally {
+			acting.value = false;
+		}
+	}
+
+	async function cancelRequest() {
+		if (!detail.value) return;
+		acting.value = true;
+		try {
+			const next = await service.cancel(detail.value.id);
+			dialog.value = null;
+			detail.value = next;
+			toast.success('Đã thu hồi phiếu.');
+			emit('changed', next);
+		} catch (e) {
+			dialog.value = null;
+			toast.error(e instanceof Error ? e.message : 'Chưa thu hồi được phiếu.');
+			// Cờ có thể đã cũ (vừa có người đồng ý): tải lại để nút khớp máy chủ.
+			if (props.requestId) load(props.requestId);
+		} finally {
+			acting.value = false;
+		}
+	}
 
 	const submitterText = computed(() => {
 		const employee = detail.value?.employee;
@@ -129,6 +195,35 @@
 				</div>
 
 				<div v-else-if="detail" class="flex-1 space-y-5 overflow-y-auto p-5 pb-24 sm:pb-5">
+					<!-- Nút của người lập, theo cờ máy chủ -->
+					<div v-if="hasOwnerActions" class="flex flex-wrap gap-2" data-testid="expense-owner-actions">
+						<CommonAppButton v-if="detail.canEdit" size="sm" variant="secondary" data-testid="expense-action-edit" @click="edit">
+							<Icon name="heroicons:pencil-square" class="mr-1 h-4 w-4" />
+							Sửa
+						</CommonAppButton>
+						<CommonAppButton v-if="detail.canSubmit" size="sm" data-testid="expense-action-submit" @click="dialog = 'submit'">
+							{{ detail.status === 'RETURNED' ? 'Nộp lại' : 'Gửi duyệt' }}
+						</CommonAppButton>
+						<CommonAppButton
+							v-if="detail.canCancel"
+							size="sm"
+							variant="danger_outline"
+							data-testid="expense-action-cancel"
+							@click="dialog = 'cancel'"
+						>
+							Thu hồi
+						</CommonAppButton>
+						<CommonAppButton
+							v-if="detail.canDelete"
+							size="sm"
+							variant="danger_outline"
+							data-testid="expense-action-delete"
+							@click="dialog = 'delete'"
+						>
+							Xoá nháp
+						</CommonAppButton>
+					</div>
+
 					<!-- Trạng thái và tổng tiền -->
 					<div class="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
 						<div class="flex flex-wrap items-center justify-between gap-2">
@@ -196,4 +291,30 @@
 			</aside>
 		</Transition>
 	</Teleport>
+
+	<ExpenseSubmitDialog
+		v-if="dialog === 'submit' && detail"
+		:request-id="detail.id"
+		:resubmit="detail.status === 'RETURNED'"
+		@submitted="onSubmitted"
+		@close="dialog = null"
+	/>
+	<RecruitConfirmModal
+		v-if="dialog === 'delete' && detail"
+		title="Xoá phiếu nháp?"
+		:description="`Phiếu nháp “${detail.title}” cùng các dòng và chứng từ sẽ bị xoá, không lấy lại được.`"
+		confirm-label="Xoá nháp"
+		:loading="acting"
+		@confirm="removeDraft"
+		@close="dialog = null"
+	/>
+	<RecruitConfirmModal
+		v-if="dialog === 'cancel' && detail"
+		title="Thu hồi phiếu?"
+		:description="`Phiếu ${expenseCodeText(detail.code)} sẽ dừng duyệt và chuyển sang Đã thu hồi. Muốn xin lại thì bạn lập phiếu mới.`"
+		confirm-label="Thu hồi"
+		:loading="acting"
+		@confirm="cancelRequest"
+		@close="dialog = null"
+	/>
 </template>
