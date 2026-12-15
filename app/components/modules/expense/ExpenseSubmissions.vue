@@ -3,7 +3,7 @@
 	import { useExpenseService } from '~/services/expense.service';
 	import type { ExpenseSnapshotLine, ExpenseSubmission, ExpenseSubmissionSummary } from '~/types/expense.types';
 	import { formatDateTime } from '~/utils/date';
-	import { expenseDiffValue, expenseDiffView } from '~/utils/expense.utils';
+	import { expenseDiffValue, expenseDiffView, expenseSubmissionActorText, expenseSubmissionByOther } from '~/utils/expense.utils';
 
 	/**
 	 * Các lần gửi của phiếu và phần đổi so với lần trước (lô C, V-13). Mỗi lần gửi là một ảnh chụp không sửa được ở máy
@@ -107,6 +107,7 @@
 				>
 					<span class="block font-semibold">Lần {{ item.round }}</span>
 					<span class="block">{{ formatDateTime(item.submittedAt) }}</span>
+					<span v-if="expenseSubmissionByOther(item)" class="block text-amber-700 dark:text-amber-300">Sửa tài khoản, duyệt lại</span>
 				</button>
 			</div>
 
@@ -115,7 +116,7 @@
 				<p v-else-if="roundError" class="text-sm text-rose-700 dark:text-rose-300">{{ roundError }}</p>
 				<div v-else-if="current" class="space-y-3 text-sm" data-testid="expense-submission-view">
 					<p class="text-xs text-gray-500 dark:text-gray-400">
-						{{ current.submittedBy?.fullName ?? 'Không rõ người gửi' }} gửi lúc {{ formatDateTime(current.submittedAt) }}.
+						<span data-testid="expense-submission-actor">{{ expenseSubmissionActorText(current, formatDateTime(current.submittedAt)) }}</span>
 						Tổng {{ expenseDiffValue('amount', current.snapshot.request.amount) }}, {{ current.snapshot.lines.length }} dòng,
 						{{ current.snapshot.attachments.length }} chứng từ.
 					</p>

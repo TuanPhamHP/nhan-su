@@ -466,6 +466,9 @@ không bao giờ có số đầy đủ (V-25b).
 Dòng thời gian của vòng mới (V-25b): ngay trước dòng `RESUBMIT` ("Nộp lại", đứng tên người lập) có một dòng `action: 'AMEND'`,
 `actionLabel: 'Sửa phiếu'`, `actor` là kế toán, `note` là "{kế toán} sửa tài khoản: {lý do} → duyệt lại từ đầu". Web hiện như
 các dòng khác (người làm, nhãn, ghi chú); không cần xử lý riêng. Bị trả lại thì không mở vòng nên không có dòng này.
+Vòng cũ (đang chờ duyệt) kết thúc bằng một dòng `action: 'CANCEL'`, `actionLabel: 'Đóng vòng (sửa tài khoản)'`, `actor` là kế
+toán, `note` "Đóng vòng vì kế toán sửa tài khoản nhận tiền.". Đây không phải người lập thu hồi phiếu (thu hồi thật vẫn có nhãn
+"Thu hồi"); dòng ghi trước 16/12/2026 có nhãn "Đóng vòng".
 
 **Một người duyệt nhiều bước (B20, giữ nguyên).** Người giữ lượt của bước kế đều vừa đồng ý ở bước trước thì bước kế tự qua.
 Dòng thời gian có dòng `AUTO_APPROVE` ("Tự duyệt vì vừa đồng ý ở bước trước"), từ V-27 `detail` là tên người đó; giấy in ghi
@@ -479,15 +482,22 @@ Phiếu nháp thì xoá bằng `DELETE`. Vẫn thu hồi được khi module ở
 theo uỷ quyền). Số đếm cùng nghĩa ở `expenseRequests` của `GET /v1/approval/counts` ([approval.md](./approval.md)).
 
 **Lần gửi:** mỗi lần gửi lưu một ảnh chụp không sửa được. `GET …/submissions` trả
-`{ round, submittedAt, submittedBy }[]`; `GET …/submissions/:round` trả thêm:
+`{ round, submittedAt, owner, triggeredBy, submittedBy }[]`; `GET …/submissions/:round` trả thêm `snapshot`, `diff`. `owner` là
+người lập phiếu. `triggeredBy` là người thao tác làm mở lần gửi: người lập khi gửi, nộp lại; kế toán khi sửa tài khoản làm phiếu
+duyệt lại (V-25b), nên web ghi "Kế toán X sửa tài khoản" thay vì "X gửi". `submittedBy` giữ cho client cũ, cùng giá trị
+`triggeredBy` (thêm 16/12/2026).
 
 ```typescript
 interface ExpenseSubmission {
   round: number;
   submittedAt: string;
-  submittedBy: { id: number; code: string; fullName: string } | null;
+  owner: { id: number; code: string; fullName: string } | null;
+  triggeredBy: { id: number; code: string; fullName: string } | null;
+  submittedBy: { id: number; code: string; fullName: string } | null;   // cũ, = triggeredBy
   snapshot: {
     schemaVersion: 1;
+    ownerId?: number;          // vắng ở ảnh chụp trước 16/12/2026
+    triggeredById?: number;    // vắng ở ảnh chụp trước 16/12/2026
     request: { kind; code; title; description; categoryId; categoryName; amount: string; paymentDeadline;
                departmentId; departmentName; beneficiaryKind; beneficiaryName; bankName; bankBranch; bankAccountNumber;
                beneficiaryDiffersFromProfile?: boolean };   // vắng ở ảnh chụp trước V-25
@@ -505,6 +515,31 @@ interface ExpenseSubmission {
 
 Số tiền trong ảnh chụp là chuỗi (`"1200000"`). Ảnh chụp không có link file: mở chứng từ của vòng cũ bằng
 `GET …/attachments/:attachmentId/url`, kể cả chứng từ đã gỡ sau đó.
+
+**Các trường có thể có trong phần đổi** (nguồn `REQUEST_FIELDS`, `LINE_FIELDS` ở
+`src/modules/expense/utils/expense-submission-diff.util.ts`). `ownerId`, `triggeredById`, `code`, `kind`,
+`beneficiaryDiffersFromProfile` không bao giờ có.
+
+| Ở đâu | `field` | Kiểu `before`, `after` | Nhãn gợi ý cho web |
+|---|---|---|---|
+| `diff.request` | `title` | chuỗi | Tiêu đề |
+| | `description` | chuỗi, null | Mô tả |
+| | `categoryId` | số (id) | ẩn, hiện bằng dòng `categoryName` |
+| | `categoryName` | chuỗi | Danh mục |
+| | `amount` | chuỗi số VND | Tổng tiền |
+| | `paymentDeadline` | chuỗi `YYYY-MM-DD`, null | Hạn thanh toán |
+| | `departmentId` | số, null | ẩn, hiện bằng dòng `departmentName` |
+| | `departmentName` | chuỗi, null | Phòng |
+| | `beneficiaryKind` | mã `EMPLOYEE` | ẩn (hiện chỉ có một giá trị) |
+| | `beneficiaryName` | chuỗi, null | Người nhận |
+| | `bankName` | chuỗi, null | Ngân hàng |
+| | `bankBranch` | chuỗi, null | Chi nhánh |
+| | `bankAccountNumber` | chuỗi, null | Số tài khoản |
+| `diff.lines.changed[].changes` | `order` | số | Thứ tự |
+| | `content` | chuỗi | Nội dung |
+| | `invoiceNumber` | chuỗi, null | Số hoá đơn |
+| | `amount` | chuỗi số VND | Số tiền |
+| | `note` | chuỗi, null | Ghi chú |
 
 **Luồng duyệt (cài đặt):** `GET /v1/expense/flows` trả `{ kind, kindLabel, version, steps }[]` cho `ADVANCE`, `PAYMENT`,
 `SETTLEMENT`. `PUT /v1/expense/flows/:kind` nhận `{ steps, expectedVersion }` cùng dạng với luồng phiếu đề xuất. Trường
@@ -642,3 +677,4 @@ Web chỉ mở đường dẫn, không cần màn mới.
 | 15/12/2026 | V-12b | Uỷ quyền cho ADMIN không có mã kế toán qua vai trò riêng vẫn có `warnings[]` (câu duyệt thay). N-11 gửi cả khi nhân viên chuyển tới từ công ty khác. Rà Swagger mọi route phiếu chi với response thật: hai danh sách khai đúng `{ data, meta }`, ảnh chụp lần gửi và phần đổi có đủ trường, bước luồng duyệt có `slaHours`, `condition` null được, PDF khai kiểu file, route có `:id` khai 400 khi id không phải số; bridge thêm `beneficiaryDiffersFromProfile` ở `snapshot.request` và câu về null của bước luồng. Không đổi response nào |
 | 15/12/2026 | V-13 (hỗ trợ web) | `status` của hai danh sách phiếu nhận nhiều trạng thái (`A,B` hoặc lặp tham số), để tab "Đã xong" gọi một lần. Một giá trị vẫn như cũ |
 | 15/12/2026 | V-13 (contract) | Route mới `GET /v1/me/expense/beneficiary` (tài khoản hồ sơ đã che). File quá cỡ trả 413 `FILE_TOO_LARGE` kèm `details.maxBytes` ở mọi route upload. Bảng giới hạn độ dài từng ô kèm DTO nguồn |
+| 16/12/2026 | V-13 (sau lô C) | Lần gửi có `owner` (người lập), `triggeredBy` (người thao tác); ảnh chụp mới lưu `ownerId`, `triggeredById`; `submittedBy` giữ, cùng giá trị `triggeredBy`. Dòng vòng cũ bị đóng khi kế toán sửa tài khoản có nhãn "Đóng vòng (sửa tài khoản)" thay cho "Thu hồi". Bảng các `field` có thể có trong phần đổi |

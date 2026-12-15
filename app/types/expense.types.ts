@@ -401,7 +401,15 @@ export interface UpdateExpenseBeneficiaryDto {
 export interface ExpenseSubmissionSummary {
 	round: number;
 	submittedAt: string;
-	submittedBy: ExpenseEmployeeSummary | null;
+	/** Người lập phiếu (thêm 16/12/2026). */
+	owner: ExpenseEmployeeSummary | null;
+	/**
+	 * Người thao tác làm mở lần gửi: người lập khi gửi, nộp lại; kế toán khi sửa tài khoản làm phiếu duyệt lại từ đầu
+	 * (V-25b). Khác `owner` nghĩa là lần gửi do kế toán mở.
+	 */
+	triggeredBy: ExpenseEmployeeSummary | null;
+	/** @deprecated Cùng giá trị `triggeredBy`, máy chủ giữ cho client cũ. Web dùng `owner`, `triggeredBy`. */
+	submittedBy?: ExpenseEmployeeSummary | null;
 }
 
 /** Số tiền trong ảnh chụp là chuỗi (`"1200000"`). */
@@ -465,6 +473,10 @@ export interface ExpenseSubmissionDiff {
 export interface ExpenseSubmission extends ExpenseSubmissionSummary {
 	snapshot: {
 		schemaVersion: 1;
+		/** Vắng ở ảnh chụp trước 16/12/2026. */
+		ownerId?: number;
+		/** Vắng ở ảnh chụp trước 16/12/2026. */
+		triggeredById?: number;
 		request: ExpenseSnapshotRequest;
 		lines: ExpenseSnapshotLine[];
 		attachments: ExpenseSnapshotAttachment[];

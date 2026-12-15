@@ -57,7 +57,8 @@ export type ApprovalModuleKey =
 	| 'onlineWorkRequests'
 	| 'assetDisposals'
 	| 'profileChanges'
-	| 'generalRequests';
+	| 'generalRequests'
+	| 'expenseRequests';
 
 // ─── Bộ lọc hộp thư phê duyệt ─────────────────────────────────────────────────
 // Mỗi tab chỉ bật những field mà endpoint tương ứng thực sự nhận (xem

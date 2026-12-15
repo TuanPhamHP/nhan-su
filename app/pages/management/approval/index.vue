@@ -28,6 +28,7 @@
 	import ApprovalFilterBar from '~/components/modules/approval/ApprovalFilterBar.vue';
 	import ProfileChangeDetailModal from '~/components/modules/approval/ProfileChangeDetailModal.vue';
 	import GeneralRequestApprovalTab from '~/components/modules/approval/GeneralRequestApprovalTab.vue';
+	import ExpenseApprovalTab from '~/components/modules/approval/ExpenseApprovalTab.vue';
 	import { useProfileChangeService } from '~/services/profile-change.service';
 	import {
 		PROFILE_CHANGE_STATUS_CLASS,
@@ -143,6 +144,17 @@
 			label: 'Phiếu đề xuất',
 			route: '/management/approval?tab=generalRequests',
 		},
+		/**
+		 * Phiếu tạm ứng, đề nghị thanh toán (V-13 lô D). Như phiếu đề xuất, không khai `permission`: người duyệt là
+		 * người luồng giao bước, mọi vai trò đều có thể. Chỉ cần công ty dùng được module `EXPENSE`; module tắt hay chỉ
+		 * xem thì máy chủ trả `expenseRequests` = 0 và tab ẩn.
+		 */
+		{
+			key: 'expenseRequests',
+			label: 'Phiếu chi',
+			route: '/management/approval?tab=expenseRequests',
+			module: 'EXPENSE',
+		},
 	];
 
 	const { canWrite } = useModuleAccess();
@@ -176,6 +188,9 @@
 	}
 
 	onMounted(scrollActiveTabIntoView);
+	// Số trên tab tới sau khi trang dựng xong làm tab rộng thêm: tab cuối (Phiếu chi) đã cuộn tới mép thì bị số đẩy lẹm
+	// ra ngoài, nên cuộn lại sau mỗi lần số đếm đổi.
+	watch(counts, () => nextTick(scrollActiveTabIntoView));
 
 	watch(activeTab, tab => {
 		router.replace({ query: { ...route.query, tab } });
@@ -204,6 +219,8 @@
 		// `/pending-for-me` trả đúng phiếu đang chờ người xem, không nhận bộ lọc nào: thanh lọc
 		// ẩn hẳn ở tab này, còn tra cứu rộng thì trang Phiếu đề xuất có tab Tra cứu riêng.
 		generalRequests: [],
+		// `GET /me/expense/approvals` cũng trả đúng phiếu chờ người xem, không nhận bộ lọc.
+		expenseRequests: [],
 	};
 
 	const STATUS_OPTIONS: Record<Tab, SelectOption[]> = {
@@ -252,6 +269,7 @@
 			...Object.entries(PROFILE_CHANGE_STATUS_LABELS).map(([value, label]) => ({ value, label })),
 		],
 		generalRequests: [],
+		expenseRequests: [],
 	};
 
 	const PAGE_SIZE = 15;
@@ -269,6 +287,7 @@
 		assetDisposals: 'PENDING',
 		profileChanges: 'PENDING',
 		generalRequests: undefined,
+		expenseRequests: undefined,
 	};
 
 	// Mặc định: trạng thái chờ duyệt + tháng hiện tại (tab violation dùng month/year)
@@ -299,6 +318,7 @@
 		assetDisposals: createFilterState('assetDisposals'),
 		profileChanges: createFilterState('profileChanges'),
 		generalRequests: createFilterState('generalRequests'),
+		expenseRequests: createFilterState('expenseRequests'),
 	};
 
 	const filters = reactive<Record<Tab, ApprovalFilterState>>({
@@ -311,6 +331,7 @@
 		assetDisposals: { ...DEFAULT_FILTERS.assetDisposals },
 		profileChanges: { ...DEFAULT_FILTERS.profileChanges },
 		generalRequests: { ...DEFAULT_FILTERS.generalRequests },
+		expenseRequests: { ...DEFAULT_FILTERS.expenseRequests },
 	});
 
 	const activeFilter = computed<ApprovalFilterState>(() => filters[activeTab.value]);
@@ -375,6 +396,10 @@
 	const generalRequestTab = ref<{ reload: () => void } | null>(null);
 	const generalRequestPage = ref(1);
 
+	/** Tab phiếu chi cũng tự tải bên trong component, không phân trang. */
+	const expenseRequestTab = ref<{ reload: () => void } | null>(null);
+	const expenseRequestPage = ref(1);
+
 	const pageRefs: Record<Tab, Ref<number>> = {
 		leaveRequests: leavePage,
 		overtimeRequests: overtimePage,
@@ -387,6 +412,7 @@
 		// Tab phiếu đề xuất không phân trang (`/pending-for-me` trả cả mảng), nhưng `pageRefs` khai
 		// theo từng tab nên vẫn cần một ô giữ chỗ.
 		generalRequests: generalRequestPage,
+		expenseRequests: expenseRequestPage,
 	};
 
 	function setPage(tab: Tab, page: number) {
@@ -606,6 +632,8 @@
 		switch (activeTab.value) {
 			case 'generalRequests':
 				return generalRequestTab.value?.reload();
+			case 'expenseRequests':
+				return expenseRequestTab.value?.reload();
 			case 'profileChanges':
 				return fetchProfileChanges();
 			case 'assetDisposals':
@@ -1516,6 +1544,15 @@
 				Đây là những phiếu đề xuất đang chờ chính bạn duyệt, kể cả lượt bạn nhận theo uỷ quyền.
 			</p>
 			<GeneralRequestApprovalTab ref="generalRequestTab" @loaded="refreshBadge" />
+		</template>
+
+		<!-- ══════════════════════════════ Phiếu chi ══════════════════════════════ -->
+		<template v-else-if="activeTab === 'expenseRequests'">
+			<p class="text-sm text-gray-600 dark:text-gray-400">
+				Đây là những phiếu tạm ứng, đề nghị thanh toán đang chờ chính bạn duyệt, kể cả lượt bạn nhận theo uỷ quyền. Bạn mở
+				từng phiếu để xem dòng chi, chứng từ rồi mới duyệt.
+			</p>
+			<ExpenseApprovalTab ref="expenseRequestTab" @loaded="refreshBadge" />
 		</template>
 
 		<!-- ══════════════════════════════ Thanh lý tài sản ══════════════════════════════ -->

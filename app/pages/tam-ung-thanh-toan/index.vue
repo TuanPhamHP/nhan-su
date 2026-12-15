@@ -17,6 +17,8 @@
 		expenseMineStatusParam,
 		expenseMineTabFromQuery,
 		expenseMineTabOfStatus,
+		expenseOnBehalfText,
+		expensePendingDueText,
 		expenseTabFromQuery,
 		formatVnd,
 		nextExpenseQuery,
@@ -207,8 +209,7 @@
 	}
 
 	function dueText(item: ExpensePendingItem): string {
-		if (!item.myStep.dueAt) return 'Không có hạn';
-		return item.myStep.overdue ? `Quá hạn từ ${formatDateTime(item.myStep.dueAt)}` : `Hạn ${formatDateTime(item.myStep.dueAt)}`;
+		return expensePendingDueText(item.myStep, formatDateTime);
 	}
 
 	const MINE_EMPTY_TEXT: Record<ExpenseMineTab, string> = {
@@ -219,7 +220,7 @@
 	};
 
 	function onBehalfText(item: ExpensePendingItem): string | null {
-		return item.myStep.onBehalfOf ? `Bạn duyệt thay ${item.myStep.onBehalfOf.fullName}` : null;
+		return expenseOnBehalfText(item.myStep);
 	}
 </script>
 
