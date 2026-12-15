@@ -4,8 +4,9 @@ Cho web `nhan-su` và mobile. Thiết kế: `docs/modules/19-expense.md`. Phiế
 Kế hoạch từng việc: `docs/templates/expense/ke-hoach-trien-khai.md`. Mọi response bọc `{ success, data }` như các module khác.
 
 > **Module đang dựng.** Bản này có phần khung (V-04), danh mục khoản chi (V-07), lập phiếu nháp kèm chứng từ (V-08), gửi,
-> duyệt qua engine phê duyệt (V-09) và giấy in PDF (V-10). Chi tiền thêm dần ở các việc sau; mỗi lần thêm sẽ ghi vào mục "Nhật ký" cuối file. Web
-> **chưa cần làm màn hình** cho tới khi có bàn giao `_fe-prompt-expense-1.md` (V-12).
+> duyệt qua engine phê duyệt (V-09), giấy in PDF (V-10), người nhận và tài khoản (V-25), luật người duyệt (V-26, V-27) và phần
+> cấu hình, cảnh báo, thông báo phân quyền (V-12). Chi tiền, quyết toán thêm ở V-16, V-19; mỗi lần thêm ghi vào mục "Nhật ký"
+> cuối file. **Web làm màn hình theo bàn giao `_fe-prompt-expense-1.md` (V-13).** Tóm tắt mọi thứ web cần ở mục 3.
 
 ---
 
@@ -37,7 +38,8 @@ Lập, gửi, thu hồi phiếu của mình và duyệt bước được giao (t
 
 | Method | Path | Auth | Ghi chú |
 |---|---|---|---|
-| GET | `/v1/me/expense/capabilities` | JWT | Người gọi có quyền gì trong module, để ẩn hiện tab, nút |
+| GET | `/v1/me/expense/capabilities` | JWT | Người gọi có quyền gì trong module, để ẩn hiện tab, nút; `setupIncomplete` cho chấm đỏ menu Cài đặt (V-12) |
+| GET | `/v1/expense/flows/setup-warnings` | `expense:config` | Bước theo quyền chưa ai được giao quyền (V-12) |
 | GET | `/v1/expense/categories` | JWT | Danh mục khoản chi cho ô chọn khi lập phiếu; người cấu hình xem cả danh mục đã ngừng |
 | POST | `/v1/expense/categories` | `expense:config` | Thêm danh mục |
 | PATCH | `/v1/expense/categories/:id` | `expense:config` | Đổi tên, thứ tự, ngừng dùng hoặc dùng lại |
@@ -77,10 +79,12 @@ interface ExpenseCapabilities {
   reviewChief: boolean;  // expense:review:chief
   config: boolean;       // expense:config
   reassign: boolean;     // expense:reassign (V-09)
+  setupIncomplete: boolean; // V-12: có bước theo quyền chưa ai được giao quyền; chỉ true với người có expense:config,
+                         // khi module bật. Web hiện chấm đỏ ở menu Cài đặt phiếu chi
 }
 ```
 
-ADMIN luôn nhận mọi cờ `true`. Người khác nhận `true` đúng với mã được tick qua vai trò. Chỉ để client ẩn hiện giao diện:
+ADMIN luôn nhận mọi cờ `true` (trừ `setupIncomplete`, theo cấu hình thật). Người khác nhận `true` đúng với mã được tick qua vai trò. Chỉ để client ẩn hiện giao diện:
 API vẫn kiểm lại ở từng route, nên client không được coi `false` là "server sẽ không chặn".
 
 | Tình huống | Kết quả |
@@ -522,9 +526,57 @@ Nội dung giấy in:
   xong, chưa dùng để chi". Phiếu đã duyệt không có dấu chìm.
 - Chân trang: giờ in, người in, số trang.
 
+### Cấu hình, uỷ quyền, phân quyền (V-12)
+
+**Cảnh báo cấu hình.** `GET /v1/expense/flows/setup-warnings` (`expense:config`) trả mảng; rỗng khi đủ người hoặc module không ở
+trạng thái bật. Mỗi phần tử là một mã quyền mà luồng tạm ứng, đề nghị thanh toán dùng ở bước kiểu `PERMISSION` nhưng chưa người
+đang làm việc nào có qua vai trò riêng (vai trò Admin mặc định tick sẵn mọi mã nên không tính). Khi đó bước chỉ quản trị viên
+duyệt được, mà mỗi quản trị viên chỉ đồng ý thay một bước trên một phiếu (V-27).
+
+```typescript
+interface ExpenseSetupWarning {
+  permission: string;          // 'expense:review:chief'
+  permissionName: string;      // 'Duyệt bước kế toán trưởng của phiếu chi'
+  usedIn: { kind: 'ADVANCE' | 'PAYMENT'; kindLabel: string; stepName: string }[];
+  message: string;             // câu tiếng Việt, hiện nguyên
+}
+```
+
+Màn Cài đặt (luồng duyệt) hiện khung cảnh báo trên cùng, mỗi phần tử một dòng `message`, kèm nút "Mở màn Phân quyền"
+(`/management/roles`). Menu Cài đặt có chấm đỏ khi `capabilities.setupIncomplete`. Không chặn thao tác nào. Tải lại cảnh báo sau
+khi lưu luồng (đổi mã quyền của bước thì cảnh báo đổi theo).
+
+**Uỷ quyền (B23).** `POST /v1/approval-delegations` trả thêm `warnings[]` (mô tả kiểu ở `general-requests.md` mục 2.4). Phiếu chi
+cho hai loại dòng: theo phiếu (`targetId`, `targetCode`, `stepName`: người được uỷ quyền thiếu quyền của bước đang đợi người uỷ
+quyền ở phiếu đó) và theo mã (`targetId: null`: người uỷ quyền có `expense:review` / `expense:review:chief`, người nhận không có).
+Uỷ quyền vẫn tạo; web hiện cảnh báo, không chặn.
+
+**Thông báo N-11.** Khi có người mới được cấp `expense:review` / `expense:review:chief` qua một vai trò, kế toán trưởng và các
+ADMIN (trừ người thao tác, người vừa được cấp) nhận thông báo `NAVIGATE_ONLY` "Thông tin: Có người được cấp quyền kế toán"
+(type `EXPENSE_REVIEWER_GRANTED`, `refType: 'role'`, `targetUrl: '/management/roles'`), kèm email và push. Web chỉ mở đường dẫn,
+không cần màn mới.
+
 ---
 
-## 3. Nhật ký
+## 3. Tóm tắt cho web (V-13)
+
+| Việc | Lấy từ đâu | Ghi chú |
+|---|---|---|
+| Đường dẫn | `/tam-ung-thanh-toan?id={id}` (chi tiết), `/tam-ung-thanh-toan?tab=cho-duyet` (hộp chờ duyệt) | Thông báo phiếu chi mở hai đường này; nằm ngoài `/management` vì người duyệt có vai trò EMPLOYEE |
+| Tab, nút theo quyền | `GET /v1/me/expense/capabilities` | `config` mở Cài đặt; `setupIncomplete` chấm đỏ; `reassign` cho nút đổi người duyệt |
+| Lập, sửa tạm ứng | V-25 | Ẩn bốn ô người nhận, ngân hàng; hiện số của hồ sơ chỉ để xem |
+| Người duyệt thấy tài khoản khác hồ sơ | `beneficiaryDiffersFromProfile` | Tô nổi bật khối tài khoản |
+| Kế toán sửa tài khoản tạm ứng | `canEditBeneficiary`, `PATCH …/beneficiary` | Hỏi xác nhận khi phiếu chờ duyệt, đã duyệt (duyệt lại từ đầu) |
+| Nút đồng ý, từ chối, trả lại | `canApprove`, `canReject`, `canReturn` | Theo quyền bước (V-26) và giới hạn ADMIN (V-27); không tự suy |
+| Chuyển lượt, đổi người duyệt | `canTransfer`, `canReassign` | Bấm sai người thì hiện câu 403 server trả |
+| Duyệt thay (ADMIN) | `canOverride`, `canOverrideApprove`, `adminApprovedStep` | `adminApprovedStep` khác null: hộp duyệt thay chỉ còn từ chối, trả lại, kèm câu giải thích |
+| Dòng thời gian | `timeline[]` | Hiện `actionLabel`, người làm, ghi chú; có cả `AMEND` ("Sửa phiếu", V-25b) |
+| Cảnh báo cấu hình | `GET /v1/expense/flows/setup-warnings` | Khung trên cùng màn Cài đặt |
+| Uỷ quyền | `warnings[]` của `POST /v1/approval-delegations` | Màn Uỷ quyền đã có (trang hồ sơ), hiện cảnh báo sau khi lưu |
+
+---
+
+## 4. Nhật ký
 
 | Ngày | Việc | Thay đổi |
 |---|---|---|
@@ -538,3 +590,4 @@ Nội dung giấy in:
 | 14/12/2026 | V-27a | ADMIN còn được gán vai trò khác vai trò Admin mặc định mang `expense:review` / `expense:review:chief` là người duyệt thường ở bước đòi mã đó: `canApprove` true, không tính giới hạn, không có thông báo `EXPENSE_REQUEST_ADMIN_APPROVED`, nhận lượt được; ADMIN có vai trò kế toán trưởng riêng cũng nhận thông báo đó khi ADMIN khác duyệt thay. Không đổi trường nào |
 | 14/12/2026 | V-25 | Tạm ứng: bốn ô người nhận, ngân hàng khi lập, sửa bị bỏ qua, luôn lấy từ hồ sơ. Route mới `PATCH /v1/expense/requests/:id/beneficiary` cho kế toán, ADMIN (lý do bắt buộc; chờ duyệt, đã duyệt thì duyệt lại từ đầu). Chi tiết thêm `beneficiaryDiffersFromProfile`, `canEditBeneficiary`; ảnh chụp lần gửi thêm `beneficiaryDiffersFromProfile`. Thông báo mới `EXPENSE_REQUEST_BENEFICIARY_CHANGED` cho người lập |
 | 14/12/2026 | V-25b | Thông báo, email `EXPENSE_REQUEST_BENEFICIARY_CHANGED` ghi ngân hàng mới và `****1234`. Dòng thời gian có loại hành động mới `AMEND` ("Sửa phiếu") ngay trước dòng nộp lại của vòng mở vì kế toán sửa tài khoản |
+| 14/12/2026 | V-12 | `GET /v1/expense/flows/setup-warnings`; capabilities thêm `setupIncomplete`; `POST /v1/approval-delegations` thêm `warnings[]`; thông báo mới `EXPENSE_REVIEWER_GRANTED` (`refType: 'role'`). Thêm mục 3 tóm tắt cho web; bàn giao `_fe-prompt-expense-1.md` |
