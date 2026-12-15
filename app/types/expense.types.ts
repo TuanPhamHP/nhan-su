@@ -39,6 +39,19 @@ export interface ExpenseCapabilities {
 	setupIncomplete: boolean;
 }
 
+/**
+ * `GET /v1/me/expense/beneficiary`: tài khoản trong hồ sơ của chính người gọi, đã che số (V-13). Không có số đầy đủ,
+ * không có chi nhánh; muốn xem đủ thì vào hồ sơ cá nhân.
+ */
+export interface ExpenseProfileBeneficiary {
+	/** `false`: hồ sơ chưa có số tài khoản, web nhắc bổ sung ở hồ sơ. */
+	hasAccount: boolean;
+	bankName: string | null;
+	bankAccountHolder: string | null;
+	/** "****5667": chỉ 4 số cuối. */
+	bankAccountNumberMasked: string | null;
+}
+
 // ─── Danh mục khoản chi ───────────────────────────────────────────────────────
 
 export interface ExpenseCategory {

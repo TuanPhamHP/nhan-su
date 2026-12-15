@@ -12,6 +12,7 @@ import type {
 	ExpenseKind,
 	ExpensePendingItem,
 	ExpensePreview,
+	ExpenseProfileBeneficiary,
 	ExpenseRequestDetail,
 	ExpenseRequestListItem,
 	ExpenseSetupWarning,
@@ -57,6 +58,12 @@ export const useExpenseService = () => {
 		// ─── Quyền ────────────────────────────────────────────────────────────────
 		async capabilities(): Promise<ExpenseCapabilities> {
 			const res = await authFetch<ApiResponse<ExpenseCapabilities>>('/v1/me/expense/capabilities');
+			return res.data;
+		},
+
+		/** Tài khoản trong hồ sơ của chính mình, số đã che, để form tạm ứng hiện ngay khi mở (V-13). */
+		async myBeneficiary(): Promise<ExpenseProfileBeneficiary> {
+			const res = await authFetch<ApiResponse<ExpenseProfileBeneficiary>>('/v1/me/expense/beneficiary');
 			return res.data;
 		},
 

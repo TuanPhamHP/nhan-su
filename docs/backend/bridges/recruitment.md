@@ -445,8 +445,8 @@ Khi `DISABLED` ẩn menu Tuyển dụng ở cả trang quản lý lẫn trang "P
   | Tài liệu khác của ứng viên | PDF, JPG, PNG, ZIP, DOCX | 20 MB |
 
   Thiếu file trả 400 `RECRUIT_FILE_REQUIRED`, quá dung lượng trả 400 `RECRUIT_FILE_TOO_LARGE`, sai loại trả 400
-  `RECRUIT_FILE_TYPE_INVALID`. File **trên 20 MB** bị chặn trước khi tới service và trả **413** với mã
-  `UNKNOWN_ERROR`, nên FE kiểm dung lượng trước khi gửi. Tên file tiếng Việt được giữ nguyên.
+  `RECRUIT_FILE_TYPE_INVALID`. File **trên 20 MB** bị chặn trước khi tới service và trả **413** mã
+  `FILE_TOO_LARGE` kèm `details.maxBytes` (từ 15/12/2026; trước đó `UNKNOWN_ERROR`), nên FE vẫn nên kiểm dung lượng trước khi gửi. Tên file tiếng Việt được giữ nguyên.
 - **URL file không nằm trong response.** Bấm xem thì gọi route `.../url` (`/requisitions/:id/jd-url`,
   `/candidate-files/:id/url`, `/offers/:id/pdf-url`...), nhận `{ url }` là presigned URL **hết hạn sau 10 phút**.
   Mở ngay, đừng lưu vào store hay gắn sẵn vào `href` lúc tải trang.
@@ -669,7 +669,7 @@ Mã chung có thể gặp ở module này:
 | 403 | `FORBIDDEN` | Vai trò không được vào (EMPLOYEE ở trang quản lý, người không phải ADMIN ở SMTP) hoặc thiếu permission |
 | 403 | `MODULE_*` | Module chỉ xem hoặc đã tắt, xem [entitlements.md](./entitlements.md) |
 | 404 | `NOT_FOUND` | Vài chỗ trả 404 không kèm mã riêng: dòng định biên, mẫu, nguồn, lý do, tag, quy trình mẫu, mẫu đánh giá, vị trí |
-| 413 | `UNKNOWN_ERROR` | File trên 20 MB |
+| 413 | `FILE_TOO_LARGE` | File trên 20 MB, `details.maxBytes` = 20971520 (trước 15/12/2026 là `UNKNOWN_ERROR`) |
 
 ---
 
@@ -2062,7 +2062,7 @@ Lỗi:
 | 400 | `RECRUIT_FILE_REQUIRED`, `RECRUIT_FILE_TOO_LARGE`, `RECRUIT_FILE_TYPE_INVALID` | Báo chọn lại CV |
 | 404 | `RECRUIT_CAREERS_CLOSED`, `RECRUIT_JOB_NOT_OPEN` | Báo tin không còn nhận hồ sơ, dẫn về trang tuyển dụng |
 | 409 | `RECRUIT_TERMS_CHANGED` | Điều khoản vừa đổi: tải lại chi tiết tin, giữ dữ liệu đã nhập, yêu cầu tích đồng ý lại |
-| 413 | `UNKNOWN_ERROR` | File trên 20 MB |
+| 413 | `FILE_TOO_LARGE` | File trên 20 MB, `details.maxBytes` = 20971520 (trước 15/12/2026 là `UNKNOWN_ERROR`) |
 | 429 | `RECRUIT_RATE_LIMITED` | Báo thử lại sau ít phút |
 
 #### GET `/v1/public/offer-responses/:token`
@@ -2509,7 +2509,7 @@ BE luôn ghi một đồng ý `PROCESSING` theo `consentBasis` và sự kiện `
 | `RECRUIT_JOB_NOT_FOUND` | 404 | |
 | `RECRUIT_JOB_CLOSED` | 409 | Tin đã đóng |
 
-File lớn hơn 20 MB bị tầng upload chặn với HTTP 413 trước khi tới BE, nên FE nên kiểm dung lượng ngay khi chọn file.
+File lớn hơn 20 MB bị tầng upload chặn với HTTP 413 mã `FILE_TOO_LARGE` trước khi tới service, nên FE nên kiểm dung lượng ngay khi chọn file.
 
 ### PATCH /v1/recruitment/candidates/:id — Sửa
 
