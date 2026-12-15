@@ -236,7 +236,11 @@ export interface QueryExpenseRequestParams {
 	page?: number;
 	/** Tối đa 100. */
 	limit?: number;
-	status?: ExpenseRequestStatus;
+	/**
+	 * Một hoặc nhiều trạng thái, cách nhau dấu phẩy (`APPROVED,REJECTED,CANCELLED`); một giá trị sai là 400. Dựng bằng
+	 * `expenseMineStatusParam`.
+	 */
+	status?: ExpenseRequestStatus | string;
 	kind?: ExpenseKind;
 	categoryId?: number;
 	/** So cả số hiệu mới và số hiệu cũ, không phân biệt hoa thường. */

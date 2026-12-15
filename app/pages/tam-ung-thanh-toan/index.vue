@@ -5,16 +5,23 @@
 	// `app/services/` không được Nuxt auto-import, chỉ `composables/` và `utils/`.
 	import { useExpenseService } from '~/services/expense.service';
 	import type { PaginatedMeta } from '~/types/api.types';
-	import type { ExpensePendingItem, ExpenseRequestListItem } from '~/types/expense.types';
+	import type { ExpensePendingItem, ExpenseRequestDetail, ExpenseRequestListItem } from '~/types/expense.types';
 	import { formatDate, formatDateTime } from '~/utils/date';
 	import {
+		EXPENSE_MINE_TABS,
+		EXPENSE_MINE_TAB_LABELS,
 		EXPENSE_TABS,
 		EXPENSE_TAB_LABELS,
+		expenseCodeSearchParam,
 		expenseCodeText,
+		expenseMineStatusParam,
+		expenseMineTabFromQuery,
+		expenseMineTabOfStatus,
 		expenseTabFromQuery,
 		formatVnd,
 		nextExpenseQuery,
 		parseExpenseId,
+		type ExpenseMineTab,
 		type ExpenseTab,
 	} from '~/utils/expense.utils';
 
@@ -25,6 +32,10 @@
 	 * hai câu hỏi, mỗi câu một endpoint: phiếu của tôi (`GET /v1/me/expense/requests`, có cả nháp) và phiếu chờ tôi duyệt
 	 * (`GET /v1/me/expense/approvals`). Đường dẫn là nguồn duy nhất cho tab đang mở (`?tab=cho-duyet`) và phiếu đang mở
 	 * (`?id=`), vì thông báo của máy chủ mở thẳng hai đường này.
+	 *
+	 * Lô B: "Phiếu của tôi" chia bốn tab con theo trạng thái (`?phieu=`, tab Nháp mặc định không ghi lên đường dẫn), mỗi
+	 * tab con một lần gọi; "Đã xong" gọi một lần bằng `status` nhiều giá trị. Ô tìm số hiệu tìm trong MỌI phiếu của mình,
+	 * không theo tab con: số hiệu là duy nhất, người gõ số hiệu muốn thấy đúng phiếu đó dù nó đang ở trạng thái nào.
 	 */
 	definePageMeta({ title: 'Tạm ứng và thanh toán' });
 
@@ -40,6 +51,37 @@
 	function selectTab(tab: ExpenseTab) {
 		if (tab === activeTab.value) return;
 		router.replace({ query: nextExpenseQuery(route.query, { tab }) });
+	}
+
+	const activeMineTab = computed<ExpenseMineTab>(() => expenseMineTabFromQuery(route.query.phieu));
+
+	/** Bấm tab con khi đang tìm số hiệu thì bỏ ô tìm và về đúng tab con đó. */
+	function selectMineTab(tab: ExpenseMineTab) {
+		const searching = !!searchCode.value;
+		if (searching) clearSearch(false);
+		if (tab !== activeMineTab.value) router.replace({ query: nextExpenseQuery(route.query, { mineTab: tab }) });
+		else if (searching) loadMine();
+	}
+
+	// ─── Tìm số hiệu ──────────────────────────────────────────────────────────────
+	/** Chữ đang gõ trong ô; `searchCode` là số hiệu đang lọc (đã bấm tìm). */
+	const searchInput = ref('');
+	const searchCode = ref<string | undefined>(undefined);
+
+	function runSearch() {
+		const code = expenseCodeSearchParam(searchInput.value);
+		if (code === searchCode.value) return;
+		searchCode.value = code;
+		minePage.value = 1;
+		loadMine();
+	}
+
+	function clearSearch(reload = true) {
+		searchInput.value = '';
+		if (searchCode.value === undefined) return;
+		searchCode.value = undefined;
+		minePage.value = 1;
+		if (reload) loadMine();
 	}
 
 	/** Số trên tab Chờ tôi duyệt: khoá `expenseRequests` của số đếm hộp duyệt chung. */
@@ -70,7 +112,13 @@
 		tabError.value = null;
 		mineLoading.value = true;
 		try {
-			const res = await service.findMine({ page: minePage.value, limit: PAGE_SIZE });
+			const res = await service.findMine({
+				page: minePage.value,
+				limit: PAGE_SIZE,
+				...(searchCode.value
+					? { code: searchCode.value }
+					: { status: expenseMineStatusParam(activeMineTab.value) }),
+			});
 			mine.value = res.data;
 			mineMeta.value = res.meta;
 		} catch (e) {
@@ -102,6 +150,10 @@
 	}
 
 	watch(activeTab, () => loadCurrentTab());
+	watch(activeMineTab, () => {
+		minePage.value = 1;
+		if (activeTab.value === 'mine') loadMine();
+	});
 
 	onMounted(() => {
 		loadCurrentTab();
@@ -127,6 +179,24 @@
 		else router.replace({ query });
 	}
 
+	/**
+	 * Người lập vừa thao tác trong khung chi tiết (gửi, thu hồi). Danh sách tải lại; phiếu đổi trạng thái thì mở tab con
+	 * chứa nó để người dùng thấy phiếu vừa đi đâu.
+	 */
+	function onDetailChanged(detail: ExpenseRequestDetail) {
+		if (activeTab.value !== 'mine') return loadCurrentTab();
+		const tab = expenseMineTabOfStatus(detail.status);
+		if (!searchCode.value && tab !== activeMineTab.value) {
+			router.replace({ query: nextExpenseQuery(route.query, { mineTab: tab }) });
+		} else loadMine();
+	}
+
+	/** Phiếu nháp vừa xoá: đóng khung, tải lại danh sách. */
+	function onDetailDeleted() {
+		closeDetail();
+		loadCurrentTab();
+	}
+
 	function submittedText(item: ExpenseRequestListItem): string {
 		return item.submittedAt ? formatDate(item.submittedAt) : 'Chưa gửi';
 	}
@@ -135,6 +205,13 @@
 		if (!item.myStep.dueAt) return 'Không có hạn';
 		return item.myStep.overdue ? `Quá hạn từ ${formatDateTime(item.myStep.dueAt)}` : `Hạn ${formatDateTime(item.myStep.dueAt)}`;
 	}
+
+	const MINE_EMPTY_TEXT: Record<ExpenseMineTab, string> = {
+		draft: 'Bạn không có phiếu nháp nào. Bấm "Lập phiếu" để bắt đầu.',
+		pending: 'Không có phiếu nào của bạn đang chờ duyệt.',
+		returned: 'Không có phiếu nào cần bạn bổ sung.',
+		done: 'Chưa có phiếu nào đã duyệt xong, bị từ chối hay đã thu hồi.',
+	};
 
 	function onBehalfText(item: ExpensePendingItem): string | null {
 		return item.myStep.onBehalfOf ? `Bạn duyệt thay ${item.myStep.onBehalfOf.fullName}` : null;
@@ -146,8 +223,13 @@
 	<div class="space-y-5 pb-24 sm:pb-0">
 		<UiPageHeader
 			title="Tạm ứng và thanh toán"
-			description="Tại đây bạn xem các phiếu tạm ứng, đề nghị thanh toán của mình và những phiếu đang chờ bạn duyệt."
-		/>
+			description="Tại đây bạn lập phiếu tạm ứng, đề nghị thanh toán, theo dõi phiếu của mình và duyệt những phiếu đang chờ bạn."
+		>
+			<CommonAppButton data-testid="expense-create" @click="navigateTo('/tam-ung-thanh-toan/phieu')">
+				<Icon name="heroicons:plus" class="mr-1.5 h-4 w-4" />
+				Lập phiếu
+			</CommonAppButton>
+		</UiPageHeader>
 
 		<!-- Tab -->
 		<div class="flex w-full items-center gap-1 overflow-x-auto rounded-xl bg-gray-100 p-1 dark:bg-gray-800 sm:w-fit">
@@ -175,6 +257,55 @@
 			</button>
 		</div>
 
+		<!-- Tab con của Phiếu của tôi và ô tìm số hiệu -->
+		<div v-if="activeTab === 'mine'" class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+			<div class="-mb-px flex gap-0 overflow-x-auto border-b sm:gap-1 border-gray-200 dark:border-gray-700 lg:border-0" role="tablist">
+				<button
+					v-for="tab in EXPENSE_MINE_TABS"
+					:key="tab"
+					type="button"
+					role="tab"
+					:aria-selected="!searchCode && activeMineTab === tab"
+					:data-mine-tab="tab"
+					class="whitespace-nowrap border-b-2 px-2 py-2 text-sm sm:px-3 font-medium transition-colors lg:rounded-lg lg:border-b-0 lg:py-1.5"
+					:class="
+						!searchCode && activeMineTab === tab
+							? 'border-brand-600 text-brand-700 dark:border-brand-400 dark:text-brand-300 lg:bg-brand-50 dark:lg:bg-brand-900/30'
+							: 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'
+					"
+					@click="selectMineTab(tab)"
+				>
+					{{ EXPENSE_MINE_TAB_LABELS[tab] }}
+				</button>
+			</div>
+			<form class="flex w-full gap-2 lg:w-80" role="search" @submit.prevent="runSearch">
+				<div class="relative min-w-0 flex-1">
+					<input
+						v-model="searchInput"
+						type="search"
+						inputmode="search"
+						placeholder="Tìm số hiệu phiếu"
+						aria-label="Tìm theo số hiệu phiếu"
+						data-testid="expense-search"
+						class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-3 pr-8 text-sm text-gray-900 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+					/>
+					<button
+						v-if="searchInput || searchCode"
+						type="button"
+						class="absolute inset-y-0 right-0 flex items-center px-2 text-gray-400 hover:text-gray-600"
+						aria-label="Xoá ô tìm"
+						@click="clearSearch()"
+					>
+						<Icon name="heroicons:x-mark" class="h-4 w-4" />
+					</button>
+				</div>
+				<CommonAppButton type="submit" variant="secondary">Tìm</CommonAppButton>
+			</form>
+		</div>
+		<p v-if="activeTab === 'mine' && searchCode" class="text-sm text-gray-500 dark:text-gray-400" data-testid="expense-search-note">
+			Kết quả tìm số hiệu <strong class="text-gray-800 dark:text-gray-200">{{ searchCode }}</strong> trong mọi phiếu của bạn.
+		</p>
+
 		<!-- Tải hỏng: nói đúng là lỗi tải, kèm nút thử lại, thay vì hiện như tab không có phiếu -->
 		<div
 			v-if="tabError"
@@ -195,7 +326,8 @@
 				v-else-if="!mine.length"
 				class="rounded-xl border border-gray-200 bg-white py-16 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400"
 			>
-				Bạn chưa có phiếu tạm ứng hay đề nghị thanh toán nào.
+				<template v-if="searchCode">Không có phiếu nào của bạn mang số hiệu {{ searchCode }}.</template>
+				<template v-else>{{ MINE_EMPTY_TEXT[activeMineTab] }}</template>
 			</div>
 
 			<template v-else>
@@ -371,6 +503,6 @@
 			</template>
 		</template>
 
-		<ExpenseDetailPanel :request-id="openId" @close="closeDetail" />
+		<ExpenseDetailPanel :request-id="openId" @close="closeDetail" @changed="onDetailChanged" @deleted="onDetailDeleted" />
 	</div>
 </template>

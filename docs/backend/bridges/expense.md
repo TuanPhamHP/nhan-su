@@ -251,7 +251,9 @@ nhưng gửi lên số JSON `1200000`. Tổng và `amountInWords` do máy chủ 
 Nháp chỉ người lập thấy, kể cả ADMIN. Giám đốc chỉ thấy phiếu mình được giao duyệt, trừ khi được tick `expense:read:all`.
 
 **Danh sách:** `GET /v1/me/expense/requests` (tab "Phiếu của tôi") và `GET /v1/expense/requests` (tab "Phiếu cần xem", không
-có nháp) cùng tham số `page`, `limit` (tối đa 100), `status`, `kind`, `categoryId`, `code`. `code` so bằng cả số hiệu mới và số
+có nháp) cùng tham số `page`, `limit` (tối đa 100), `status`, `kind`, `categoryId`, `code`. `status` nhận một hoặc nhiều
+trạng thái, cách nhau dấu phẩy hoặc lặp tham số, ví dụ tab "Đã xong" gọi `status=APPROVED,REJECTED,CANCELLED`; một giá trị sai
+là 400. `code` so bằng cả số hiệu mới và số
 hiệu ở hệ thống cũ, không phân biệt hoa thường, bỏ khoảng trắng hai đầu; nửa số hiệu không khớp. Trả `{ data, meta }` như mọi
 danh sách, mới nhất trước.
 
@@ -447,7 +449,8 @@ interface ExpenseSubmission {
   snapshot: {
     schemaVersion: 1;
     request: { kind; code; title; description; categoryId; categoryName; amount: string; paymentDeadline;
-               departmentId; departmentName; beneficiaryKind; beneficiaryName; bankName; bankBranch; bankAccountNumber };
+               departmentId; departmentName; beneficiaryKind; beneficiaryName; bankName; bankBranch; bankAccountNumber;
+               beneficiaryDiffersFromProfile?: boolean };   // vắng ở ảnh chụp trước V-25
     lines: { lineId: number; order: number; content: string; invoiceNumber: string | null; amount: string; note: string | null }[];
     attachments: { attachmentId: number; lineId: number | null; fileName: string; mimeType: string; size: number }[];
   };
@@ -467,7 +470,9 @@ Số tiền trong ảnh chụp là chuỗi (`"1200000"`). Ảnh chụp không c�
 `SETTLEMENT`. `PUT /v1/expense/flows/:kind` nhận `{ steps, expectedVersion }` cùng dạng với luồng phiếu đề xuất. Trường
 dùng được trong điều kiện: `amountVnd` (số, VD bước Giám đốc chỉ khi `amountVnd >= 10000000`), `categoryId` (id danh mục,
 so như lựa chọn), `submitter.departmentId`, `submitter.role`. Không nhận kiểu người duyệt `SUBMITTER_PICK`. Lưu là thêm
-phiên bản mới: phiếu đang chờ duyệt giữ chuỗi đã tính lúc gửi.
+phiên bản mới: phiếu đang chờ duyệt giữ chuỗi đã tính lúc gửi. Mỗi bước trả về có thêm `order`. Sau lần lưu đầu tiên,
+bước không có hạn hay không có điều kiện mang `slaHours: null`, `condition: null`, còn luồng mặc định chưa từng lưu thì
+vắng hai trường này, nên web coi null và vắng là như nhau.
 
 **Thông báo:** `refType: 'expense_request'`, `refId` là id phiếu. Người tới lượt nhận thông báo `APPROVE_REJECT` (nút duyệt
 nhanh gọi `/v1/expense/requests/{id}/approve`, `/reject`); người điều phối nhận lượt của người nghỉ việc nhận `NAVIGATE_ONLY`
@@ -594,4 +599,5 @@ Web chỉ mở đường dẫn, không cần màn mới.
 | 14/12/2026 | V-25 | Tạm ứng: bốn ô người nhận, ngân hàng khi lập, sửa bị bỏ qua, luôn lấy từ hồ sơ. Route mới `PATCH /v1/expense/requests/:id/beneficiary` cho kế toán, ADMIN (lý do bắt buộc; chờ duyệt, đã duyệt thì duyệt lại từ đầu). Chi tiết thêm `beneficiaryDiffersFromProfile`, `canEditBeneficiary`; ảnh chụp lần gửi thêm `beneficiaryDiffersFromProfile`. Thông báo mới `EXPENSE_REQUEST_BENEFICIARY_CHANGED` cho người lập |
 | 14/12/2026 | V-25b | Thông báo, email `EXPENSE_REQUEST_BENEFICIARY_CHANGED` ghi ngân hàng mới và `****1234`. Dòng thời gian có loại hành động mới `AMEND` ("Sửa phiếu") ngay trước dòng nộp lại của vòng mở vì kế toán sửa tài khoản |
 | 14/12/2026 | V-12 | `GET /v1/expense/flows/setup-warnings`; capabilities thêm `setupIncomplete`; `POST /v1/approval-delegations` thêm `warnings[]`; thông báo mới `EXPENSE_REVIEWER_GRANTED` (`refType: 'role'`). Thêm mục 3 tóm tắt cho web; bàn giao `_fe-prompt-expense-1.md` |
-| 15/12/2026 | V-12b | Uỷ quyền cho ADMIN không có mã kế toán qua vai trò riêng vẫn có `warnings[]` (câu duyệt thay). N-11 gửi cả khi nhân viên chuyển tới từ công ty khác. Không đổi trường nào |
+| 15/12/2026 | V-12b | Uỷ quyền cho ADMIN không có mã kế toán qua vai trò riêng vẫn có `warnings[]` (câu duyệt thay). N-11 gửi cả khi nhân viên chuyển tới từ công ty khác. Rà Swagger mọi route phiếu chi với response thật: hai danh sách khai đúng `{ data, meta }`, ảnh chụp lần gửi và phần đổi có đủ trường, bước luồng duyệt có `slaHours`, `condition` null được, PDF khai kiểu file, route có `:id` khai 400 khi id không phải số; bridge thêm `beneficiaryDiffersFromProfile` ở `snapshot.request` và câu về null của bước luồng. Không đổi response nào |
+| 15/12/2026 | V-13 (hỗ trợ web) | `status` của hai danh sách phiếu nhận nhiều trạng thái (`A,B` hoặc lặp tham số), để tab "Đã xong" gọi một lần. Một giá trị vẫn như cũ |
