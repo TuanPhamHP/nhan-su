@@ -123,7 +123,8 @@ yên, để bước không mất một lượt đồng ý.
 
 **Cảnh báo sau khi tạo (V-12, B23, 14/12/2026).** Mỗi dòng uỷ quyền có `warnings: DelegationWarning[]`; danh sách `GET` luôn
 rỗng, chỉ response `POST` có nội dung. Uỷ quyền **vẫn được tạo**; cảnh báo nói người được uỷ quyền sẽ nhận lượt mà không quyết
-định được (hiện chỉ phiếu chi: thiếu quyền kế toán; phiếu đề xuất không có cảnh báo nào). Web hiện từng `message` ngay sau khi
+định được, hoặc (người nhận là ADMIN, V-12b) quyết định được nhưng tính là duyệt thay (hiện chỉ phiếu chi: thiếu quyền kế toán;
+phiếu đề xuất không có cảnh báo nào). Web hiện từng `message` ngay sau khi
 lưu (khung vàng, không chặn), kèm câu "Uỷ quyền chỉ áp cho bước tới lượt sau khi tạo; phiếu đang chờ bạn lúc này vẫn ở hộp duyệt
 của bạn, muốn giao thì chuyển lượt."
 

@@ -50,3 +50,4 @@ export * from './office.service';
 export * from './tasks.service';
 export * from './task-workflows.service';
 export * from './kpi.service';
+export * from './expense.service';

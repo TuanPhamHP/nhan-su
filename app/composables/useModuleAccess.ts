@@ -25,6 +25,9 @@ export const MODULE_ROUTES: Record<Exclude<ModuleCode, 'CORE'>, string[]> = {
 	// Công việc và KPI: mọi nhân viên giao việc, tạo dự án nên phần lớn trang nằm ngoài `/management`. KPI của tôi,
 	// Đánh giá nhân viên, Kết quả KPI ở `/kpi`; Kỳ đánh giá, Cài đặt KPI của nhân sự ở `/management/kpi`.
 	TASKS: ['/cong-viec', '/kpi', '/management/kpi'],
+	// Tạm ứng và thanh toán: trang chính nằm ngoài `/management` vì người duyệt (kế toán, trưởng phòng) có thể là
+	// EMPLOYEE; Cài đặt phiếu chi ở `/management/expense`.
+	EXPENSE: ['/tam-ung-thanh-toan', '/management/expense'],
 };
 
 /** Route này thuộc module nào, `null` nếu không thuộc module nào bật tắt được. */

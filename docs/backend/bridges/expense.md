@@ -549,12 +549,15 @@ khi lưu luồng (đổi mã quyền của bước thì cảnh báo đổi theo)
 **Uỷ quyền (B23).** `POST /v1/approval-delegations` trả thêm `warnings[]` (mô tả kiểu ở `general-requests.md` mục 2.4). Phiếu chi
 cho hai loại dòng: theo phiếu (`targetId`, `targetCode`, `stepName`: người được uỷ quyền thiếu quyền của bước đang đợi người uỷ
 quyền ở phiếu đó) và theo mã (`targetId: null`: người uỷ quyền có `expense:review` / `expense:review:chief`, người nhận không có).
-Uỷ quyền vẫn tạo; web hiện cảnh báo, không chặn.
+Người nhận là ADMIN (V-12b, 15/12/2026) chỉ tính mã qua vai trò riêng, không tính vai trò Admin mặc định: thiếu thì vẫn có hai
+loại dòng trên, `message` nói đồng ý ở bước đó sẽ tính là duyệt thay, mỗi quản trị viên tối đa một bước trên một phiếu. Dạng
+dòng không đổi. Uỷ quyền vẫn tạo; web hiện cảnh báo, không chặn.
 
 **Thông báo N-11.** Khi có người mới được cấp `expense:review` / `expense:review:chief` qua một vai trò, kế toán trưởng và các
 ADMIN (trừ người thao tác, người vừa được cấp) nhận thông báo `NAVIGATE_ONLY` "Thông tin: Có người được cấp quyền kế toán"
-(type `EXPENSE_REVIEWER_GRANTED`, `refType: 'role'`, `targetUrl: '/management/roles'`), kèm email và push. Web chỉ mở đường dẫn,
-không cần màn mới.
+(type `EXPENSE_REVIEWER_GRANTED`, `refType: 'role'`, `targetUrl: '/management/roles'`), kèm email và push. Nhân viên chuyển tới
+từ công ty khác mà vai trò được gán có mã này cũng báo ở công ty nhận, người thao tác ghi "Hệ thống (chuyển công ty)" (V-12b).
+Web chỉ mở đường dẫn, không cần màn mới.
 
 ---
 
@@ -591,3 +594,4 @@ không cần màn mới.
 | 14/12/2026 | V-25 | Tạm ứng: bốn ô người nhận, ngân hàng khi lập, sửa bị bỏ qua, luôn lấy từ hồ sơ. Route mới `PATCH /v1/expense/requests/:id/beneficiary` cho kế toán, ADMIN (lý do bắt buộc; chờ duyệt, đã duyệt thì duyệt lại từ đầu). Chi tiết thêm `beneficiaryDiffersFromProfile`, `canEditBeneficiary`; ảnh chụp lần gửi thêm `beneficiaryDiffersFromProfile`. Thông báo mới `EXPENSE_REQUEST_BENEFICIARY_CHANGED` cho người lập |
 | 14/12/2026 | V-25b | Thông báo, email `EXPENSE_REQUEST_BENEFICIARY_CHANGED` ghi ngân hàng mới và `****1234`. Dòng thời gian có loại hành động mới `AMEND` ("Sửa phiếu") ngay trước dòng nộp lại của vòng mở vì kế toán sửa tài khoản |
 | 14/12/2026 | V-12 | `GET /v1/expense/flows/setup-warnings`; capabilities thêm `setupIncomplete`; `POST /v1/approval-delegations` thêm `warnings[]`; thông báo mới `EXPENSE_REVIEWER_GRANTED` (`refType: 'role'`). Thêm mục 3 tóm tắt cho web; bàn giao `_fe-prompt-expense-1.md` |
+| 15/12/2026 | V-12b | Uỷ quyền cho ADMIN không có mã kế toán qua vai trò riêng vẫn có `warnings[]` (câu duyệt thay). N-11 gửi cả khi nhân viên chuyển tới từ công ty khác. Không đổi trường nào |

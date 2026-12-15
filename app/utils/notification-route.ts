@@ -58,6 +58,9 @@ import { isManagementRole } from '~/utils/role';
  * | general_request           | /general-requests?id=:id                       |
  * | (APPROVER_REASSIGNED, không có refType) | /general-requests?tab=pending    |
  *
+ * Tạm ứng và thanh toán (module `EXPENSE`) cũng một trang chung cho người lập và người duyệt:
+ * | expense_request           | /tam-ung-thanh-toan?id=:id                     |
+ *
  * Lô 1 Hành chính văn phòng (module `OFFICE`) cũng không rẽ theo vai trò: phiếu văn phòng phẩm
  * và lượt đặt phòng là trang dùng chung của mọi nhân viên, còn `office_supply_period` chỉ gửi cho
  * người có `office:supply:manage` nên luôn mở trang quản lý:
@@ -141,6 +144,11 @@ export function resolveNotificationRoute(
 		// `targetUrl` máy chủ dựng; vào thẳng `/general-requests/:id` thì bấm quay lại là mất tab.
 		case 'general_request':
 			return id ? `/general-requests?id=${id}` : '/general-requests';
+
+		// Thông báo `EXPENSE_REQUEST_*` (bridge expense mục 2): trang dùng chung cho người lập lẫn người duyệt, không rẽ
+		// theo vai trò vì kế toán, trưởng phòng có thể là EMPLOYEE. `?id=` mở khung chi tiết ngay trên danh sách.
+		case 'expense_request':
+			return id ? `/tam-ung-thanh-toan?id=${id}` : '/tam-ung-thanh-toan';
 
 		// Năm refType của module tài sản. BE đã chọn sẵn refType theo từng người nhận
 		// (`docs/backend/bridges/assets.md` mục 9) nên ở đây KHÔNG rẽ theo vai trò: người
