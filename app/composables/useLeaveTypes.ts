@@ -16,6 +16,16 @@ export function useLeaveTypes() {
 		}
 	}
 
+	/** Màn tạo đơn: chỉ loại phép người đang đăng nhập được xin, kèm `form`. */
+	async function fetchRequestableLeaveTypes() {
+		loading.value = true;
+		try {
+			leaveTypes.value = await service.findRequestable();
+		} finally {
+			loading.value = false;
+		}
+	}
+
 	async function createLeaveType(dto: CreateLeaveTypeDto): Promise<LeaveType> {
 		const created = await service.create(dto);
 		leaveTypes.value.push(created);
@@ -39,6 +49,7 @@ export function useLeaveTypes() {
 		leaveTypes,
 		loading,
 		fetchLeaveTypes,
+		fetchRequestableLeaveTypes,
 		createLeaveType,
 		updateLeaveType,
 		deactivateLeaveType,
