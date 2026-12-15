@@ -1,9 +1,16 @@
 import type {
 	CreateExpenseRequestDto,
+	ExpenseAdminApprovedStep,
+	ExpenseFieldChange,
 	ExpenseKind,
 	ExpenseLineInput,
+	ExpenseOverrideDecision,
 	ExpenseRequestDetail,
 	ExpenseRequestStatus,
+	ExpenseSnapshotLine,
+	ExpenseSubmission,
+	ExpenseTimelineEntry,
+	UpdateExpenseBeneficiaryDto,
 	UpdateExpenseRequestDto,
 } from '~/types/expense.types';
 
@@ -416,4 +423,336 @@ export function expenseAttachmentPlace(lineId: number | null, lines: { id?: numb
 	if (index < 0) return 'Dòng bạn vừa bỏ, lưu phiếu thì chứng từ này bị gỡ';
 	const content = lines[index]!.content.trim();
 	return content ? `Dòng ${index + 1}: ${content}` : `Dòng ${index + 1}`;
+}
+
+// ─── Chi tiết phiếu và duyệt (UI-03, lô C) ────────────────────────────────────
+
+/**
+ * Người nhận được chọn khi chuyển lượt, đổi người duyệt: bỏ chính người thao tác, người lập phiếu và người đang giữ
+ * lượt. Máy chủ vẫn kiểm quyền của bước; người thiếu quyền thì máy chủ trả câu 403, web hiện nguyên câu đó, không tự
+ * lọc theo quyền.
+ */
+export function expenseReceiverChoices<T extends { id: number }>(
+	people: T[],
+	exclude: { selfId?: number | null; submitterId?: number | null; holderIds?: number[] },
+): T[] {
+	const banned = new Set<number>(exclude.holderIds ?? []);
+	if (exclude.selfId != null) banned.add(exclude.selfId);
+	if (exclude.submitterId != null) banned.add(exclude.submitterId);
+	return people.filter(person => !banned.has(person.id));
+}
+
+/** Câu trong hộp duyệt thay khi quản trị viên đã đồng ý bằng quyền quản trị ở bước khác (V-27). */
+export function expenseAdminLimitText(step: ExpenseAdminApprovedStep | null | undefined): string | null {
+	if (!step) return null;
+	return `Bạn đã đồng ý bằng quyền quản trị ở bước ${step.name} của phiếu này nên không đồng ý thay được bước khác.`;
+}
+
+/** Lựa chọn trong hộp duyệt thay; `canOverrideApprove` false thì không có "Đồng ý" (V-27). */
+export function expenseOverrideDecisionOptions(
+	canOverrideApprove: boolean,
+): { value: ExpenseOverrideDecision; label: string }[] {
+	const options: { value: ExpenseOverrideDecision; label: string }[] = [
+		{ value: 'APPROVE', label: 'Đồng ý thay người đang giữ lượt' },
+		{ value: 'REJECT', label: 'Từ chối thay người đang giữ lượt' },
+		{ value: 'RETURN', label: 'Trả lại cho người lập để bổ sung' },
+	];
+	return canOverrideApprove ? options : options.filter(option => option.value !== 'APPROVE');
+}
+
+/**
+ * Câu đầu khối duyệt, chỉ đọc cờ của máy chủ. Người giữ lượt mà không có nút quyết định nào là thiếu quyền của bước
+ * (V-26), nên câu chỉ cho họ việc còn làm được.
+ */
+export function expenseApproverHint(
+	detail: Pick<
+		ExpenseRequestDetail,
+		'currentStep' | 'canApprove' | 'canReject' | 'canReturn' | 'canTransfer' | 'canReassign' | 'canOverride'
+	>,
+): string | null {
+	const step = detail.currentStep;
+	if (!step) return null;
+	if (detail.canApprove || detail.canReject || detail.canReturn) return `Đến lượt bạn duyệt ở bước ${step.name}.`;
+	if (detail.canTransfer) {
+		return detail.canReassign
+			? `Bạn đang giữ lượt ở bước ${step.name} nhưng không có quyền quyết định ở bước này. Bạn chuyển lượt hoặc đổi người duyệt cho người có quyền.`
+			: `Bạn đang giữ lượt ở bước ${step.name} nhưng không có quyền quyết định ở bước này. Bạn chuyển lượt cho người có quyền.`;
+	}
+	if (detail.canReassign || detail.canOverride) return `Phiếu đang chờ ở bước ${step.name}.`;
+	return null;
+}
+
+/**
+ * Lỗi khi duyệt mà màn đang hiện đã cũ (người khác vừa xử lý, cờ đã đổi ở máy chủ): đóng hộp, báo câu máy chủ, tải lại
+ * chi tiết. Lỗi khác (thiếu lý do, người nhận thiếu quyền) thì giữ hộp để người dùng sửa rồi gửi lại.
+ */
+export const EXPENSE_STALE_ERROR_CODES: readonly string[] = [
+	'REQUEST_NOT_PENDING',
+	'EXPENSE_REQUEST_NOT_PENDING',
+	'REQUEST_NOT_ASSIGNEE',
+	'REQUEST_IMMUTABLE',
+	'EXPENSE_ADMIN_STEP_LIMIT',
+	'EXPENSE_STEP_PERMISSION_REQUIRED',
+	'EXPENSE_OVERRIDE_FORBIDDEN',
+	'EXPENSE_BENEFICIARY_NOT_EDITABLE',
+	'EXPENSE_REQUEST_NOT_FOUND',
+];
+
+export function expenseErrorIsStale(code: string | null): boolean {
+	return !!code && EXPENSE_STALE_ERROR_CODES.includes(code);
+}
+
+// ─── Sửa tài khoản nhận tiền (V-25) ───────────────────────────────────────────
+
+/** Phiếu chờ duyệt hoặc đã duyệt thì sửa tài khoản xong phải duyệt lại từ bước đầu: hỏi trước khi gửi. */
+export function expenseBeneficiaryNeedsRestart(status: ExpenseRequestStatus): boolean {
+	return status === 'PENDING' || status === 'APPROVED';
+}
+
+export interface ExpenseBeneficiaryForm {
+	beneficiaryName: string;
+	bankName: string;
+	bankBranch: string;
+	bankAccountNumber: string;
+	note: string;
+}
+
+export function expenseBeneficiaryFormFromDetail(
+	detail: Pick<ExpenseRequestDetail, 'beneficiaryName' | 'bankName' | 'bankBranch' | 'bankAccountNumber'>,
+): ExpenseBeneficiaryForm {
+	return {
+		beneficiaryName: detail.beneficiaryName ?? '',
+		bankName: detail.bankName ?? '',
+		bankBranch: detail.bankBranch ?? '',
+		bankAccountNumber: detail.bankAccountNumber ?? '',
+		note: '',
+	};
+}
+
+/** Body `PATCH …/beneficiary`: gửi đủ bốn ô, ô trống là `null` (xoá trắng); lý do cắt khoảng trắng. */
+export function expenseBeneficiaryPayload(form: ExpenseBeneficiaryForm): UpdateExpenseBeneficiaryDto {
+	return {
+		beneficiaryName: nullableText(form.beneficiaryName),
+		bankName: nullableText(form.bankName),
+		bankBranch: nullableText(form.bankBranch),
+		bankAccountNumber: nullableText(form.bankAccountNumber),
+		note: form.note.trim(),
+	};
+}
+
+// ─── Dòng thời gian ───────────────────────────────────────────────────────────
+
+/** Màu chấm của từng loại hành động; `AMEND` ("Sửa phiếu", V-25b) là riêng của phiếu chi. */
+export const EXPENSE_TIMELINE_TONE: Record<string, string> = {
+	SUBMIT: 'bg-brand-500',
+	RESUBMIT: 'bg-brand-500',
+	APPROVE: 'bg-green-500',
+	AUTO_APPROVE: 'bg-green-400',
+	REJECT: 'bg-rose-500',
+	RETURN: 'bg-amber-500',
+	CANCEL: 'bg-gray-400',
+	TRANSFER: 'bg-sky-500',
+	REASSIGN: 'bg-sky-500',
+	DELEGATE: 'bg-sky-400',
+	OVERRIDE: 'bg-purple-500',
+	AMEND: 'bg-indigo-500',
+	SKIP: 'bg-gray-300 dark:bg-gray-600',
+};
+
+export interface ExpenseTimelineRow {
+	id: number;
+	/** Người làm; việc hệ thống tự làm thì "Hệ thống". */
+	who: string;
+	actionLabel: string;
+	/** "Bước 2: Kế toán kiểm" khi biết tên bước, không thì "Bước 2". */
+	stepText: string | null;
+	/** "Lê Văn Dũng duyệt thay Đỗ Thị Lan" khi duyệt theo uỷ quyền. */
+	onBehalfText: string | null;
+	detail: string | null;
+	note: string | null;
+	createdAt: string;
+	tone: string;
+}
+
+export interface ExpenseTimelineGroup {
+	round: number;
+	/** Rỗng khi phiếu chỉ có một vòng: tiêu đề mục đã đủ. */
+	heading: string;
+	rows: ExpenseTimelineRow[];
+}
+
+/**
+ * Dòng thời gian chia theo vòng, vòng mới nhất lên trước, trong vòng thì cũ trước. Nhãn hành động lấy nguyên
+ * `actionLabel` của máy chủ. `stepNames` (theo `order`) chỉ đúng cho vòng mới nhất, vòng cũ chỉ ghi số bước.
+ */
+export function expenseTimelineGroups(
+	timeline: ExpenseTimelineEntry[],
+	currentRound: number,
+	stepNames: Record<number, string> = {},
+): ExpenseTimelineGroup[] {
+	const byRound = new Map<number, ExpenseTimelineEntry[]>();
+	for (const entry of timeline) {
+		const list = byRound.get(entry.round) ?? [];
+		list.push(entry);
+		byRound.set(entry.round, list);
+	}
+	const rounds = [...byRound.keys()].sort((a, b) => b - a);
+	const single = rounds.length <= 1 && currentRound <= 1;
+	return rounds.map(round => ({
+		round,
+		heading: single ? '' : round === currentRound ? `Vòng ${round}, vòng hiện tại` : `Vòng ${round}`,
+		rows: [...byRound.get(round)!]
+			.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id - b.id)
+			.map(entry => {
+				const name = round === currentRound && entry.stepOrder != null ? stepNames[entry.stepOrder] : undefined;
+				return {
+					id: entry.id,
+					who: entry.actor?.fullName ?? 'Hệ thống',
+					actionLabel: entry.actionLabel,
+					stepText: entry.stepOrder != null ? (name ? `Bước ${entry.stepOrder}: ${name}` : `Bước ${entry.stepOrder}`) : null,
+					onBehalfText: entry.onBehalfOf
+						? entry.actor
+							? `${entry.actor.fullName} duyệt thay ${entry.onBehalfOf.fullName}`
+							: `Duyệt thay ${entry.onBehalfOf.fullName}`
+						: null,
+					detail: entry.detail,
+					note: entry.note,
+					createdAt: entry.createdAt,
+					tone: EXPENSE_TIMELINE_TONE[entry.action] ?? 'bg-gray-300 dark:bg-gray-600',
+				};
+			}),
+	}));
+}
+
+// ─── Lần gửi và phần đổi ──────────────────────────────────────────────────────
+
+/** Tên ô của phiếu trong phần đổi. Ô mang mã (`categoryId`, `departmentId`, cờ) không hiện: đã có ô tên đi kèm. */
+const DIFF_REQUEST_LABELS: Record<string, string | null> = {
+	title: 'Tiêu đề',
+	description: 'Mô tả',
+	categoryName: 'Danh mục',
+	amount: 'Tổng tiền',
+	paymentDeadline: 'Hạn thanh toán',
+	departmentName: 'Phòng',
+	beneficiaryName: 'Người nhận',
+	bankName: 'Ngân hàng',
+	bankBranch: 'Chi nhánh',
+	bankAccountNumber: 'Số tài khoản',
+	kind: null,
+	code: null,
+	categoryId: null,
+	departmentId: null,
+	beneficiaryKind: null,
+	beneficiaryDiffersFromProfile: null,
+};
+
+const DIFF_LINE_LABELS: Record<string, string | null> = {
+	content: 'Nội dung',
+	invoiceNumber: 'Số hoá đơn',
+	amount: 'Số tiền',
+	note: 'Ghi chú',
+	order: null,
+	lineId: null,
+};
+
+const MONEY_FIELDS = new Set(['amount']);
+const DATE_FIELDS = new Set(['paymentDeadline']);
+
+/** Giá trị trong phần đổi để đọc: tiền (chuỗi `"1200000"`) thành `1.200.000 ₫`, ngày thành dd/MM/yyyy, trống là "(trống)". */
+export function expenseDiffValue(field: string, value: string | number | null | undefined): string {
+	if (value == null || value === '') return '(trống)';
+	if (MONEY_FIELDS.has(field)) {
+		const n = Number(value);
+		return Number.isFinite(n) ? formatVnd(n) : String(value);
+	}
+	if (DATE_FIELDS.has(field) && typeof value === 'string') {
+		const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+		return m ? `${m[3]}/${m[2]}/${m[1]}` : value;
+	}
+	return String(value);
+}
+
+export interface ExpenseDiffChangeRow {
+	label: string;
+	before: string;
+	after: string;
+}
+
+export interface ExpenseDiffLineRow {
+	kind: 'added' | 'removed' | 'changed';
+	/** "Thêm dòng", "Bỏ dòng", "Sửa dòng". */
+	label: string;
+	/** Nội dung dòng kèm số tiền. */
+	text: string;
+	changes: ExpenseDiffChangeRow[];
+}
+
+export interface ExpenseDiffAttachmentRow {
+	kind: 'added' | 'removed' | 'moved';
+	text: string;
+}
+
+export interface ExpenseDiffView {
+	request: ExpenseDiffChangeRow[];
+	lines: ExpenseDiffLineRow[];
+	attachments: ExpenseDiffAttachmentRow[];
+	/** Nộp lại mà không đổi gì. */
+	empty: boolean;
+}
+
+function changeRows(changes: ExpenseFieldChange[], labels: Record<string, string | null>): ExpenseDiffChangeRow[] {
+	return changes
+		.filter(change => labels[change.field] !== null)
+		.map(change => ({
+			label: labels[change.field] ?? 'Thông tin khác',
+			before: expenseDiffValue(change.field, change.before),
+			after: expenseDiffValue(change.field, change.after),
+		}));
+}
+
+function lineText(line: Pick<ExpenseSnapshotLine, 'content' | 'amount'>): string {
+	return `${line.content} · ${expenseDiffValue('amount', line.amount)}`;
+}
+
+/**
+ * Phần đổi của một lần gửi so với lần trước, viết thành câu đọc được. `null` ở lần gửi đầu (máy chủ trả `diff: null`).
+ * `previousLines` là dòng của lần trước, để gọi tên chỗ chứng từ chuyển đi khi dòng cũ đã bị bỏ.
+ */
+export function expenseDiffView(
+	submission: Pick<ExpenseSubmission, 'diff' | 'snapshot'>,
+	previousLines: ExpenseSnapshotLine[] = [],
+): ExpenseDiffView | null {
+	const diff = submission.diff;
+	if (!diff) return null;
+	const currentLines = submission.snapshot.lines;
+	const lineName = (lineId: number | null): string => {
+		if (lineId == null) return 'chứng từ chung';
+		const line = currentLines.find(l => l.lineId === lineId) ?? previousLines.find(l => l.lineId === lineId);
+		return line ? `dòng "${line.content}"` : 'dòng đã bỏ';
+	};
+	const request = changeRows(diff.request, DIFF_REQUEST_LABELS);
+	const lines: ExpenseDiffLineRow[] = [
+		...diff.lines.added.map(line => ({ kind: 'added' as const, label: 'Thêm dòng', text: lineText(line), changes: [] })),
+		...diff.lines.removed.map(line => ({ kind: 'removed' as const, label: 'Bỏ dòng', text: lineText(line), changes: [] })),
+		...diff.lines.changed
+			.map(change => {
+				const now = currentLines.find(l => l.lineId === change.lineId);
+				return {
+					kind: 'changed' as const,
+					label: 'Sửa dòng',
+					text: now ? lineText(now) : 'Dòng đã sửa',
+					changes: changeRows(change.changes, DIFF_LINE_LABELS),
+				};
+			})
+			.filter(row => row.changes.length > 0),
+	];
+	const attachments: ExpenseDiffAttachmentRow[] = [
+		...diff.attachments.added.map(a => ({ kind: 'added' as const, text: `Thêm chứng từ ${a.fileName}` })),
+		...diff.attachments.removed.map(a => ({ kind: 'removed' as const, text: `Gỡ chứng từ ${a.fileName}` })),
+		...diff.attachments.moved.map(a => ({
+			kind: 'moved' as const,
+			text: `Chuyển chứng từ ${a.fileName} từ ${lineName(a.fromLineId)} sang ${lineName(a.toLineId)}`,
+		})),
+	];
+	return { request, lines, attachments, empty: !request.length && !lines.length && !attachments.length };
 }

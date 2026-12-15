@@ -39,6 +39,7 @@ Lập, gửi, thu hồi phiếu của mình và duyệt bước được giao (t
 | Method | Path | Auth | Ghi chú |
 |---|---|---|---|
 | GET | `/v1/me/expense/capabilities` | JWT | Người gọi có quyền gì trong module, để ẩn hiện tab, nút; `setupIncomplete` cho chấm đỏ menu Cài đặt (V-12) |
+| GET | `/v1/me/expense/beneficiary` | JWT | Tài khoản trong hồ sơ của chính người gọi, đã che số, để form tạm ứng hiện ngay khi mở (V-13) |
 | GET | `/v1/expense/flows/setup-warnings` | `expense:config` | Bước theo quyền chưa ai được giao quyền (V-12) |
 | GET | `/v1/expense/categories` | JWT | Danh mục khoản chi cho ô chọn khi lập phiếu; người cấu hình xem cả danh mục đã ngừng |
 | POST | `/v1/expense/categories` | `expense:config` | Thêm danh mục |
@@ -287,13 +288,36 @@ thành chứng từ chung.
 | Danh mục không có hoặc đã ngừng | 400 `EXPENSE_CATEGORY_UNAVAILABLE` |
 | Tổng vượt 999.999.999.999.999 | 400 `EXPENSE_AMOUNT_TOO_LARGE` |
 | Không có file / sai loại / đã đủ 10 chứng từ | 400 `EXPENSE_FILE_REQUIRED` / `EXPENSE_FILE_TYPE` / `EXPENSE_FILE_LIMIT` |
-| File hơn 10 MB | 413 |
+| File hơn 10 MB | 413 `FILE_TOO_LARGE`, `details.maxBytes` = 10485760 (mã chung mọi route upload, [api-response-envelope.md](./api-response-envelope.md)) |
 | Phiếu không có, đã xoá, hoặc người gọi không xem được | 404 `EXPENSE_REQUEST_NOT_FOUND` |
 | Xem được phiếu nhưng không phải người lập mà sửa, xoá, đính kèm | 403 `EXPENSE_REQUEST_NOT_OWNER` |
 | Sửa, đính kèm khi phiếu đang chờ duyệt hoặc đã xong; xoá phiếu không phải nháp | 409 `EXPENSE_REQUEST_NOT_EDITABLE` |
 | Chứng từ không có trên phiếu này | 404 `EXPENSE_ATTACHMENT_NOT_FOUND` |
 | Bỏ hết `id` dòng cũ ở phiếu bị trả lại, dòng cũ có chứng từ | 422 `EXPENSE_LINES_REPLACE_UNCONFIRMED` |
 | Module chỉ xem | GET 200; POST, PATCH, DELETE 403 `MODULE_READ_ONLY` |
+
+### Giới hạn độ dài từng ô (thêm 15/12/2026)
+
+Máy chủ cắt khoảng trắng hai đầu rồi mới đếm; vượt giới hạn trả 400 kèm câu báo của ô đó. Web đặt `maxlength` theo bảng.
+
+| Ô | Tối đa | Nguồn |
+|---|---|---|
+| Tiêu đề phiếu `title` (bắt buộc) | 200 ký tự | `CreateExpenseRequestDto` (`src/modules/expense/dto/expense-request.dto.ts`) |
+| Mô tả `description` | 5000 ký tự | `CreateExpenseRequestDto`, `UpdateExpenseRequestDto` |
+| Người nhận `beneficiaryName`, ngân hàng `bankName`, chi nhánh `bankBranch` | 150 ký tự mỗi ô | `CreateExpenseRequestDto`, `UpdateExpenseRequestDto`, `UpdateExpenseBeneficiaryDto` |
+| Số tài khoản `bankAccountNumber` | 30 ký tự | như trên |
+| Số dòng `lines` | 100 dòng | `CreateExpenseRequestDto` (`EXPENSE_MAX_LINES`) |
+| Nội dung dòng `content` (bắt buộc) | 500 ký tự | `ExpenseLineInputDto` |
+| Số hoá đơn `invoiceNumber` | 50 ký tự | `ExpenseLineInputDto` |
+| Ghi chú dòng `note` | 500 ký tự | `ExpenseLineInputDto` |
+| Số tiền một dòng `amount` | 0 đến 999.999.999.999.999 | `ExpenseLineInputDto` (`EXPENSE_MAX_AMOUNT`) |
+| Lý do sửa tài khoản `note` (bắt buộc) | 500 ký tự | `UpdateExpenseBeneficiaryDto` |
+| Ghi chú, lý do khi duyệt, từ chối, trả lại, duyệt thay, chuyển lượt, đổi người duyệt | 2000 ký tự | `ApproveExpenseDto`, `RejectExpenseDto`, `ReturnExpenseDto`, `OverrideExpenseDto`, `TransferExpenseDto`, `ReassignExpenseDto` (`src/modules/expense/dto/expense-approval.dto.ts`) |
+| Tên danh mục `name` | 100 ký tự | `CreateExpenseCategoryDto` (`src/modules/expense/dto/expense-category.dto.ts`) |
+| Mã danh mục `code` | 2 đến 30 ký tự, chữ in hoa không dấu, số, dấu gạch dưới, bắt đầu bằng chữ | `CreateExpenseCategoryDto` |
+| Tên bước luồng duyệt `name` | 100 ký tự | `FlowStepDto` (`src/modules/approval-engine/dto/flow.dto.ts`) |
+| Ô tìm số hiệu `code` | 30 ký tự | `QueryExpenseRequestDto` |
+| Chứng từ | 10 MB mỗi file, 10 chứng từ mỗi phiếu | `EXPENSE_FILE_MAX_BYTES`, `EXPENSE_FILE_MAX_COUNT` (`src/modules/expense/utils/expense-file.util.ts`) |
 
 ### Gửi, duyệt (V-09)
 
@@ -398,9 +422,25 @@ Quản trị viên duyệt thay {loại}" (type `EXPENSE_REQUEST_ADMIN_APPROVED`
 khác nhận, trừ chính người vừa duyệt thay.
 
 **Người nhận, tài khoản (V-25).** Tạm ứng luôn trả vào tài khoản trong hồ sơ của người lập: form lập, sửa phiếu tạm ứng ẩn bốn
-ô người nhận, ngân hàng (máy chủ bỏ qua nếu có gửi), chỉ hiện số của hồ sơ để xem; lần gửi đầu máy chủ chép lại từ hồ sơ. Đề
+ô người nhận, ngân hàng (máy chủ bỏ qua nếu có gửi), chỉ hiện số của hồ sơ để xem (lấy ở `GET /v1/me/expense/beneficiary`, mô tả dưới); lần gửi đầu máy chủ chép lại từ hồ sơ. Đề
 nghị thanh toán nhập tự do như cũ. Chi tiết có `beneficiaryDiffersFromProfile`: true thì tô nổi bật khối tài khoản cho người
 duyệt, kèm câu "Tài khoản nhận tiền khác hồ sơ của người lập". Ảnh chụp lần gửi mới có cùng cờ ở `snapshot.request`.
+
+**Tài khoản hồ sơ đã che (V-13, 15/12/2026).** `GET /v1/me/expense/beneficiary` trả tài khoản trong hồ sơ của chính người
+gọi, không nhận tham số nên không xem được của người khác:
+
+```typescript
+interface ExpenseProfileBeneficiary {
+  hasAccount: boolean;                    // false: hồ sơ chưa có số tài khoản, web nhắc bổ sung ở hồ sơ
+  bankName: string | null;                // "Vietcombank"
+  bankAccountHolder: string | null;       // "NGUYEN THI LAN"
+  bankAccountNumberMasked: string | null; // "****5667": chỉ 4 số cuối, số ngắn hơn 5 ký tự che hết
+}
+```
+
+Không có số đầy đủ, chi nhánh cũng không trả. Muốn xem đủ số thì vào hồ sơ (`POST /v1/me/profile/private`, cần nhập lại mật
+khẩu); web đặt link "Sửa trong hồ sơ" cạnh khối này. Sau khi lưu nháp, chi tiết phiếu vẫn trả bốn trường đầy đủ như cũ cho
+người lập.
 
 Kế toán sửa tài khoản phiếu tạm ứng khi `canEditBeneficiary`:
 
@@ -601,3 +641,4 @@ Web chỉ mở đường dẫn, không cần màn mới.
 | 14/12/2026 | V-12 | `GET /v1/expense/flows/setup-warnings`; capabilities thêm `setupIncomplete`; `POST /v1/approval-delegations` thêm `warnings[]`; thông báo mới `EXPENSE_REVIEWER_GRANTED` (`refType: 'role'`). Thêm mục 3 tóm tắt cho web; bàn giao `_fe-prompt-expense-1.md` |
 | 15/12/2026 | V-12b | Uỷ quyền cho ADMIN không có mã kế toán qua vai trò riêng vẫn có `warnings[]` (câu duyệt thay). N-11 gửi cả khi nhân viên chuyển tới từ công ty khác. Rà Swagger mọi route phiếu chi với response thật: hai danh sách khai đúng `{ data, meta }`, ảnh chụp lần gửi và phần đổi có đủ trường, bước luồng duyệt có `slaHours`, `condition` null được, PDF khai kiểu file, route có `:id` khai 400 khi id không phải số; bridge thêm `beneficiaryDiffersFromProfile` ở `snapshot.request` và câu về null của bước luồng. Không đổi response nào |
 | 15/12/2026 | V-13 (hỗ trợ web) | `status` của hai danh sách phiếu nhận nhiều trạng thái (`A,B` hoặc lặp tham số), để tab "Đã xong" gọi một lần. Một giá trị vẫn như cũ |
+| 15/12/2026 | V-13 (contract) | Route mới `GET /v1/me/expense/beneficiary` (tài khoản hồ sơ đã che). File quá cỡ trả 413 `FILE_TOO_LARGE` kèm `details.maxBytes` ở mọi route upload. Bảng giới hạn độ dài từng ô kèm DTO nguồn |

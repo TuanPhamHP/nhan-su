@@ -43,6 +43,7 @@
 	const router = useRouter();
 	const service = useExpenseService();
 	const approvalStore = useApprovalStore();
+	const authStore = useAuthStore();
 	const { counts } = storeToRefs(approvalStore);
 
 	// ─── Tab ──────────────────────────────────────────────────────────────────────
@@ -184,7 +185,11 @@
 	 * chứa nó để người dùng thấy phiếu vừa đi đâu.
 	 */
 	function onDetailChanged(detail: ExpenseRequestDetail) {
-		if (activeTab.value !== 'mine') return loadCurrentTab();
+		// Duyệt, chuyển lượt, sửa tài khoản làm đổi số phiếu chờ duyệt.
+		approvalStore.fetchCounts();
+		// Phiếu của người khác (người duyệt mở từ thông báo khi đang ở tab Phiếu của tôi) thì chỉ tải lại, không đổi tab con.
+		const own = detail.employee?.id != null && detail.employee.id === authStore.user?.id;
+		if (activeTab.value !== 'mine' || !own) return loadCurrentTab();
 		const tab = expenseMineTabOfStatus(detail.status);
 		if (!searchCode.value && tab !== activeMineTab.value) {
 			router.replace({ query: nextExpenseQuery(route.query, { mineTab: tab }) });

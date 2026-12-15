@@ -393,8 +393,8 @@ khác ngày thì ghi là từ chối kèm ghi chú). Chưa có API bỏ hạn.
 - Bình luận đã xoá vẫn trả trong hoạt động với `deleted: true`, `body: null`, không có file, để giao diện hiện "Bình luận đã
   xoá". Chỉ người viết sửa, xoá (`canEdit`).
 - File: PDF, ảnh JPG/PNG/GIF/WebP, Word, Excel, PowerPoint, ZIP; tối đa **20 MB** mỗi file, 50 file mỗi việc. Kiểm loại bằng
-  chữ ký file, file `.exe` đổi đuôi `.pdf` → 400 `TASK_FILE_TYPE` (T-07). Quá cỡ → 400 `TASK_FILE_TOO_LARGE` hoặc 413 từ
-  bước nhận file. Tên file giữ dấu tiếng Việt.
+  chữ ký file, file `.exe` đổi đuôi `.pdf` → 400 `TASK_FILE_TYPE` (T-07). Quá cỡ → 413 `FILE_TOO_LARGE`, `details.maxBytes` =
+  20971520 (từ 15/12/2026; trước đó 413 `UNKNOWN_ERROR`, mã `TASK_FILE_TOO_LARGE` không còn trả). Tên file giữ dấu tiếng Việt.
 - Gắn file vào bình luận: tải từng file lên trước (`POST …/attachments`), rồi gửi `attachmentIds` trong bình luận. Chỉ gắn
   được file chính mình tải lên, chưa gắn bình luận nào → không thì 400 `TASK_ATTACHMENT_INVALID`.
 - Đường dẫn file **không** có trong response; bấm file thì gọi `…/url` để lấy link ký 1 giờ. Gỡ file: người tải lên, người
@@ -552,7 +552,7 @@ Từ 27/11/2026 thêm `taskDueRequests`: số phiếu xin dời hạn đang ch�
 | `TASK_COMMENT_NOT_FOUND` | 404 | |
 | `TASK_ATTACHMENT_INVALID` | 400 | `attachmentIds` không hợp lệ |
 | `TASK_ATTACHMENT_NOT_FOUND` | 404 | |
-| `TASK_FILE_REQUIRED`, `TASK_FILE_TOO_LARGE`, `TASK_FILE_TYPE`, `TASK_FILE_LIMIT` | 400 | File; `TASK_FILE_LIMIT` tính chung file và link |
+| `TASK_FILE_REQUIRED`, `TASK_FILE_TYPE`, `TASK_FILE_LIMIT` | 400 | File; `TASK_FILE_LIMIT` tính chung file và link |
 | `TASK_LINK_INVALID` | 400 | Link không phải http, https, có tên đăng nhập, mật khẩu, hoặc không đọc được (09/12/2026) |
 | `TASK_CHECKLIST_NOT_FOUND` | 404 | |
 | `TASK_CHECKLIST_LIMIT` | 400 | Quá 100 mục |

@@ -59,7 +59,7 @@ Mọi route cần đăng nhập. Không xem được phiếu thì **404** như p
 
 | Method | Path | Ai | Ghi chú |
 |---|---|---|---|
-| GET | `/templates` | Mọi người | `?isActive=true` khi cho người dùng chọn. Có `codePrefix`, `defaultWatcherIds` |
+| GET | `/templates` | Mọi người | `?isActive=true` khi cho người dùng chọn, `?isActive=false` chỉ loại đã tắt (trước 15/12/2026 `false` trả nhầm loại đang bật), giá trị khác là 400. Có `codePrefix`, `defaultWatcherIds`. Danh sách rỗng ở công ty cũ là do chưa từng nhận 5 loại mặc định: người vận hành chạy `tenancy:seed-all -- --only request-types --apply` (`docs/seeds.md`) |
 | GET | `/templates/:id` | Mọi người | |
 | POST | `/templates` | Quyền `request-type:manage` | Thêm `codePrefix` (A-Z, 0-9, 1–10 ký tự), `defaultWatcherIds`, `isActive`. `category` thuộc 5 nhóm cố định, `fields[].key` theo `^[A-Za-z0-9_]{1,50}$` (mục 0). Tự tạo luồng mặc định "người gửi chọn" |
 | PATCH | `/templates/:id` | `request-type:manage` | Như trên; `isActive: false` là tắt mẫu (không tạo phiếu mới được). Đổi `fields` làm hỏng điều kiện của luồng → 409 `TEMPLATE_FLOW_CONDITION_BROKEN` |
@@ -383,7 +383,8 @@ Có thể chèn số hiệu `code` vào đầu bản in. `printTemplate` null �
 | `REQUEST_TRANSFER_HOLDER` | 400 | Bước "tất cả": chuyển cho người đã có lượt ở bước đó |
 | `REQUEST_REASSIGN_NOT_HOLDER` | 400 | Người cũ không giữ bước nào đang mở |
 | `REQUEST_MENTION_NOT_VIEWER` | 400 | Nhắc tên người chưa xem được phiếu |
-| `REQUEST_FILE_TYPE`, `REQUEST_FILE_TOO_LARGE`, `REQUEST_FILE_LIMIT`, `REQUEST_FILE_REQUIRED` | 400 | File |
+| `REQUEST_FILE_TYPE`, `REQUEST_FILE_LIMIT`, `REQUEST_FILE_REQUIRED` | 400 | File |
+| `FILE_TOO_LARGE` | 413 | File hơn 10 MB, `details.maxBytes` = 10485760. Trước 15/12/2026 gần như luôn là 413 `UNKNOWN_ERROR`; mã `REQUEST_FILE_TOO_LARGE` không còn trả |
 | `REQUEST_FILE_NOT_FOUND` | 404 | File không có hoặc đã gỡ |
 | `REQUEST_EMPLOYEE_INVALID` | 400 | Người theo dõi, người được mời không tồn tại hoặc đã nghỉ |
 | `APPROVAL_FLOW_INVALID` | 400 | Luồng sai nghĩa (thiếu vai trò, trường điều kiện lạ, giá trị điều kiện sai kiểu, mã quyền lạ...) |

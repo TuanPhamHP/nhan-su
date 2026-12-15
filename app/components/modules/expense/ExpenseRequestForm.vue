@@ -5,7 +5,12 @@
 	import RecruitConfirmModal from '~/components/modules/recruitment/RecruitConfirmModal.vue';
 	// `app/services/` không được Nuxt auto-import, chỉ `composables/` và `utils/`.
 	import { useExpenseService } from '~/services/expense.service';
-	import type { ExpenseAttachment, ExpenseCategory, ExpenseRequestDetail } from '~/types/expense.types';
+	import type {
+		ExpenseAttachment,
+		ExpenseCategory,
+		ExpenseProfileBeneficiary,
+		ExpenseRequestDetail,
+	} from '~/types/expense.types';
 	import {
 		EXPENSE_CREATABLE_KINDS,
 		EXPENSE_LINES_REPLACE_UNCONFIRMED,
@@ -109,7 +114,28 @@
 		{ immediate: true },
 	);
 
-	onMounted(loadCategories);
+	/**
+	 * Tài khoản trong hồ sơ của chính mình, số đã che (`GET /v1/me/expense/beneficiary`, V-13): form tạm ứng hiện ngay lúc
+	 * mở, không chờ lưu nháp. Số đầy đủ chỉ xem ở hồ sơ cá nhân.
+	 */
+	const profileAccount = ref<ExpenseProfileBeneficiary | null>(null);
+	const profileAccountLoading = ref(false);
+
+	async function loadProfileAccount() {
+		profileAccountLoading.value = true;
+		try {
+			profileAccount.value = await service.myBeneficiary();
+		} catch (e) {
+			toast.error(e instanceof Error ? e.message : 'Chưa xem được tài khoản trong hồ sơ của bạn.');
+		} finally {
+			profileAccountLoading.value = false;
+		}
+	}
+
+	onMounted(() => {
+		loadCategories();
+		loadProfileAccount();
+	});
 
 	// ─── Ô chọn ───────────────────────────────────────────────────────────────────
 	/** Danh mục đang dùng; phiếu cũ mang danh mục đã ngừng thì vẫn hiện tên đó để người dùng thấy cần đổi. */
@@ -485,37 +511,62 @@
 
 				<!-- Tạm ứng: luôn trả vào tài khoản trong hồ sơ (V-25), chỉ xem -->
 				<template v-if="form.kind === 'ADVANCE'">
-					<p class="text-sm text-gray-600 dark:text-gray-300">
-						Tiền tạm ứng chuyển vào tài khoản ngân hàng trong hồ sơ của bạn. Muốn đổi tài khoản thì bạn cập nhật hồ sơ cá
-						nhân.
-					</p>
-					<dl
-						v-if="detail"
-						class="grid grid-cols-1 gap-3 rounded-lg bg-gray-50 px-4 py-3 text-sm dark:bg-gray-800/60 sm:grid-cols-2"
+					<p class="text-sm text-gray-600 dark:text-gray-300">Tiền tạm ứng chuyển vào tài khoản trong hồ sơ của bạn.</p>
+					<div
+						v-if="profileAccountLoading"
+						class="h-20 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800"
+						data-testid="expense-profile-account-loading"
+					/>
+					<div
+						v-else-if="profileAccount?.hasAccount"
+						class="rounded-lg bg-gray-50 px-4 py-3 text-sm dark:bg-gray-800/60"
 						data-testid="expense-profile-account"
 					>
-						<div>
-							<dt class="text-xs text-gray-500 dark:text-gray-400">Người nhận</dt>
-							<dd class="mt-0.5 font-medium text-gray-900 dark:text-white">{{ detail.beneficiaryName || '—' }}</dd>
-						</div>
-						<div>
-							<dt class="text-xs text-gray-500 dark:text-gray-400">Số tài khoản</dt>
-							<dd class="mt-0.5 font-medium text-gray-900 dark:text-white">{{ detail.bankAccountNumber || '—' }}</dd>
-						</div>
-						<div>
-							<dt class="text-xs text-gray-500 dark:text-gray-400">Ngân hàng</dt>
-							<dd class="mt-0.5 text-gray-900 dark:text-white">{{ detail.bankName || '—' }}</dd>
-						</div>
-						<div>
-							<dt class="text-xs text-gray-500 dark:text-gray-400">Chi nhánh</dt>
-							<dd class="mt-0.5 text-gray-900 dark:text-white">{{ detail.bankBranch || '—' }}</dd>
-						</div>
-						<p v-if="!detail.bankAccountNumber" class="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">
-							Hồ sơ của bạn chưa có số tài khoản. Bạn báo phòng nhân sự cập nhật trước khi gửi phiếu.
-						</p>
-					</dl>
+						<dl class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+							<div>
+								<dt class="text-xs text-gray-500 dark:text-gray-400">Ngân hàng</dt>
+								<dd class="mt-0.5 font-medium text-gray-900 dark:text-white">{{ profileAccount.bankName || '—' }}</dd>
+							</div>
+							<div>
+								<dt class="text-xs text-gray-500 dark:text-gray-400">Chủ tài khoản</dt>
+								<dd class="mt-0.5 font-medium text-gray-900 dark:text-white">{{ profileAccount.bankAccountHolder || '—' }}</dd>
+							</div>
+							<div>
+								<dt class="text-xs text-gray-500 dark:text-gray-400">Số tài khoản</dt>
+								<dd class="mt-0.5 font-medium tracking-wide text-gray-900 dark:text-white">
+									{{ profileAccount.bankAccountNumberMasked || '—' }}
+								</dd>
+							</div>
+						</dl>
+						<NuxtLink
+							to="/profile"
+							class="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline dark:text-brand-400"
+							data-testid="expense-profile-link"
+						>
+							Sửa trong hồ sơ
+							<Icon name="heroicons:arrow-top-right-on-square" class="h-4 w-4" />
+						</NuxtLink>
+					</div>
+					<div
+						v-else-if="profileAccount"
+						class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-900/10 dark:text-amber-200"
+						data-testid="expense-profile-account-missing"
+					>
+						<p>Hồ sơ của bạn chưa có số tài khoản ngân hàng. Bạn bổ sung tài khoản trong hồ sơ trước khi gửi phiếu tạm ứng.</p>
+						<NuxtLink
+							to="/profile"
+							class="mt-2 inline-flex items-center gap-1 font-medium text-brand-700 hover:underline dark:text-brand-300"
+							data-testid="expense-profile-link"
+						>
+							Bổ sung trong hồ sơ
+							<Icon name="heroicons:arrow-top-right-on-square" class="h-4 w-4" />
+						</NuxtLink>
+					</div>
 					<p v-else class="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
-						Số tài khoản trong hồ sơ hiện ở đây sau khi bạn lưu nháp.
+						Chưa xem được tài khoản trong hồ sơ.
+						<button type="button" class="ml-1 font-medium text-brand-600 underline dark:text-brand-400" @click="loadProfileAccount">
+							Thử lại
+						</button>
 					</p>
 				</template>
 
