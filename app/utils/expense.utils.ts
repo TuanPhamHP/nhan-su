@@ -5,10 +5,12 @@ import type {
 	ExpenseKind,
 	ExpenseLineInput,
 	ExpenseOverrideDecision,
+	ExpensePendingItem,
 	ExpenseRequestDetail,
 	ExpenseRequestStatus,
 	ExpenseSnapshotLine,
 	ExpenseSubmission,
+	ExpenseSubmissionSummary,
 	ExpenseTimelineEntry,
 	UpdateExpenseBeneficiaryDto,
 	UpdateExpenseRequestDto,
@@ -59,6 +61,27 @@ export function parseExpenseId(raw: unknown): number | null {
 	if (value == null || value === '') return null;
 	const id = Number(value);
 	return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * Đường mở một phiếu chờ duyệt từ nơi khác (tab "Phiếu chi" của Duyệt đơn, lô D): trang Tạm ứng và thanh toán ở tab
+ * Chờ tôi duyệt, khung chi tiết mở sẵn đúng phiếu. Cùng hai tham số với đường thông báo máy chủ mở.
+ */
+export function expensePendingUrl(id: number): string {
+	return `/tam-ung-thanh-toan?tab=${TAB_QUERY.pending}&id=${id}`;
+}
+
+// ─── Hộp chờ duyệt ────────────────────────────────────────────────────────────
+
+/** Câu hạn của bước tôi giữ. `fmt` định dạng ngày giờ (truyền `formatDateTime`), tách ra để kiểm không phụ thuộc múi giờ. */
+export function expensePendingDueText(step: ExpensePendingItem['myStep'], fmt: (iso: string) => string): string {
+	if (!step.dueAt) return 'Không có hạn';
+	return step.overdue ? `Quá hạn từ ${fmt(step.dueAt)}` : `Hạn ${fmt(step.dueAt)}`;
+}
+
+/** Duyệt thay theo uỷ quyền: máy chủ trả `onBehalfOf` là người vắng mặt. */
+export function expenseOnBehalfText(step: ExpensePendingItem['myStep']): string | null {
+	return step.onBehalfOf ? `Bạn duyệt thay ${step.onBehalfOf.fullName}` : null;
 }
 
 // ─── Tab con của "Phiếu của tôi" (lô B) ───────────────────────────────────────
@@ -755,4 +778,32 @@ export function expenseDiffView(
 		})),
 	];
 	return { request, lines, attachments, empty: !request.length && !lines.length && !attachments.length };
+}
+
+// ─── Ai mở lần gửi ────────────────────────────────────────────────────────────
+
+/**
+ * Lần gửi do kế toán mở (sửa tài khoản nhận tiền làm phiếu duyệt lại từ đầu, V-25b): máy chủ trả `triggeredBy` khác
+ * `owner`. Thiếu một trong hai (ảnh chụp cũ, nhân viên đã xoá) thì coi là người lập gửi.
+ */
+export function expenseSubmissionByOther(sub: Pick<ExpenseSubmissionSummary, 'owner' | 'triggeredBy'>): boolean {
+	return sub.owner != null && sub.triggeredBy != null && sub.owner.id !== sub.triggeredBy.id;
+}
+
+/**
+ * Câu đầu khung một lần gửi: ai mở lần gửi này và lúc nào. `at` là thời điểm đã định dạng.
+ * Người lập: "{người lập} gửi lúc …" ở lần 1, "{người lập} nộp lại lúc …" từ lần 2. Kế toán sửa tài khoản:
+ * "{kế toán} sửa tài khoản lúc …, phiếu duyệt lại từ đầu."
+ */
+export function expenseSubmissionActorText(
+	sub: Pick<ExpenseSubmissionSummary, 'round' | 'owner' | 'triggeredBy'>,
+	at: string,
+): string {
+	if (expenseSubmissionByOther(sub)) {
+		return `${sub.triggeredBy!.fullName} sửa tài khoản lúc ${at}, phiếu duyệt lại từ đầu.`;
+	}
+	const name = sub.triggeredBy?.fullName ?? sub.owner?.fullName;
+	const verb = sub.round > 1 ? 'nộp lại' : 'gửi';
+	// Không rõ người (nhân viên đã xoá): chỉ nói việc và giờ.
+	return name ? `${name} ${verb} lúc ${at}.` : `${verb === 'gửi' ? 'Gửi' : 'Nộp lại'} lúc ${at}.`;
 }
