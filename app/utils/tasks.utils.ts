@@ -1,5 +1,5 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
-import { vnCalendarDate } from '~/utils/date';
+import { formatVnDate, vnCalendarDate } from '~/utils/date';
 import type {
 	TaskAction,
 	TaskColumnRuleCode,
@@ -694,7 +694,17 @@ export const TASK_HINTS = {
 	group: 'Giai đoạn là một chặng của dự án (Khảo sát, Phát triển…), có thời gian và trọng số trong tiến độ dự án. Khoảng thời gian ngắn để chia việc thì dùng đợt.',
 	dependency: 'Việc này chỉ nên bắt đầu khi việc nó chờ đã xong. Hệ thống chỉ cảnh báo, không chặn.',
 	wip: 'Số thẻ tối đa nên có trong cột. Vượt thì cột báo đỏ, vẫn kéo thẻ vào được.',
+	remindersPause:
+		'Bật thì mọi người thôi nhận tin nhắc việc sắp đến hạn, quá hạn hay chờ nghiệm thu lâu của dự án này. Hạn của việc vẫn giữ nguyên, việc quá hạn vẫn hiện trong danh sách.',
 } as const;
+
+/**
+ * Câu trạng thái của công tắc tạm dừng nhắc hạn (bridge mục 12.4): "Đang tạm dừng nhắc hạn từ 22/12/2026", ngày theo lịch
+ * Việt Nam dù máy đặt múi giờ nào (bật lúc 01:00 giờ Việt Nam vẫn là ngày hôm đó). `null` là đang nhắc bình thường.
+ */
+export function remindersPausedText(pausedAt: string | null | undefined): string | null {
+	return pausedAt ? `Đang tạm dừng nhắc hạn từ ${formatVnDate(pausedAt)}` : null;
+}
 
 export const WEEKDAY_LABELS: Record<number, string> = {
 	1: 'Thứ Hai',
