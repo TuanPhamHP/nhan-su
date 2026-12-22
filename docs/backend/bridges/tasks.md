@@ -701,6 +701,14 @@ kia thì `title: null`, `visible: false` (chỉ hiện số hiệu). `late` ở 
 `PATCH /task-projects/:id` nhận thêm `useSprints` (tắt khi đang có đợt chạy → 409 `TASK_SPRINT_STATE_INVALID`) và `wipLimits`
 (số 1–999 mỗi cột, `null` để bỏ; chỉ để cảnh báo, server không chặn kéo thẻ).
 
+**Tạm dừng nhắc hạn (22/12/2026).** `TaskProjectDto` thêm `remindersPausedAt: string | null` (ISO, null là nhắc bình thường).
+`PATCH /task-projects/:id` nhận `remindersPaused: boolean`, chỉ quản lý dự án và ADMIN (thành viên thường 403
+`TASK_ACTION_NOT_ALLOWED`, người không thấy dự án 404). Bật lại khi đang bật thì giữ nguyên mốc cũ. Khi có cờ, cron 08:00 không
+nhắc việc của dự án (cả việc con): không báo đến hạn ngày mai, không báo quá hạn, không gom vào tin trưởng phòng, không nhắc
+nghiệm thu chậm. Hạn của việc giữ nguyên, danh sách vẫn hiện quá hạn như cũ. Dự án nhập từ Jira bật sẵn cờ này
+(`docs/templates/tasks/nhap-tu-jira.md` C-6). Web: công tắc "Tạm dừng nhắc hạn" ở cài đặt dự án, chỉ hiện cho người sửa được
+dự án, kèm câu "Đang tạm dừng nhắc hạn từ {ngày}" khi có cờ.
+
 ## 13. Nhóm việc (F-14) và đợt (F-12)
 
 | Method | Path | Body | Ai |

@@ -562,6 +562,11 @@ export interface TaskProject {
 	wipLimits: TaskWipLimits | null;
 	/** Quy trình của dự án (bridge mục 34.5). */
 	workflow: TaskProjectWorkflowRef;
+	/**
+	 * Mốc bắt đầu tạm dừng nhắc hạn (ISO), null là nhắc bình thường (bridge mục 12.4, 22/12/2026). Khi có cờ, cron 08:00
+	 * không báo đến hạn, quá hạn, nghiệm thu chậm cho việc của dự án; hạn việc giữ nguyên.
+	 */
+	remindersPausedAt: string | null;
 }
 
 export interface TaskProjectWorkflowRef {
@@ -725,6 +730,8 @@ export interface UpdateTaskProjectBody {
 	endDate?: string | null;
 	useSprints?: boolean;
 	wipLimits?: TaskWipLimits | null;
+	/** true tạm dừng nhắc hạn (đang tạm dừng thì giữ mốc cũ), false nhắc lại. Chỉ quản lý dự án và ADMIN. */
+	remindersPaused?: boolean;
 }
 
 /** Bốn thẻ đếm đầu danh sách dự án (`GET /task-projects/summary`). */
