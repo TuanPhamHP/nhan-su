@@ -2,6 +2,7 @@
 	import TaskEmptyState from '~/components/modules/tasks/TaskEmptyState.vue';
 	import TaskProjectFormModal from '~/components/modules/tasks/TaskProjectFormModal.vue';
 	import TaskProjectStatusBadge from '~/components/modules/tasks/TaskProjectStatusBadge.vue';
+	import TaskTopTabs from '~/components/modules/tasks/TaskTopTabs.vue';
 	import { useAuthStore } from '~/stores/auth';
 	import { useDirectoryStore } from '~/stores/directory';
 	import { useTasksService } from '~/services/tasks.service';
@@ -10,9 +11,10 @@
 	import { shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
 
 	/**
-	 * UI-03 Danh sách dự án (làm lại 01/12/2026 theo kiểu quản lý dự án): thẻ đếm Tổng, Đang chạy, Tạm dừng, Hoàn
-	 * thành, Quá hạn (bấm để lọc), lọc theo loại hình, trạng thái, quản lý, và bảng có ngày bắt đầu, hạn chót, tiến độ
-	 * theo điểm. Bấm tên dự án mở trang dự án (giai đoạn, tổng quan); nút Xem việc mở thẳng trang Công việc.
+	 * UI-03 Danh sách dự án, thẻ Dự án của trang Công việc (thẻ kia là Việc của tôi, bridge tasks mục 22.2). Làm lại
+	 * 01/12/2026 theo kiểu quản lý dự án: thẻ đếm Tổng, Đang chạy, Tạm dừng, Hoàn thành, Quá hạn (bấm để lọc), lọc theo
+	 * loại hình, trạng thái, quản lý, và bảng có ngày bắt đầu, hạn chót, tiến độ theo điểm. Bấm tên dự án mở trang dự án ở
+	 * thẻ Việc (từ 23/12/2026); hai nút cuối dòng mở thẳng thẻ Giai đoạn, Tổng quan.
 	 *
 	 * Trạng thái rỗng có thêm nút Tạo dự án mẫu (D-Q4). Mỗi người một dự án mẫu; bấm lần hai thì máy chủ trả 409 kèm id
 	 * dự án mẫu đang có, trang mở luôn dự án đó.
@@ -179,11 +181,10 @@
 		if (id && PROJECT_TOURS.includes(id)) tour.pending.value = id;
 	}
 
-	/** Bấm tên dự án mở trang dự án; riêng lúc chạy hướng dẫn Đợt thì mở thẳng thẻ Đợt, nơi hướng dẫn chạy tiếp. */
+	/** Bấm tên dự án mở trang dự án ở thẻ Việc; riêng lúc chạy hướng dẫn Đợt thì mở thẳng thẻ Đợt, nơi hướng dẫn chạy tiếp. */
 	function projectLink(code: string) {
-		return `/cong-viec/du-an/${code}?tab=${tour.state.value?.tour.id === 'tasks-sprints' ? 'sprints' : 'phases'}`;
+		return tour.state.value?.tour.id === 'tasks-sprints' ? `/cong-viec/du-an/${code}?tab=sprints` : `/cong-viec/du-an/${code}`;
 	}
-	const tasksLink = (code: string) => `/cong-viec?scope=project&project=${encodeURIComponent(code)}`;
 
 	function onSaved(p: TaskProjectDetail) {
 		showForm.value = false;
@@ -200,11 +201,15 @@
 
 <template>
 	<div class="space-y-4 pb-24">
-		<UiPageHeader title="Dự án" description="Dự án gom các việc cùng một mục tiêu, chia thành giai đoạn. Bạn thấy dự án mình là thành viên; người tạo dự án là quản lý dự án.">
-			<CommonAppButton v-if="canImportJira" variant="outline" data-testid="project-jira-import-open" @click="router.push('/cong-viec/du-an/nhap-jira')">
+		<UiPageHeader
+			title="Công việc"
+			description="Dự án gom các việc cùng một mục tiêu, chia thành giai đoạn. Bạn thấy dự án mình là thành viên; người tạo dự án là quản lý dự án. Mở một dự án là thấy ngay việc của dự án đó."
+		>
+			<template #after-title><TaskTopTabs active="projects" /></template>
+			<CommonAppButton v-if="canImportJira" size="sm" variant="outline" data-testid="project-jira-import-open" @click="router.push('/cong-viec/du-an/nhap-jira')">
 				<Icon name="heroicons:arrow-down-tray" class="mr-1 h-4 w-4" />Nhập từ Jira
 			</CommonAppButton>
-			<CommonAppButton v-if="!readOnly" data-testid="project-create-open" @click="showForm = true">
+			<CommonAppButton v-if="!readOnly" size="sm" data-testid="project-create-open" @click="showForm = true">
 				<Icon name="heroicons:plus" class="mr-1 h-4 w-4" />Tạo dự án
 			</CommonAppButton>
 		</UiPageHeader>
@@ -386,12 +391,13 @@
 							<td class="px-3 py-3">
 								<span class="flex justify-end gap-1">
 									<NuxtLink
-										:to="tasksLink(p.code)"
+										:to="`/cong-viec/du-an/${p.code}?tab=phases`"
 										class="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-gray-800 dark:hover:text-brand-300"
-										title="Xem việc"
-										:aria-label="`Xem việc của ${p.name}`"
+										title="Giai đoạn"
+										:aria-label="`Giai đoạn của ${p.name}`"
+										:data-testid="`project-phases-${p.code}`"
 									>
-										<Icon name="heroicons:view-columns" class="h-4 w-4" />
+										<Icon name="heroicons:flag" class="h-4 w-4" />
 									</NuxtLink>
 									<NuxtLink
 										:to="`/cong-viec/du-an/${p.code}?tab=overview`"

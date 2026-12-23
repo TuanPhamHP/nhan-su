@@ -16,6 +16,8 @@
 	 *   <CommonAppButton variant="primary">Thêm</CommonAppButton>
 	 * </UiPageHeader>
 	 * ```
+	 *
+	 * Slot `after-title` đặt ngay sau tiêu đề, cùng hàng (VD hai thẻ Việc của tôi | Dự án của trang Công việc).
 	 */
 	const props = defineProps<{
 		title: string;
@@ -88,49 +90,54 @@
 
 <template>
 	<div class="flex flex-wrap items-start justify-between gap-3">
-		<div ref="boxRef" class="relative flex items-center gap-1.5">
-			<h1 class="text-xl font-bold text-gray-900 dark:text-white">{{ title }}</h1>
+		<div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+			<div ref="boxRef" class="relative flex items-center gap-1.5">
+				<h1 class="text-xl font-bold text-gray-900 dark:text-white">{{ title }}</h1>
 
-			<button
-				v-if="hasDescription"
-				type="button"
-				class="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800 dark:hover:text-gray-200"
-				:aria-label="`Trang này dùng để làm gì: ${title}`"
-				:aria-expanded="open"
-				@pointerdown="onPointerDown"
-				@pointerenter="onPointerEnter"
-				@pointerleave="onPointerLeave"
-				@click="onClick"
-			>
-				<svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-					<path
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"
-					/>
-				</svg>
-			</button>
-
-			<!--
-				Hộp giải thích nằm DƯỚI tiêu đề và ở lớp trên cùng, nhưng không chặn chuột: người dùng
-				vẫn bấm được nút ngay dưới nó khi hộp đang mở.
-			-->
-			<Transition
-				enter-active-class="transition ease-out duration-100"
-				enter-from-class="opacity-0 -translate-y-1"
-				enter-to-class="opacity-100 translate-y-0"
-				leave-active-class="transition ease-in duration-75"
-				leave-from-class="opacity-100"
-				leave-to-class="opacity-0"
-			>
-				<p
-					v-if="open && hasDescription"
-					role="tooltip"
-					class="absolute top-full left-0 z-50 mt-2 max-w-sm rounded-lg bg-gray-800 px-3 py-2 text-sm leading-relaxed font-medium text-white shadow-lg"
+				<button
+					v-if="hasDescription"
+					type="button"
+					class="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+					:aria-label="`Trang này dùng để làm gì: ${title}`"
+					:aria-expanded="open"
+					@pointerdown="onPointerDown"
+					@pointerenter="onPointerEnter"
+					@pointerleave="onPointerLeave"
+					@click="onClick"
 				>
-					{{ description }}
-				</p>
-			</Transition>
+					<svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+						<path
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"
+						/>
+					</svg>
+				</button>
+
+				<!--
+					Hộp giải thích nằm DƯỚI tiêu đề và ở lớp trên cùng, nhưng không chặn chuột: người dùng
+					vẫn bấm được nút ngay dưới nó khi hộp đang mở. `w-max` để hộp rộng theo câu (tối đa 24rem,
+					không quá bề ngang màn): thiếu nó thì hộp bị bó theo bề ngang tiêu đề, tiêu đề ngắn như
+					"Công việc" thì câu vỡ thành cột hẹp nhiều dòng.
+				-->
+				<Transition
+					enter-active-class="transition ease-out duration-100"
+					enter-from-class="opacity-0 -translate-y-1"
+					enter-to-class="opacity-100 translate-y-0"
+					leave-active-class="transition ease-in duration-75"
+					leave-from-class="opacity-100"
+					leave-to-class="opacity-0"
+				>
+					<p
+						v-if="open && hasDescription"
+						role="tooltip"
+						class="absolute top-full left-0 z-50 mt-2 w-max max-w-[min(24rem,calc(100vw-2rem))] rounded-lg bg-gray-800 px-3 py-2 text-sm leading-relaxed font-medium text-white shadow-lg"
+					>
+						{{ description }}
+					</p>
+				</Transition>
+			</div>
+			<slot name="after-title" />
 		</div>
 
 		<div v-if="$slots.default" class="flex flex-wrap items-center gap-2"><slot /></div>

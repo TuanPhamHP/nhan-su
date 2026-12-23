@@ -363,7 +363,7 @@
 						</p>
 						<ul v-if="workflow.projects.length" class="mt-1 flex flex-wrap gap-1.5">
 							<li v-for="p in workflow.projects" :key="p.id">
-								<NuxtLink :to="`/cong-viec/du-an/${p.code}?tab=phases`" class="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-xs hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700">
+								<NuxtLink :to="`/cong-viec/du-an/${p.code}`" class="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-xs hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700">
 									<span class="font-bold">{{ p.code }}</span>{{ p.name }}
 								</NuxtLink>
 							</li>

@@ -77,6 +77,8 @@
 	const { canWrite } = useModuleAccess();
 	const readOnly = computed(() => !canWrite('TASKS'));
 	const today = vnToday();
+	/** "Về Việc của tôi" vào thẳng Việc của tôi (luôn kèm `scope`), không bị mở lại dự án xem lần trước. */
+	const myTasksLink = useTaskLastPlace().myLink();
 
 	const task = ref<TaskDetail | null>(null);
 	const loading = ref(true);
@@ -737,7 +739,7 @@
 				<p class="max-w-sm text-sm text-gray-600 dark:text-gray-300">{{ error.message }}</p>
 				<CommonAppButton variant="secondary" size="sm" @click="load()">Thử lại</CommonAppButton>
 			</template>
-			<NuxtLink to="/cong-viec" class="text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">Về Việc của tôi</NuxtLink>
+			<NuxtLink :to="myTasksLink" class="text-sm font-medium text-brand-600 hover:underline dark:text-brand-400">Về Việc của tôi</NuxtLink>
 		</div>
 
 		<template v-else-if="task">

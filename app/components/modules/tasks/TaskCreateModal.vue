@@ -39,7 +39,10 @@
 		directoryStore.load().catch(() => toast.error('Chưa tải được danh sách nhân viên.'));
 		try {
 			const res = await service.listProjects({ status: 'ACTIVE', limit: 100 });
-			projects.value = res.data.filter(p => p.myRole === 'MANAGER' || p.myRole === 'MEMBER');
+			// ADMIN thêm việc được vào mọi dự án dù không là thành viên (như `useTaskProjectScope.isContributor`); thiếu dòng
+			// này thì mở form từ trang một dự án, ô Dự án hiện "Chọn…" dù việc vẫn vào đúng dự án đó.
+			const admin = authStore.user?.role === 'ADMIN';
+			projects.value = res.data.filter(p => admin || p.myRole === 'MANAGER' || p.myRole === 'MEMBER');
 		} catch {
 			projects.value = [];
 		}

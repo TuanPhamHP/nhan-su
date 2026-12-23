@@ -10,92 +10,111 @@
 	import TaskProjectSettings from '~/components/modules/tasks/TaskProjectSettings.vue';
 	import TaskProjectStatusBadge from '~/components/modules/tasks/TaskProjectStatusBadge.vue';
 	import TaskSprintPlanner from '~/components/modules/tasks/TaskSprintPlanner.vue';
+	import TaskTopTabs from '~/components/modules/tasks/TaskTopTabs.vue';
+	import TaskWorkspace from '~/components/modules/tasks/TaskWorkspace.vue';
 	import { useAuthStore } from '~/stores/auth';
+	import { useApprovalStore } from '~/stores/approval';
 	import { useTasksService } from '~/services/tasks.service';
-	import { tasksSprintTour } from '~/tours/tasks';
+	import { tasksBoardTour, tasksSprintTour, tasksTimelineTour } from '~/tours/tasks';
+	import type { TaskFilterState } from '~/composables/useTaskFilters';
 	import type { TaskDetail, TaskProjectDetail } from '~/types/tasks.types';
+	import { projectTabOf, type TaskProjectTab } from '~/utils/task-nav';
 	import { shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
 
 	/**
-	 * UI-04 Một dự án: phần quản lý. Thẻ Giai đoạn (mặc định từ 01/12/2026: giai đoạn có thời gian, trọng số, tiến độ);
-	 * Việc chờ xếp và Đợt khi dự án bật đợt; Tổng quan; Thành viên; Cài đặt cho quản lý dự án. Trạng thái dự án: Đang
-	 * chạy, Tạm dừng, Hoàn thành; đang chạy mà qua hạn chót thì hiện Quá hạn. Xem và làm việc của dự án nằm ở trang Công việc, phạm vi dự án
-	 * (`/cong-viec?scope=project&project=HQ`): thẻ Việc ở đây chuyển sang đó, và đường dẫn cũ không có `tab`
-	 * (thẻ Việc là thẻ mặc định trước đây, cả link của trợ lý AI) cũng được chuyển sang, kèm bộ lọc.
-	 * Đường dẫn mang MÃ dự án (`/cong-viec/du-an/HQ`); `GET /task-projects/:id` nhận cả mã, còn route con
-	 * của dự án chỉ nhận id số nên trang dùng `project.id` cho chúng.
+	 * UI-04 Một dự án, thuộc thẻ Dự án của trang Công việc (bridge tasks mục 22.2, 23/12/2026). Thẻ **Việc** là thẻ mặc định:
+	 * Bảng việc, Danh sách, Tiến độ, Lịch của dự án, thanh lọc 22.3, Tạo việc, kéo thẻ, khung chi tiết việc (`task`). Sau
+	 * đó là Giai đoạn, Việc chờ xếp và Đợt (khi dự án bật đợt), Tổng quan, Thành viên, Cài đặt (quản lý dự án). Đổi thẻ
+	 * không rời trang (`tab` trên đường dẫn, Việc không ghi; `tab=tasks` cũ hiểu là Việc). Bấm một giai đoạn ở thẻ Giai
+	 * đoạn thì sang thẻ Việc lọc sẵn giai đoạn đó (`taskGroup`).
 	 *
-	 * Dự án mẫu (D-Q4) có nhãn "Dự án mẫu" và nút Xoá cho người tạo; xoá bị chặn vì đã có dữ liệu người
-	 * khác (409 `TASK_SAMPLE_HAS_OTHERS`) thì hộp hiện câu của máy chủ và gợi ý Đóng dự án.
+	 * Trước 23/12/2026 thẻ Việc chuyển sang trang Công việc phạm vi dự án (`/cong-viec?scope=project&project=HQ`); đường
+	 * dẫn đó nay chuyển ngược về đây (middleware của `/cong-viec`), giữ thanh lọc.
+	 *
+	 * Mở được dự án thì nhớ làm chỗ xem lần trước (`useTaskLastPlace`): lần sau vào Công việc mở lại thẳng dự án này. Dự án
+	 * vừa được mở lại tự động mà không còn xem được (404, 403) thì bỏ nhớ và về Việc của tôi.
+	 *
+	 * Trạng thái dự án: Đang chạy, Tạm dừng, Hoàn thành; đang chạy mà qua hạn chót thì hiện Quá hạn. Đường dẫn mang MÃ dự án
+	 * (`/cong-viec/du-an/HQ`); `GET /task-projects/:id` nhận cả mã, còn route con của dự án chỉ nhận id số nên trang dùng
+	 * `project.id` cho chúng. Dự án mẫu (D-Q4) có nhãn "Dự án mẫu" và nút Xoá cho người tạo; xoá bị chặn vì đã có dữ liệu
+	 * người khác (409 `TASK_SAMPLE_HAS_OTHERS`) thì hộp hiện câu của máy chủ và gợi ý Hoàn thành dự án.
 	 */
 	definePageMeta({
 		middleware: to => {
-			const { tab, ...rest } = to.query;
-			if (tab && tab !== 'tasks') return;
-			return navigateTo(
-				{ path: '/cong-viec', query: { ...rest, scope: 'project', project: String(to.params.code ?? '') } },
-				{ replace: true },
-			);
+			if (to.query.tab !== 'tasks') return;
+			const { tab: _tab, ...rest } = to.query;
+			return navigateTo({ path: to.path, query: rest, hash: to.hash }, { replace: true });
 		},
 	});
 
 	const route = useRoute();
 	const router = useRouter();
 	const authStore = useAuthStore();
+	const approvalStore = useApprovalStore();
 	const service = useTasksService();
 	const toast = useToast();
+	const panel = useTaskPanel();
+	const lastPlace = useTaskLastPlace();
 	const { canUse, canWrite } = useModuleAccess();
 	const readOnly = computed(() => !canWrite('TASKS'));
-	const codeParam = computed(() => String(route.params.code ?? ''));
-	useHead({ title: () => `Dự án ${codeParam.value}` });
+	// Chỉ đọc mã khi đường dẫn còn là trang dự án: lúc chuyển sang `/cong-viec/CMS-12` (trang đầy đủ của một việc, cùng tên
+	// tham số `code`) trang này còn sống thêm một nhịp, đọc nhầm thì tải nhầm "dự án CMS-12".
+	const codeParam = computed(() => (route.path.startsWith('/cong-viec/du-an/') ? String(route.params.code ?? '') : ''));
 
-	const project = ref<TaskProjectDetail | null>(null);
-	const loading = ref(true);
-	const loadError = ref('');
-	const notFound = ref(false);
+	const projectScope = useTaskProjectScope();
+	const project = projectScope.project;
+	const loading = computed(() => canUse('TASKS') && !project.value && !projectScope.notFound.value && !projectScope.error.value);
+	useHead({ title: () => `Dự án ${project.value?.code ?? codeParam.value.toUpperCase()}` });
 
-	async function load(silent = false) {
-		if (!silent) loading.value = true;
-		loadError.value = '';
-		notFound.value = false;
-		try {
-			// Lần đầu mở theo mã trên đường dẫn (máy chủ nhận cả mã lẫn id); tải lại sau thao tác thì dùng id.
-			project.value = await service.getProject(project.value?.id ?? codeParam.value);
-		} catch (err) {
-			const info = taskErrorInfo(err, 'Chưa tải được dự án.');
-			if (info.code === 'TASK_PROJECT_NOT_FOUND' || info.status === 404) notFound.value = true;
-			else loadError.value = info.message;
-		} finally {
-			loading.value = false;
+	/** Middleware của `/cong-viec` vừa mở lại dự án này tự động (chỗ xem lần trước). Hỏi một lần lúc vào trang. */
+	const restored = lastPlace.takeRestored(codeParam.value);
+
+	async function open(code: string) {
+		await projectScope.load(code);
+		const p = project.value;
+		if (p) {
+			lastPlace.rememberProject(p.code);
+			return;
+		}
+		const status = projectScope.errorStatus.value;
+		if (!projectScope.notFound.value && status !== 403) return;
+		lastPlace.forgetProject(code);
+		if (restored) {
+			toast.info(`Bạn không còn xem được dự án ${code.toUpperCase()}, đã mở Việc của tôi.`);
+			await router.replace(lastPlace.myLink());
 		}
 	}
 	onMounted(() => {
-		if (canUse('TASKS')) load();
-		else loading.value = false;
+		if (canUse('TASKS')) open(codeParam.value);
+	});
+	// Đi từ dự án này sang dự án khác mà trang được dùng lại (cùng route, khác mã): tải dự án mới.
+	watch(codeParam, (code, prev) => {
+		if (!code || code === prev || !canUse('TASKS')) return;
+		projectScope.clear();
+		open(code);
 	});
 
-	type Tab = 'tasks' | 'phases' | 'sprints' | 'overview' | 'members' | 'settings';
-	const tab = computed<Tab>(() => {
-		const t = String(route.query.tab ?? 'phases');
-		if (t === 'sprints' && !project.value?.useSprints) return 'phases';
-		if (t === 'settings' && !(project.value?.canManage && !readOnly.value)) return 'phases';
-		return (['phases', 'sprints', 'overview', 'members', 'settings'] as Tab[]).includes(t as Tab) ? (t as Tab) : 'phases';
-	});
+	// ─── Thẻ ────────────────────────────────────────────────────────────────
+	const tab = computed<TaskProjectTab>(() =>
+		projectTabOf(route.query.tab, {
+			useSprints: !!project.value?.useSprints,
+			canSettings: !!project.value?.canManage && !readOnly.value,
+		}),
+	);
 
-	/** Trang Công việc, phạm vi dự án này; `query` thêm bộ lọc hay việc cần mở. */
-	function openTasks(query: Record<string, string> = {}) {
-		const p = project.value;
-		router.push({ path: '/cong-viec', query: { scope: 'project', project: p?.code ?? codeParam.value, ...query } });
-	}
-	function setTab(t: Tab) {
-		if (t === 'tasks') openTasks();
-		else router.replace({ query: { ...route.query, tab: t } });
+	/**
+	 * Đổi thẻ thay đường dẫn tại chỗ. Thanh lọc, khung việc (`task`, `activity`) và `closed` thuộc thẻ cũ nên bỏ; quay lại
+	 * thẻ Việc thì thanh lọc lấy lại bản nhớ của dự án trong trình duyệt.
+	 */
+	function setTab(t: TaskProjectTab) {
+		if (t === tab.value) return;
+		router.replace({ query: t === 'tasks' ? {} : { tab: t } });
 	}
 	const tabs = computed(() => {
 		const p = project.value;
-		const list: Array<{ key: Tab; label: string }> = [
-			{ key: 'phases', label: 'Giai đoạn' },
+		const list: Array<{ key: TaskProjectTab; label: string }> = [
 			{ key: 'tasks', label: 'Việc' },
+			{ key: 'phases', label: 'Giai đoạn' },
 		];
 		if (p?.useSprints) list.push({ key: 'sprints', label: 'Việc chờ xếp và Đợt' });
 		list.push({ key: 'overview', label: 'Tổng quan' });
@@ -104,35 +123,49 @@
 		return list;
 	});
 
-	/** Bấm một ô trên Tổng quan: sang trang Công việc của dự án, Danh sách, đã lọc sẵn. */
+	/** Bấm một ô trên Tổng quan: sang thẻ Việc, Danh sách, đã lọc sẵn. Quay lại về Tổng quan. */
 	function applyFilter(patch: Record<string, string>) {
-		openTasks({ mode: 'list', ...patch });
+		router.push({ query: { mode: 'list', ...patch } });
 	}
 
 	const isAdmin = computed(() => authStore.user?.role === 'ADMIN');
-	const isContributor = computed(() => project.value?.myRole === 'MANAGER' || project.value?.myRole === 'MEMBER' || isAdmin.value);
-	const canCreateTask = computed(() => !readOnly.value && project.value?.status === 'ACTIVE' && isContributor.value);
+	const isContributor = projectScope.isContributor;
+	const canCreateTask = computed(() => !readOnly.value && projectScope.canCreateTask.value);
 
-	const panel = useTaskPanel();
+	// ─── Thẻ Việc ───────────────────────────────────────────────────────────
+	const workspaceRef = ref<InstanceType<typeof TaskWorkspace> | null>(null);
+	const workspaceBase = computed(() => ({ view: 'project' as const, projectId: project.value?.id }));
+	const quickCreate = computed(() =>
+		canCreateTask.value && project.value ? { projectId: project.value.id, defaultAssigneeId: authStore.user?.id ?? null } : null,
+	);
+	const PROJECT_FILTER_DEFAULTS: Partial<TaskFilterState> = { mode: 'board' };
+	function onWorkspaceChanged() {
+		projectScope.refreshCounts();
+		approvalStore.fetchCounts();
+	}
+
 	const showCreate = ref(false);
-	function onCreated(t: TaskDetail) {
+	/** Ở thẻ Việc thì tải lại và mở khung; ở thẻ Đợt khung nằm sẵn trong thẻ; các thẻ khác thì sang thẻ Việc rồi mở khung. */
+	async function onCreated(t: TaskDetail) {
 		showCreate.value = false;
-		// Thẻ Đợt có khung việc; các thẻ khác thì sang trang Công việc của dự án rồi mở khung.
-		if (tab.value === 'sprints') panel.open(t.code);
-		else openTasks({ task: t.code });
-		load(true);
+		if (tab.value === 'tasks') {
+			workspaceRef.value?.reload();
+			panel.open(t.code);
+		} else if (tab.value === 'sprints') panel.open(t.code);
+		else await router.push({ query: { task: t.code } });
+		projectScope.reload();
 	}
 
 	const showEdit = ref(false);
 	/** Gợi ý loại hình khi sửa dự án; tải lúc mở form, hỏng thì không gợi ý. */
 	const categories = ref<string[]>([]);
-	watch(showEdit, async open => {
-		if (!open || categories.value.length) return;
+	watch(showEdit, async isOpen => {
+		if (!isOpen || categories.value.length) return;
 		categories.value = await service.projectCategories().catch(() => []);
 	});
 	function onSaved(p: TaskProjectDetail) {
 		showEdit.value = false;
-		project.value = p;
+		projectScope.setProject(p);
 	}
 
 	// ─── Trạng thái dự án ───────────────────────────────────────────────────
@@ -160,8 +193,9 @@
 		if (!p) return;
 		busy.value = true;
 		try {
-			project.value =
-				move === 'pause' ? await service.pauseProject(p.id) : move === 'close' ? await service.closeProject(p.id) : await service.reopenProject(p.id);
+			projectScope.setProject(
+				move === 'pause' ? await service.pauseProject(p.id) : move === 'close' ? await service.closeProject(p.id) : await service.reopenProject(p.id),
+			);
 			toast.success(STATUS_MOVES[move].done);
 		} catch (err) {
 			toast.error(taskErrorInfo(err).message);
@@ -186,6 +220,7 @@
 			await service.deleteProject(p.id);
 			toast.success(`Đã xoá dự án mẫu ${p.code}`);
 			confirmDelete.value = false;
+			lastPlace.forgetProject(p.code);
 			router.push('/cong-viec/du-an');
 		} catch (err) {
 			const info = taskErrorInfo(err);
@@ -203,9 +238,39 @@
 	}
 
 	const counts = computed(() => project.value?.taskCounts);
+	/** Mô tả dự án có thể là HTML (dự án nhập từ Jira ghi `<p>…</p>`): ô ⓘ chỉ hiện chữ. */
+	function plainText(html: string): string {
+		return (new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim();
+	}
+	const description = computed(() => {
+		const p = project.value;
+		if (!p) return '';
+		const codeNote = `Số hiệu mọi việc trong dự án bắt đầu bằng ${p.code}.`;
+		const text = p.description ? plainText(p.description) : '';
+		return text ? `${text} ${codeNote}` : `Dự án ${p.name}. ${codeNote}`;
+	});
 
-	// Hướng dẫn mở từ tab bên phải: Đợt bắt đầu ở danh sách Dự án (bấm mở một dự án) rồi chạy tiếp ở đây.
-	// Bảng việc và Tiến độ chạy ở trang Công việc.
+	// ─── Hướng dẫn ──────────────────────────────────────────────────────────
+	// Mở từ tab Hướng dẫn bên phải. Bảng việc và Tiến độ chạy ở thẻ Việc (bước đầu chuyển thẻ, chế độ xem); Đợt bắt đầu ở
+	// danh sách Dự án (bấm mở một dự án) rồi chạy tiếp ở thẻ Việc chờ xếp và Đợt.
+	function showMode(mode: TaskFilterState['mode']) {
+		if (tab.value === 'tasks' && workspaceRef.value) workspaceRef.value.setFilters({ mode });
+		else router.replace({ query: { mode } });
+	}
+	usePageTour(
+		'tasks-board',
+		() => tasksBoardTour({ showBoard: () => showMode('board') }),
+		() => canUse('TASKS') && !!project.value,
+	);
+	usePageTour(
+		'tasks-timeline',
+		() =>
+			tasksTimelineTour({
+				showTimeline: () => showMode('timeline'),
+				canLink: () => isContributor.value && !readOnly.value,
+			}),
+		() => canUse('TASKS') && !!project.value,
+	);
 	usePageTour(
 		'tasks-sprints',
 		() => tasksSprintTour({ useSprints: () => project.value?.useSprints ?? true, showSprints: () => setTab('sprints') }),
@@ -214,93 +279,100 @@
 </script>
 
 <template>
-	<div class="space-y-4 pb-24">
-		<nav class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400" aria-label="Đường dẫn">
-			<NuxtLink to="/cong-viec/du-an" class="inline-flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400">
-				<Icon name="heroicons:folder" class="h-4 w-4" aria-hidden="true" />Dự án
-			</NuxtLink>
-			<template v-if="project">
-				<Icon name="heroicons:chevron-right" class="h-3.5 w-3.5" aria-hidden="true" />
-				<span class="truncate text-gray-700 dark:text-gray-200">{{ project.name }}</span>
-			</template>
-		</nav>
+	<!-- Thẻ Việc không chừa đáy ở màn rộng: Bảng việc cao vừa khung như trang Việc của tôi. -->
+	<div class="space-y-3" :class="tab === 'tasks' ? 'pb-24 sm:pb-0' : 'pb-24'">
+		<UiPageHeader title="Công việc" :description="description">
+			<template #after-title><TaskTopTabs active="projects" /></template>
+		</UiPageHeader>
 
 		<div v-if="loading" class="space-y-3" aria-busy="true">
 			<div class="h-8 w-1/2 animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
 			<div class="h-64 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" />
 		</div>
 		<TaskEmptyState
-			v-else-if="notFound"
+			v-else-if="projectScope.notFound.value"
 			kind="filtered"
-			:title="`Không mở được dự án ${codeParam}`"
+			:title="`Không mở được dự án ${codeParam.toUpperCase()}`"
 			description="Dự án không có, hoặc bạn không là thành viên. Bạn hỏi quản lý dự án để được thêm vào."
 			action-label="Về danh sách dự án"
 			@action="router.push('/cong-viec/du-an')"
 		/>
-		<TaskEmptyState v-else-if="loadError" kind="error" title="Chưa tải được dự án" :description="loadError" action-label="Thử lại" @action="load()" />
+		<TaskEmptyState
+			v-else-if="projectScope.error.value"
+			kind="error"
+			title="Chưa tải được dự án"
+			:description="projectScope.error.value"
+			action-label="Thử lại"
+			@action="open(codeParam)"
+		/>
 
 		<template v-else-if="project">
-			<UiPageHeader
-				:title="project.name"
-				:description="project.description || `Dự án ${project.code}. Số hiệu mọi việc trong dự án bắt đầu bằng ${project.code}.`"
-			>
-				<CommonAppButton v-if="canCreateTask" data-testid="project-task-create" @click="showCreate = true">
-					<Icon name="heroicons:plus" class="mr-1 h-4 w-4" />Tạo việc
-				</CommonAppButton>
-				<CommonAppButton v-if="project.canManage && !readOnly" variant="secondary" @click="showEdit = true">Sửa</CommonAppButton>
-				<CommonAppButton
-					v-if="canDeleteSample"
-					variant="danger_outline"
-					data-testid="project-delete-sample"
-					@click="confirmDelete = true; deleteBlocked = ''"
-				>
-					Xoá dự án mẫu
-				</CommonAppButton>
-				<template v-if="project.canManage && !readOnly">
-					<CommonAppButton v-if="project.status === 'ACTIVE'" variant="outline" data-testid="project-pause" @click="confirmMove = 'pause'">
-						<Icon name="heroicons:pause" class="mr-1 h-4 w-4" />Tạm dừng
-					</CommonAppButton>
-					<CommonAppButton
-						v-if="project.status !== 'ACTIVE'"
-						variant="outline"
-						:loading="busy && !confirmMove && !confirmDelete"
-						data-testid="project-reopen"
-						@click="moveStatus('reopen')"
+			<!-- Dải thông tin dự án: mã, tên, trạng thái, thời gian, vai, tiến độ, số việc; nút quản lý bên phải -->
+			<section class="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="project-head">
+				<div class="flex min-w-0 items-center gap-2">
+					<span class="shrink-0 rounded bg-brand-50 px-1.5 py-0.5 text-xs font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">{{ project.code }}</span>
+					<h2 class="truncate text-lg font-semibold text-gray-900 dark:text-white" data-testid="project-name">{{ project.name }}</h2>
+					<span
+						v-if="project.isSample"
+						class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+						data-testid="project-sample-badge"
 					>
-						<Icon name="heroicons:play" class="mr-1 h-4 w-4" />{{ project.status === 'ON_HOLD' ? 'Tiếp tục' : 'Mở lại dự án' }}
-					</CommonAppButton>
-					<CommonAppButton v-if="project.status !== 'CLOSED'" variant="danger_outline" data-testid="project-close-toggle" @click="confirmMove = 'close'">
-						Hoàn thành dự án
-					</CommonAppButton>
-				</template>
-			</UiPageHeader>
-			<CommonAppModuleNotice module="TASKS" />
-
-			<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
-				<span class="rounded bg-brand-50 px-1.5 py-0.5 text-xs font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">{{ project.code }}</span>
-				<span
-					v-if="project.isSample"
-					class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
-					data-testid="project-sample-badge"
-				>
-					Dự án mẫu
-				</span>
-				<TaskProjectStatusBadge :project="project" />
-				<span v-if="project.category">Loại: {{ project.category }}</span>
-				<span v-if="project.startDate || project.endDate" :class="project.overdue ? 'font-medium text-rose-600 dark:text-rose-400' : ''">
-					{{ shortDate(project.startDate, today) }} – {{ shortDate(project.endDate, today) }}
-				</span>
-				<span v-if="project.viaDepartment">Bạn xem với tư cách trưởng phòng</span>
-				<span v-else-if="project.myRoleLabel">Bạn là {{ project.myRoleLabel.toLowerCase() }}</span>
-				<span v-if="project.department">{{ project.department.name }}</span>
-				<span class="flex items-center gap-2" :title="`${project.progress.taskDone}/${project.progress.taskTotal} việc xong`">
-					<span class="h-1.5 w-24 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-						<span class="block h-full rounded-full bg-brand-500" :style="{ width: `${project.progress.percent}%` }" />
+						Dự án mẫu
 					</span>
-					<span class="font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ project.progress.percent }}%</span>
-				</span>
-				<span v-if="counts">{{ counts.TODO }} chưa làm · {{ counts.IN_PROGRESS }} đang làm · {{ counts.IN_REVIEW }} chờ nghiệm thu · {{ counts.DONE }} hoàn thành</span>
-			</div>
+					<TaskProjectStatusBadge :project="project" />
+				</div>
+				<div class="ml-auto flex flex-wrap items-center gap-2">
+					<CommonAppButton v-if="canCreateTask" size="sm" data-testid="project-task-create" @click="showCreate = true">
+						<Icon name="heroicons:plus" class="mr-1 h-4 w-4" />Tạo việc
+					</CommonAppButton>
+					<CommonAppButton v-if="project.canManage && !readOnly" size="sm" variant="secondary" @click="showEdit = true">Sửa</CommonAppButton>
+					<CommonAppButton
+						v-if="canDeleteSample"
+						size="sm"
+						variant="danger_outline"
+						data-testid="project-delete-sample"
+						@click="confirmDelete = true; deleteBlocked = ''"
+					>
+						Xoá dự án mẫu
+					</CommonAppButton>
+					<template v-if="project.canManage && !readOnly">
+						<CommonAppButton v-if="project.status === 'ACTIVE'" size="sm" variant="outline" data-testid="project-pause" @click="confirmMove = 'pause'">
+							<Icon name="heroicons:pause" class="mr-1 h-4 w-4" />Tạm dừng
+						</CommonAppButton>
+						<CommonAppButton
+							v-if="project.status !== 'ACTIVE'"
+							size="sm"
+							variant="outline"
+							:loading="busy && !confirmMove && !confirmDelete"
+							data-testid="project-reopen"
+							@click="moveStatus('reopen')"
+						>
+							<Icon name="heroicons:play" class="mr-1 h-4 w-4" />{{ project.status === 'ON_HOLD' ? 'Tiếp tục' : 'Mở lại dự án' }}
+						</CommonAppButton>
+						<CommonAppButton v-if="project.status !== 'CLOSED'" size="sm" variant="danger_outline" data-testid="project-close-toggle" @click="confirmMove = 'close'">
+							Hoàn thành dự án
+						</CommonAppButton>
+					</template>
+				</div>
+				<div class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
+					<span v-if="project.category">Loại: {{ project.category }}</span>
+					<span v-if="project.startDate || project.endDate" :class="project.overdue ? 'font-medium text-rose-600 dark:text-rose-400' : ''">
+						{{ shortDate(project.startDate, today) }} – {{ shortDate(project.endDate, today) }}
+					</span>
+					<span v-if="project.viaDepartment">Bạn xem với tư cách trưởng phòng</span>
+					<span v-else-if="project.myRoleLabel">Bạn là {{ project.myRoleLabel.toLowerCase() }}</span>
+					<span v-else-if="isAdmin">Bạn xem với quyền quản trị</span>
+					<span v-if="project.department">{{ project.department.name }}</span>
+					<span class="flex items-center gap-2" :title="`${project.progress.taskDone}/${project.progress.taskTotal} việc xong`">
+						<span class="h-1.5 w-24 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+							<span class="block h-full rounded-full bg-brand-500" :style="{ width: `${project.progress.percent}%` }" />
+						</span>
+						<span class="font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ project.progress.percent }}%</span>
+					</span>
+					<span v-if="counts">{{ counts.TODO }} chưa làm · {{ counts.IN_PROGRESS }} đang làm · {{ counts.IN_REVIEW }} chờ nghiệm thu · {{ counts.DONE }} hoàn thành</span>
+				</div>
+			</section>
+			<CommonAppModuleNotice module="TASKS" />
 			<p v-if="project.isSample" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
 				Đây là dự án để thử. Việc trong dự án đều giao cho chính bạn nên không ai nhận thông báo, và không tính vào báo cáo. Thử xong thì xoá đi.
 			</p>
@@ -315,7 +387,7 @@
 				Bạn là người xem của dự án này nên chỉ xem được, không tạo việc, đổi nhóm hay bình luận.
 			</p>
 
-			<div class="flex gap-4 overflow-x-auto border-b border-gray-200 text-sm dark:border-gray-700" role="tablist">
+			<div class="flex gap-4 overflow-x-auto border-b border-gray-200 text-sm dark:border-gray-700" role="tablist" aria-label="Phần của dự án" data-testid="project-tabs">
 				<button
 					v-for="t in tabs"
 					:key="t.key"
@@ -331,7 +403,31 @@
 				</button>
 			</div>
 
-			<TaskProjectPhases v-if="tab === 'phases'" :project="project" :read-only="readOnly" @changed="load(true)" />
+			<TaskWorkspace
+				v-if="tab === 'tasks'"
+				ref="workspaceRef"
+				:key="`project:${project.id}`"
+				:base="workspaceBase"
+				:storage-key="`tasks-filters:project:${project.id}`"
+				board-kind="shared"
+				:reorder="isContributor"
+				:filter-defaults="PROJECT_FILTER_DEFAULTS"
+				:quick-create="quickCreate"
+				:show-project="false"
+				:realtime-project-id="project.id"
+				:read-only="readOnly"
+				:task-groups="projectScope.groups.value"
+				:sprints="project.useSprints ? projectScope.sprints.value : null"
+				:can-contribute="isContributor && !readOnly"
+				:wip-limits="project.wipLimits ?? null"
+				empty-title="Dự án chưa có việc nào"
+				empty-description="Tạo việc đầu tiên và giao cho thành viên, kèm hạn và điểm."
+				:empty-action="canCreateTask ? 'Tạo việc đầu tiên' : undefined"
+				@empty-action="showCreate = true"
+				@changed="onWorkspaceChanged"
+				@workflow-changed="projectScope.refreshCounts()"
+			/>
+			<TaskProjectPhases v-else-if="tab === 'phases'" :project="project" :read-only="readOnly" @changed="projectScope.reload()" />
 			<TaskSprintPlanner
 				v-else-if="tab === 'sprints'"
 				:project="project"
@@ -339,11 +435,11 @@
 				:can-plan="isContributor"
 				:can-manage="project.canManage"
 				:default-assignee-id="authStore.user?.id ?? null"
-				@changed="load(true)"
+				@changed="projectScope.reload()"
 			/>
 			<TaskProjectOverview v-else-if="tab === 'overview'" :project-id="project.id" @filter="applyFilter" />
 			<TaskProjectSettings v-else-if="tab === 'settings'" :project="project" :read-only="readOnly" @saved="onSaved" />
-			<TaskProjectMembers v-else :project="project" :read-only="readOnly" @changed="load(true)" />
+			<TaskProjectMembers v-else :project="project" :read-only="readOnly" @changed="projectScope.reload()" />
 
 			<TaskCreateModal v-if="showCreate" :project-id="project.id" @close="showCreate = false" @created="onCreated" />
 			<TaskProjectFormModal v-if="showEdit" :project="project" :categories="categories" @close="showEdit = false" @saved="onSaved" />
@@ -374,6 +470,7 @@
 				@close="confirmDelete = false; deleteBlocked = ''"
 			/>
 		</template>
+		<CommonAppModuleNotice v-else-if="!canUse('TASKS')" module="TASKS" />
 		<TaskActionDialogHost />
 	</div>
 </template>

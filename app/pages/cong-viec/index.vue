@@ -2,9 +2,8 @@
 	import TaskActionDialogHost from '~/components/modules/tasks/TaskActionDialogHost.vue';
 	import TaskCreateModal from '~/components/modules/tasks/TaskCreateModal.vue';
 	import TaskDeptSummary from '~/components/modules/tasks/TaskDeptSummary.vue';
-	import TaskEmptyState from '~/components/modules/tasks/TaskEmptyState.vue';
-	import TaskProjectStatusBadge from '~/components/modules/tasks/TaskProjectStatusBadge.vue';
 	import TaskScopeBar from '~/components/modules/tasks/TaskScopeBar.vue';
+	import TaskTopTabs from '~/components/modules/tasks/TaskTopTabs.vue';
 	import TaskWorkspace from '~/components/modules/tasks/TaskWorkspace.vue';
 	import { useAuthStore } from '~/stores/auth';
 	import { useApprovalStore } from '~/stores/approval';
@@ -12,23 +11,36 @@
 	import { useTasksService } from '~/services/tasks.service';
 	import { tasksBoardTour, tasksMyTour, tasksTimelineTour } from '~/tours/tasks';
 	import type { TaskFilterState } from '~/composables/useTaskFilters';
-	import type { TaskDetail, TaskListItem, TaskListQuery, TaskProject } from '~/types/tasks.types';
+	import type { TaskDetail, TaskListItem, TaskListQuery } from '~/types/tasks.types';
+	import { isPersonalScope, legacyProjectRedirect, type TaskPersonalScope } from '~/utils/task-nav';
 
 	/**
-	 * Trang Công việc: MỘT trang cho mọi việc, phạm vi là một lựa chọn chứ không phải một trang riêng.
+	 * Việc của tôi: thẻ đầu của trang Công việc (thẻ kia là Dự án, bridge tasks mục 22.2). Một trang cho mọi việc của riêng
+	 * người xem, phạm vi là một lựa chọn chứ không phải một trang riêng.
 	 *
-	 * Phạm vi trên đường dẫn (`scope`): Tôi làm (mặc định), Tôi giao, Tôi theo dõi, Phòng (trưởng phòng,
-	 * ADMIN, Giám đốc; `dept`), Dự án (`project=<mã>`). Phần thân luôn là `TaskWorkspace` nên phạm vi nào
-	 * cũng có đủ Danh sách, Bảng việc, Tiến độ, Lịch và cùng một thanh lọc; mặc định mở Bảng việc. Tôi làm
-	 * có thêm khối Chờ tôi nghiệm thu, Phòng có dải tóm tắt theo người, Dự án có dải thông tin dự án.
+	 * Phạm vi trên đường dẫn (`scope`): Tôi làm (mặc định), Tôi giao, Tôi theo dõi, Tôi nghiệm thu, Phòng (trưởng phòng,
+	 * ADMIN, Giám đốc; `dept`). Phần thân luôn là `TaskWorkspace` nên phạm vi nào cũng có đủ Danh sách, Bảng việc, Tiến
+	 * độ, Lịch và cùng một thanh lọc. Tôi làm có thêm khối Chờ tôi nghiệm thu, Phòng có dải tóm tắt theo người.
 	 *
-	 * Trước đây Việc của tôi, Việc của phòng và thẻ Việc của từng dự án là ba trang, nên đổi góc nhìn là
-	 * đổi trang và mất bộ lọc. Đường dẫn cũ vẫn dùng được: `/cong-viec/phong` chuyển sang `scope=dept`,
-	 * `?tab=assigned|watching` hiểu như `scope`.
+	 * Từ 23/12/2026 việc của một dự án nằm ở thẻ Việc của trang dự án (`/cong-viec/du-an/<mã>`), không còn là một phạm vi ở
+	 * đây. Middleware của trang:
+	 * - đường dẫn cũ `?scope=project&project=<mã>&…` chuyển sang trang dự án, giữ thanh lọc và khung việc;
+	 * - vào `/cong-viec` không kèm tham số (thanh bên, link trần) thì mở lại chỗ xem lần trước (`useTaskLastPlace`), trừ
+	 *   khi đang đứng ngay trên trang này (bấm Tôi làm cũng ra `/cong-viec` trần).
+	 * Đường dẫn cũ khác vẫn dùng được: `/cong-viec/phong` chuyển sang `scope=dept`, `?tab=assigned|watching` hiểu như `scope`.
 	 *
-	 * `assigneeIds=<id>` (thông báo `TASK_OFFBOARDING_OPEN` khi một người nghỉ việc còn việc đang mở) thì
-	 * trang hiện việc đang mở của người đó trong phạm vi người xem, để giao lại bằng nút Đổi người thực hiện.
+	 * `assigneeIds=<id>` (thông báo `TASK_OFFBOARDING_OPEN` khi một người nghỉ việc còn việc đang mở) thì trang hiện việc
+	 * đang mở của người đó trong phạm vi người xem, để giao lại bằng nút Đổi người thực hiện.
 	 */
+	definePageMeta({
+		middleware: (to, from) => {
+			const legacy = legacyProjectRedirect(to.query as Record<string, unknown>);
+			if (legacy) return navigateTo({ path: legacy.path, query: legacy.query as Record<string, string> }, { replace: true });
+			if (Object.keys(to.query).length || from.path === to.path) return;
+			const target = useTaskLastPlace().restoreTarget();
+			if (target) return navigateTo(target, { replace: true });
+		},
+	});
 	useHead({ title: 'Công việc' });
 
 	const route = useRoute();
@@ -38,15 +50,14 @@
 	const directoryStore = useDirectoryStore();
 	const service = useTasksService();
 	const panel = useTaskPanel();
-	const toast = useToast();
 	const { canUse, canWrite } = useModuleAccess();
 	const readOnly = computed(() => !canWrite('TASKS'));
 	const taskScope = useTaskScope();
-	const projectScope = useTaskProjectScope();
+	const lastPlace = useTaskLastPlace();
 	const myId = computed(() => authStore.user?.id ?? null);
 
 	// ─── Phạm vi ──────────────────────────────────────────────────────────────
-	type Scope = 'my' | 'assigned' | 'watching' | 'review' | 'dept' | 'project';
+	type Scope = TaskPersonalScope;
 
 	/** Id người nghỉ việc từ thông báo cảnh báo nghỉ việc (một id). */
 	const offboardId = computed<number | null>(() => {
@@ -55,23 +66,17 @@
 	});
 	const offboardName = ref('');
 
-	const projectCode = computed(() => String(route.query.project ?? '').trim());
 	const scope = computed<Scope>(() => {
 		// `tab` là tên cũ của ba ngăn cá nhân, còn trong đường dẫn của thông báo và trợ lý.
 		const raw = String(route.query.scope ?? route.query.tab ?? 'my');
-		if (raw === 'project') return projectCode.value ? 'project' : 'my';
 		// Quyền xem phòng chưa tải xong thì giữ phạm vi Phòng (phần thân chờ), khỏi nháy sang Tôi làm rồi về lại.
 		if (raw === 'dept') {
 			const pending = !taskScope.scope.value && !taskScope.failed.value;
 			return taskScope.hasDepartmentView.value || pending ? 'dept' : 'my';
 		}
-		return raw === 'assigned' || raw === 'watching' || raw === 'review' ? raw : 'my';
+		return isPersonalScope(raw) ? raw : 'my';
 	});
 
-	/**
-	 * Đổi phạm vi dựng lại đường dẫn từ đầu: bộ lọc của phạm vi cũ (người, hạn, nhóm việc…) không mang
-	 * sang, phạm vi mới dùng bộ lọc đã nhớ của chính nó.
-	 */
 	/**
 	 * Chế độ xem đang dùng lúc đổi phạm vi: phạm vi mới mở đúng chế độ đó thay vì chế độ nó nhớ lần trước.
 	 * Riêng Tôi nghiệm thu luôn mở theo chế độ nó nhớ (mặc định Danh sách, vì việc ở đó chỉ có một trạng
@@ -84,6 +89,10 @@
 		if (mode) carryMode.value = mode;
 	}
 
+	/**
+	 * Đổi phạm vi dựng lại đường dẫn từ đầu: bộ lọc của phạm vi cũ (người, hạn, nhóm việc…) không mang
+	 * sang, phạm vi mới dùng bộ lọc đã nhớ của chính nó.
+	 */
 	function setScope(next: Scope, extra: Record<string, string> = {}) {
 		rememberMode();
 		const query: Record<string, string> = {};
@@ -91,11 +100,6 @@
 		if (next === 'dept' && route.query.dept) query.dept = String(route.query.dept);
 		Object.assign(query, extra);
 		return router.replace({ query });
-	}
-
-	function pickProject(v: string | number | undefined) {
-		if (v) setScope('project', { project: String(v) });
-		else setScope('my');
 	}
 
 	// ─── Phòng ────────────────────────────────────────────────────────────────
@@ -120,36 +124,15 @@
 	}
 	const summaryRef = ref<InstanceType<typeof TaskDeptSummary> | null>(null);
 
-	// ─── Dự án ────────────────────────────────────────────────────────────────
-	const projects = ref<TaskProject[]>([]);
-	async function loadProjects() {
-		try {
-			projects.value = (await service.listProjects({ limit: 100 })).data;
-		} catch {
-			projects.value = [];
-		}
-	}
-	const projectOptions = computed(() =>
-		projects.value.map(p => ({
-			value: p.code,
-			label: `${p.code} · ${p.name}${p.status !== 'ACTIVE' ? ` (${p.statusLabel.toLowerCase()})` : ''}`,
-		})),
-	);
+	// Nhớ chỗ đang xem để lần sau vào Công việc mở lại đúng phạm vi này (người xem việc của người nghỉ việc thì không nhớ).
+	// Chỉ nhớ khi còn đứng ở trang này: lúc chuyển sang trang khác, trang còn sống thêm một nhịp với query của trang mới.
 	watch(
-		() => (scope.value === 'project' ? projectCode.value : ''),
-		code => {
-			if (code) projectScope.load(code);
-			else projectScope.clear();
+		() => [scope.value, selectedDept.value, offboardId.value, route.path] as const,
+		([s, dept, offboard, path]) => {
+			if (path === '/cong-viec' && !offboard && canUse('TASKS')) lastPlace.rememberMy(s, s === 'dept' ? dept : null);
 		},
 		{ immediate: true },
 	);
-	const project = projectScope.project;
-	const counts = computed(() => project.value?.taskCounts);
-	/** Giai đoạn đang lọc (`taskGroup` trên đường dẫn), để đường dẫn trên dải dự án ghi tới giai đoạn đó. */
-	const currentPhase = computed(() => {
-		const id = Number(route.query.taskGroup ?? 0);
-		return id ? (projectScope.groups.value.find(g => g.id === id) ?? null) : null;
-	});
 
 	// ─── Phần thân: TaskWorkspace theo phạm vi ────────────────────────────────
 	const OPEN = 'TODO,IN_PROGRESS,IN_REVIEW';
@@ -164,13 +147,12 @@
 		reorder: boolean;
 		filterDefaults: Partial<TaskFilterState>;
 		quickCreate: { projectId?: number | null; defaultAssigneeId?: number | null } | null;
-		showProject: boolean;
 		emptyTitle: string;
 		emptyDescription: string;
 		emptyAction?: string;
 	}
 
-	/** `null`: phạm vi chưa sẵn sàng (phòng, dự án đang tải hay không mở được). */
+	/** `null`: phạm vi chưa sẵn sàng (phòng đang tải). */
 	const workspace = computed<WorkspaceConfig | null>(() => {
 		if (offboardId.value) {
 			return {
@@ -181,7 +163,6 @@
 				reorder: false,
 				filterDefaults: { mode: 'list', status: OPEN, assignee: String(offboardId.value) },
 				quickCreate: null,
-				showProject: true,
 				emptyTitle: 'Không còn việc đang mở nào',
 				emptyDescription: 'Mọi việc của người này đã được giao lại hoặc đã xong.',
 			};
@@ -196,7 +177,6 @@
 					reorder: false,
 					filterDefaults: PERSONAL_DEFAULTS,
 					quickCreate: { defaultAssigneeId: null },
-					showProject: true,
 					emptyTitle: 'Bạn chưa giao việc cho ai',
 					emptyDescription: 'Việc bạn giao cho người khác sẽ hiện ở đây để theo dõi tiến độ.',
 					emptyAction: 'Giao việc đầu tiên',
@@ -210,7 +190,6 @@
 					reorder: false,
 					filterDefaults: PERSONAL_DEFAULTS,
 					quickCreate: null,
-					showProject: true,
 					emptyTitle: 'Bạn chưa theo dõi việc nào',
 					emptyDescription: 'Mở một việc rồi bấm Theo dõi việc này để thấy nó ở đây.',
 				};
@@ -223,7 +202,6 @@
 					reorder: false,
 					filterDefaults: { mode: 'list' },
 					quickCreate: null,
-					showProject: true,
 					emptyTitle: 'Không có việc nào chờ bạn nghiệm thu',
 					emptyDescription: 'Khi người làm báo xong một việc bạn là người nghiệm thu, việc sẽ hiện ở đây.',
 				};
@@ -237,27 +215,9 @@
 					reorder: false,
 					filterDefaults: { mode: 'board' },
 					quickCreate: null,
-					showProject: true,
 					emptyTitle: 'Phòng chưa có việc nào',
 					emptyDescription: 'Khi người trong phòng được giao việc, việc sẽ hiện ở đây.',
 				};
-			case 'project': {
-				const p = project.value;
-				if (!p) return null;
-				return {
-					key: `project:${p.id}`,
-					base: { view: 'project', projectId: p.id },
-					storageKey: `tasks-filters:project:${p.id}`,
-					boardKind: 'shared',
-					reorder: projectScope.isContributor.value,
-					filterDefaults: { mode: 'board' },
-					quickCreate: projectScope.canCreateTask.value ? { projectId: p.id, defaultAssigneeId: myId.value } : null,
-					showProject: false,
-					emptyTitle: 'Dự án chưa có việc nào',
-					emptyDescription: 'Tạo việc đầu tiên và giao cho thành viên, kèm hạn và điểm.',
-					emptyAction: projectScope.canCreateTask.value ? 'Tạo việc đầu tiên' : undefined,
-				};
-			}
 			default:
 				return {
 					key: 'my',
@@ -267,9 +227,9 @@
 					reorder: true,
 					filterDefaults: PERSONAL_DEFAULTS,
 					quickCreate: { defaultAssigneeId: myId.value },
-					showProject: true,
 					emptyTitle: 'Chưa có việc nào được giao cho bạn',
-					emptyDescription: 'Khi có người giao việc, việc sẽ hiện ở đây. Bạn cũng tự tạo việc cho mình được.',
+					emptyDescription:
+						'Khi có người giao việc, việc sẽ hiện ở đây. Bạn cũng tự tạo việc cho mình được. Việc của cả dự án nằm ở thẻ Dự án.',
 					emptyAction: 'Tạo việc',
 				};
 		}
@@ -278,7 +238,6 @@
 
 	function onWorkspaceChanged() {
 		if (scope.value === 'dept') summaryRef.value?.reload();
-		if (scope.value === 'project') projectScope.refreshCounts();
 		loadReview();
 		approvalStore.fetchCounts();
 	}
@@ -326,7 +285,6 @@
 		if (!canUse('TASKS')) return;
 		if (route.query.create === '1') showCreate.value = true;
 		loadReview();
-		loadProjects();
 		approvalStore.fetchCounts();
 		await taskScope.load();
 		if (taskScope.scope.value?.seesAllTasks) await directoryStore.load().catch(() => {});
@@ -359,8 +317,7 @@
 
 	// ─── Tạo việc ─────────────────────────────────────────────────────────────
 	const showCreate = ref(false);
-	const createProjectId = computed(() => (scope.value === 'project' ? (project.value?.id ?? null) : null));
-	const canCreate = computed(() => !readOnly.value && (scope.value !== 'project' || projectScope.canCreateTask.value));
+	const canCreate = computed(() => !readOnly.value);
 
 	/**
 	 * Giao cho người khác từ Tôi làm thì sang Tôi giao, nơi việc đó nằm; các phạm vi khác ở lại và tải lại.
@@ -401,13 +358,10 @@
 		() => tasksBoardTour({ showBoard: () => showMode('board') }),
 		() => canUse('TASKS'),
 	);
+	// Nối việc phải chờ chỉ có ở thẻ Việc của một dự án (trang dự án đăng ký cùng tour).
 	usePageTour(
 		'tasks-timeline',
-		() =>
-			tasksTimelineTour({
-				showTimeline: () => showMode('timeline'),
-				canLink: () => scope.value === 'project' && projectScope.isContributor.value,
-			}),
+		() => tasksTimelineTour({ showTimeline: () => showMode('timeline'), canLink: () => false }),
 		() => canUse('TASKS'),
 	);
 
@@ -417,8 +371,6 @@
 		showDept: taskScope.hasDepartmentView.value,
 		deptOptions: deptOptions.value,
 		selectedDept: selectedDept.value,
-		projectOptions: projectOptions.value,
-		projectCode: projectCode.value,
 		reviewCount: reviewTotal.value,
 	}));
 </script>
@@ -427,22 +379,18 @@
 	<!-- Màn rộng không chừa đáy: Bảng việc cao vừa khung, chừa thêm thì trang lại cuộn được dưới bảng. -->
 	<div class="space-y-3 pb-24 sm:pb-0">
 		<!--
-			Hàng 1 tiêu đề và Tạo việc. Bên dưới, TaskWorkspace dựng hàng chọn cách xem rồi hàng phạm vi, tìm,
-			lọc; khối riêng của phạm vi (nghiệm thu, tóm tắt phòng, dự án) nằm ngay dưới hàng lọc.
+			Hàng 1 tiêu đề, hai thẻ Việc của tôi | Dự án và Tạo việc. Bên dưới, TaskWorkspace dựng hàng chọn cách xem rồi hàng
+			phạm vi, tìm, lọc; khối riêng của phạm vi (nghiệm thu, tóm tắt phòng) nằm ngay dưới hàng lọc.
 		-->
-		<div class="flex items-center gap-3">
-			<h1 class="text-xl font-bold text-gray-900 dark:text-white">Công việc</h1>
-			<CommonAppButton
-				v-if="canCreate"
-				class="ml-auto"
-				size="sm"
-				data-tour="task-create"
-				data-testid="task-create-open"
-				@click="showCreate = true"
-			>
+		<UiPageHeader
+			title="Công việc"
+			description="Việc của tôi gom mọi việc của riêng bạn: việc bạn làm, bạn giao, bạn theo dõi, chờ bạn nghiệm thu và việc của phòng bạn. Việc của cả một dự án nằm ở thẻ Dự án."
+		>
+			<template #after-title><TaskTopTabs active="mine" /></template>
+			<CommonAppButton v-if="canCreate && canUse('TASKS')" size="sm" data-tour="task-create" data-testid="task-create-open" @click="showCreate = true">
 				<Icon name="heroicons:plus" class="mr-1 h-4 w-4" />Tạo việc
 			</CommonAppButton>
-		</div>
+		</UiPageHeader>
 
 		<CommonAppModuleNotice module="TASKS" />
 
@@ -457,8 +405,8 @@
 				Người này đã nghỉ việc. Bạn giao lại từng việc cho người khác bằng nút Đổi người thực hiện trong menu ba chấm
 				hoặc khung chi tiết. Hệ thống không tự chuyển việc.
 			</p>
-			<NuxtLink to="/cong-viec" class="mt-1 inline-block font-medium text-brand-700 hover:underline dark:text-brand-300"
-				>Về Công việc</NuxtLink
+			<NuxtLink to="/cong-viec?scope=my" class="mt-1 inline-block font-medium text-brand-700 hover:underline dark:text-brand-300"
+				>Về Việc của tôi</NuxtLink
 			>
 		</section>
 
@@ -473,28 +421,16 @@
 			:filter-defaults="workspace.filterDefaults"
 			:initial-mode="scope === 'review' ? null : carryMode"
 			:quick-create="readOnly ? null : workspace.quickCreate"
-			:show-project="workspace.showProject"
-			:realtime-project-id="scope === 'project' ? (project?.id ?? null) : null"
+			:show-project="true"
 			:read-only="readOnly"
-			:task-groups="scope === 'project' ? projectScope.groups.value : []"
-			:sprints="scope === 'project' && project?.useSprints ? projectScope.sprints.value : null"
-			:can-contribute="scope === 'project' && projectScope.isContributor.value && !readOnly"
-			:wip-limits="scope === 'project' ? (project?.wipLimits ?? null) : null"
 			:empty-title="workspace.emptyTitle"
 			:empty-description="workspace.emptyDescription"
 			:empty-action="workspace.emptyAction"
 			@empty-action="onEmptyAction"
 			@changed="onWorkspaceChanged"
-			@workflow-changed="projectScope.refreshCounts()"
 		>
 			<template #filters-start>
-				<TaskScopeBar
-					v-if="!offboardId"
-					v-bind="scopeBar"
-					@scope="s => setScope(s)"
-					@dept="setDept"
-					@project="pickProject"
-				/>
+				<TaskScopeBar v-if="!offboardId" v-bind="scopeBar" @scope="s => setScope(s)" @dept="setDept" />
 			</template>
 
 			<template #before-content>
@@ -545,87 +481,16 @@
 					:active-overdue="route.query.due === 'overdue'"
 					@pick="onPickPerson"
 				/>
-
-				<!-- Dự án: đường dẫn Dự án › dự án › giai đoạn đang lọc, tiến độ; phần quản lý ở trang dự án -->
-				<div
-					v-if="scope === 'project' && project && !offboardId"
-					class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-					data-testid="task-project-bar"
-				>
-					<nav class="flex min-w-0 items-center gap-1.5" aria-label="Đường dẫn">
-						<NuxtLink to="/cong-viec/du-an" class="text-gray-500 hover:text-brand-700 dark:text-gray-400 dark:hover:text-brand-300">Dự án</NuxtLink>
-						<Icon name="heroicons:chevron-right" class="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />
-						<NuxtLink
-							:to="`/cong-viec/du-an/${project.code}?tab=phases`"
-							class="flex min-w-0 items-center gap-1.5 hover:text-brand-700 dark:hover:text-brand-300"
-							:title="`Giai đoạn, tổng quan, thành viên của ${project.name}`"
-						>
-							<span class="rounded bg-brand-50 px-1.5 py-0.5 text-xs font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
-								{{ project.code }}
-							</span>
-							<span class="truncate font-semibold text-gray-900 dark:text-white">{{ project.name }}</span>
-						</NuxtLink>
-						<template v-if="currentPhase">
-							<Icon name="heroicons:chevron-right" class="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden="true" />
-							<span class="truncate font-medium text-gray-800 dark:text-gray-100" data-testid="task-project-phase">{{ currentPhase.name }}</span>
-							<span class="text-xs text-gray-500 dark:text-gray-400">{{ currentPhase.percent }}%</span>
-						</template>
-					</nav>
-					<TaskProjectStatusBadge v-if="project.status !== 'ACTIVE' || project.overdue" :project="project" />
-					<span v-if="!currentPhase" class="flex items-center gap-1.5" :title="`${project.progress.taskDone}/${project.progress.taskTotal} việc xong`">
-						<span class="h-1.5 w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-							<span class="block h-full rounded-full bg-brand-500" :style="{ width: `${project.progress.percent}%` }" />
-						</span>
-						<span class="text-xs font-semibold tabular-nums text-gray-700 dark:text-gray-200">{{ project.progress.percent }}%</span>
-					</span>
-					<span v-if="project.viaDepartment" class="text-xs">Bạn xem với tư cách trưởng phòng, chỉ xem được</span>
-					<span v-else-if="project.myRole === 'VIEWER'" class="text-xs">Bạn là người xem, chỉ xem được</span>
-					<span v-if="counts" class="text-xs">
-						{{ counts.TODO }} chưa làm · {{ counts.IN_PROGRESS }} đang làm · {{ counts.IN_REVIEW }} chờ nghiệm thu ·
-						{{ counts.DONE }} hoàn thành
-					</span>
-					<span class="ml-auto flex flex-wrap items-center gap-3">
-						<NuxtLink
-							v-if="project.useSprints"
-							:to="`/cong-viec/du-an/${project.code}?tab=sprints`"
-							class="font-medium text-brand-700 hover:underline dark:text-brand-300"
-						>
-							Xếp việc vào đợt
-						</NuxtLink>
-						<NuxtLink
-							:to="`/cong-viec/du-an/${project.code}?tab=phases`"
-							class="font-medium text-brand-700 hover:underline dark:text-brand-300"
-						>
-							Giai đoạn, tổng quan, thành viên
-						</NuxtLink>
-					</span>
-				</div>
 			</template>
 		</TaskWorkspace>
 
-		<!-- Phần thân chưa sẵn sàng (phòng, dự án đang tải hay không mở được): thanh phạm vi đứng riêng -->
+		<!-- Phần thân chưa sẵn sàng (phòng đang tải): thanh phạm vi đứng riêng -->
 		<template v-else-if="canUse('TASKS') && !offboardId">
-			<TaskScopeBar v-bind="scopeBar" @scope="s => setScope(s)" @dept="setDept" @project="pickProject" />
-			<TaskEmptyState
-				v-if="scope === 'project' && projectScope.notFound.value"
-				kind="filtered"
-				:title="`Không mở được dự án ${projectCode}`"
-				description="Dự án không có, hoặc bạn không là thành viên. Bạn hỏi quản lý dự án để được thêm vào."
-				action-label="Về Tôi làm"
-				@action="setScope('my')"
-			/>
-			<TaskEmptyState
-				v-else-if="scope === 'project' && projectScope.error.value"
-				kind="error"
-				title="Chưa tải được dự án"
-				:description="projectScope.error.value"
-				action-label="Thử lại"
-				@action="projectScope.load(projectCode)"
-			/>
-			<div v-else class="h-40 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" aria-busy="true" />
+			<TaskScopeBar v-bind="scopeBar" @scope="s => setScope(s)" @dept="setDept" />
+			<div class="h-40 animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" aria-busy="true" />
 		</template>
 
-		<TaskCreateModal v-if="showCreate" :project-id="createProjectId" @close="showCreate = false" @created="onCreated" />
+		<TaskCreateModal v-if="showCreate" :project-id="null" @close="showCreate = false" @created="onCreated" />
 		<TaskActionDialogHost />
 	</div>
 </template>

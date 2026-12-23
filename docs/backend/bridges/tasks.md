@@ -991,7 +991,7 @@ nơi chặn quyền. Quy ước chung:
 | Tham số | Giá trị | Ghi chú |
 |---|---|---|
 | `task` | số hiệu việc (`HQ-1`, `CV-3`) | Có thì khung bên phải mở việc đó, trên mọi màn có danh sách việc. Mở khung là một bước Quay lại mới; đang mở mà chọn việc khác thì thay tại chỗ. X hoặc Esc: nếu khung do bấm mở thì lùi một bước, vào thẳng từ đường dẫn thì bỏ `task` tại chỗ |
-| `activity` | `all`, `history` | Thẻ Hoạt động trong khung và trang đầy đủ. Mặc định Bình luận. Đóng khung hay đổi việc thì bỏ |
+| `activity` | `all`, `history` | Thẻ Hoạt động trong khung và trang đầy đủ. Mặc định Bình luận. Đóng khung hay đổi việc thì bỏ. **Web hiện chưa đọc tham số này** (từ commit nhan-su 59989a2): tải lại trang thì về Bình luận; chờ quyết làm lại hay bỏ |
 
 Web gọi `GET /tasks/:idOrCode` với số hiệu đã `encodeURIComponent`. Người không xem được việc thấy câu "Bạn không xem được việc
 này" trong khung, danh sách của họ vẫn hiện bình thường. Trang đầy đủ `/cong-viec/<số hiệu>` (thông báo, nút Mở trang đầy đủ)
@@ -999,16 +999,22 @@ nhận cùng `activity`; từ trang đầy đủ bấm Quay lại thì về đú
 
 ### 22.2 Theo màn
 
+**Bố cục từ 23/12/2026.** Thanh bên chỉ còn một mục **Công việc** (bỏ mục Dự án). Trang Công việc có hai thẻ trên cùng:
+**Việc của tôi** (`/cong-viec`) và **Dự án** (`/cong-viec/du-an`). Mở một dự án (`/cong-viec/du-an/<mã>`) thì việc của dự án
+(Bảng, Danh sách, Tiến độ, Lịch) nằm ngay trong trang dự án ở thẻ **Việc** (thẻ mặc định), cạnh Giai đoạn, Đợt, Tổng quan,
+Thành viên, Cài đặt; không còn nhảy sang trang khác. Vào `/cong-viec` không kèm tham số thì web mở lại chỗ đang xem lần trước
+(Việc của tôi hay một dự án), nhớ trong trình duyệt theo người và công ty. Mọi đường dẫn cũ vẫn mở đúng chỗ.
+
 | Màn | Tham số (mặc định) |
 |---|---|
-| Việc của tôi `/cong-viec` | `tab` = `assigned` \| `watching` (Tôi làm); `mode` = `board` (Danh sách); `q`; `cancelled=1`; `task`, `activity` |
-| Danh sách dự án `/cong-viec/du-an` | `status` = `CLOSED` \| `all` (Đang chạy); `q` |
-| Dự án `/cong-viec/du-an/<mã>` | `tab` = `sprints` \| `overview` \| `members` \| `settings` (Việc; đổi thẻ thì bỏ `task`, `activity`); thanh lọc 22.3; `closed=1` (thẻ Việc chờ xếp và Đợt, mở danh sách đợt đã đóng); `task`, `activity` |
-| Việc của phòng `/cong-viec/phong` | `dept` (phòng đầu tiên người xem được chọn: phòng mình làm trưởng, hoặc mọi phòng nếu xem được mọi việc; id phòng ngoài danh sách đó bị bỏ qua); thanh lọc 22.3; `task`, `activity` |
+| Việc của tôi `/cong-viec` | `scope` = `assigned` \| `watching` \| `review` \| `dept` (Tôi làm; `dept` kèm `dept=<id>`); thanh lọc 22.3; `task`, `activity`. Đường dẫn cũ `scope=project&project=<mã>` chuyển sang `/cong-viec/du-an/<mã>` giữ thanh lọc; `tab=assigned\|watching` hiểu như `scope` |
+| Danh sách dự án `/cong-viec/du-an` (thẻ Dự án) | `status` = `ACTIVE` \| `ON_HOLD` \| `CLOSED` \| `OVERDUE` (tất cả); `category`; `manager`; `q` |
+| Dự án `/cong-viec/du-an/<mã>` | `tab` = `phases` \| `sprints` \| `overview` \| `members` \| `settings` (Việc; đổi thẻ thì bỏ `task`, `activity`); thẻ Việc nhận thanh lọc 22.3 (bấm một giai đoạn ở thẻ Giai đoạn thì sang thẻ Việc kèm `taskGroup`); `closed=1` (thẻ Việc chờ xếp và Đợt, mở danh sách đợt đã đóng); `task`, `activity`. `tab=tasks` cũ hiểu như thẻ Việc |
+| Việc của phòng `/cong-viec/phong` | Chuyển sang `/cong-viec?scope=dept` (đường dẫn cũ) |
 | Việc định kỳ `/cong-viec/dinh-ky` | `status` = `paused` \| `all` (đang chạy); `id` (khung quy tắc); `task` (khung việc nằm trên khung quy tắc, Esc đóng khung việc trước) |
 | Báo cáo `/cong-viec/bao-cao` | `tab` = `overdue` (Tiến độ); `from`, `to` (`YYYY-MM-DD`, tháng này); `dept`; `project`; `task` |
 
-### 22.3 Thanh lọc dùng chung (dự án, Việc của phòng)
+### 22.3 Thanh lọc dùng chung (Việc của tôi, thẻ Việc của dự án)
 
 | Tham số | Giá trị (mặc định) |
 |---|---|
@@ -1042,6 +1048,14 @@ Mobile không dùng các tham số này. Đường dẫn web gửi qua chat, n�
 6. F5 giữ khung ở Việc của tôi (Danh sách, Bảng việc), Việc của phòng, Lịch, Tiến độ, Việc chờ xếp và Đợt, Việc định kỳ, Báo cáo.
 7. Tiến độ: Tuần, lùi một kỳ, tắt Theo nhóm việc, F5 và gửi đường dẫn đều giữ; danh sách dự án lọc và tìm giữ; thẻ Lịch sử giữ.
 8. Màn 390 điểm ảnh: khung chiếm toàn màn, F5 giữ, Quay lại đóng.
+9. Bố cục gộp (23/12/2026): thanh bên chỉ còn mục Công việc, sáng ở mọi trang dự án; hai thẻ Việc của tôi, Dự án; lần đầu vào
+   Công việc mở Việc của tôi, đã xem dự án CMS thì lần sau mở lại CMS, đổi công ty không mở nhầm dự án công ty kia.
+10. Mở dự án: thẻ Việc mặc định có Bảng, Danh sách, Tiến độ, Lịch, thanh lọc, Tạo việc, kéo thẻ; đổi sang Giai đoạn, Đợt,
+    Tổng quan, Thành viên, Cài đặt không rời trang; bấm một giai đoạn thì sang thẻ Việc đã lọc giai đoạn đó.
+11. Đường dẫn cũ `/cong-viec?scope=project&project=<mã>`, `/cong-viec/du-an/<mã>?tab=tasks`, link trong thông báo và của trợ lý
+    AI mở đúng trang mới; mở một việc rồi Quay lại về đúng thẻ và bộ lọc.
+12. Vai: nhân viên không thuộc dự án nào thấy thẻ Dự án rỗng có câu giải thích; thành viên thường không thấy Cài đặt; người
+    xem chỉ xem; module chỉ xem ẩn mọi nút ghi. Màn 390 điểm ảnh: thẻ cuộn ngang, không tràn.
 
 
 ---
@@ -1386,6 +1400,9 @@ mục 22. Phần này là hợp đồng cho web (mobile không có màn này).
    `errorMessage`.
 3. Màn đối chiếu: ghép từng trạng thái Jira sang trạng thái HRM, ghép từng người Jira sang nhân viên, chọn quản lý dự án, đặt
    tiền tố tiêu đề cho từng loại issue, công tắc tạm dừng nhắc hạn (mặc định bật), sửa tên dự án nếu muốn.
+
+Dự án tạo từ lượt nhập có `description` là HTML một đoạn (`<p>Nhập từ Jira project … </p>`); mô tả việc, bình luận cũng là HTML.
+Chỗ hiện mô tả dự án dạng chữ (ô ⓘ) thì bóc thẻ, chỗ hiện HTML thì lọc bằng DOMPurify như mô tả việc.
 4. Bấm xác nhận → `POST /v1/task-jira-imports/:id/confirm`, trả **202**, lượt nhập ở `IMPORTING`. Web hỏi lại 2 giây một lần
    tới `DONE` (có `project.code` để mở `/cong-viec/du-an/{mã}`) hoặc `FAILED`.
 
@@ -1452,9 +1469,10 @@ dự án được (2–6 ký tự, bắt đầu bằng chữ, khác `CV`). `emai
 ### 35.4 Gợi ý ghép và xác nhận
 
 **Gợi ý trạng thái** theo tên, không phân biệt hoa thường: Open, To Do → Chưa làm; PENDING → Tạm dừng; In Progress → Đang
-làm; Reopen, Reopened → Làm lại; Ready for test, Ready to test → Chờ test; Testing → Đang test; Ready to release, Ready for
-Release → Chờ phát hành; Released → Đã phát hành; Done → Hoàn thành; Cancel, Closed → Đã huỷ. Tên khác thì theo nhóm trạng thái
-của Jira: `new` → Chưa làm, `indeterminate` → Đang làm, `done` → Hoàn thành.
+làm; Reopen, Reopened → Làm lại; Ready for test, Ready to test, Testing → Chờ test; Ready to release, Ready for Release,
+Released, Done → Hoàn thành; Cancel, Closed → Đã huỷ. Tên khác thì theo nhóm trạng thái của Jira: `new` → Chưa làm,
+`indeterminate` → Đang làm, `done` → Hoàn thành. Quy trình "Phát triển phần mềm" có 7 trạng thái (rút gọn 23/12/2026: bỏ Đang
+test, Chờ phát hành, Đã phát hành); `summary.workflow.statuses` là danh sách đích để ghép.
 
 **Gợi ý người**: so họ tên bỏ dấu, không phân biệt hoa thường với mọi nhân viên (kể cả đã nghỉ); chỉ gợi khi khớp đúng một người.
 Ô chọn người dùng danh sách nhân viên có cả người đã nghỉ việc (người đã nghỉ vẫn ghép được). Quản lý dự án phải đang làm việc.
