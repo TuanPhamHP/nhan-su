@@ -60,10 +60,13 @@
 		OVERDUE: 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-900/30 dark:text-rose-300 dark:ring-rose-800',
 	};
 
-	/** Thẻ Việc của chính trang dự án, lọc sẵn giai đoạn (bridge mục 22.2); Quay lại về thẻ Giai đoạn. */
+	/**
+	 * Thẻ Việc của chính trang dự án, lọc sẵn giai đoạn (bridge mục 22.2, 37.5); Quay lại về thẻ Giai đoạn. Ghi thẳng
+	 * `tab=tasks` để middleware của trang khỏi chuyển hướng (chuyển hướng thay bước lịch sử, Quay lại sẽ mất thẻ Giai đoạn).
+	 */
 	const tasksLink = (g: TaskGroup) => ({
 		path: `/cong-viec/du-an/${props.project.code}`,
-		query: { taskGroup: String(g.id) },
+		query: { tab: 'tasks', taskGroup: String(g.id) },
 	});
 	const range = (g: TaskGroup) => (g.startDate || g.endDate ? `${shortDate(g.startDate, today)} → ${shortDate(g.endDate, today)}` : '—');
 

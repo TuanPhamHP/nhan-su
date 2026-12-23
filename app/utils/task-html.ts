@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { linkifyHtml } from './task-linkify';
 
 /**
  * Lọc HTML bình luận và mô tả việc trước khi `v-html`.
@@ -56,6 +57,7 @@ export function sanitizeTaskComment(html: string | null | undefined): string {
 	return html ? purifier.sanitize(html, COMMENT_CONFIG) : '';
 }
 
+/** Lọc trước, rồi mới đổi link trần thành link (bridge 37.4) trên HTML đã lọc. */
 export function sanitizeTaskDescription(html: string | null | undefined): string {
-	return html ? purifier.sanitize(html, DESCRIPTION_CONFIG) : '';
+	return html ? linkifyHtml(purifier.sanitize(html, DESCRIPTION_CONFIG)) : '';
 }

@@ -18,16 +18,17 @@
 	import { tasksBoardTour, tasksSprintTour, tasksTimelineTour } from '~/tours/tasks';
 	import type { TaskFilterState } from '~/composables/useTaskFilters';
 	import type { TaskDetail, TaskProjectDetail } from '~/types/tasks.types';
-	import { projectTabOf, type TaskProjectTab } from '~/utils/task-nav';
+	import { normalizeProjectQuery, projectTabOf, type TaskProjectTab } from '~/utils/task-nav';
 	import { shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
 
 	/**
-	 * UI-04 Một dự án, thuộc thẻ Dự án của trang Công việc (bridge tasks mục 22.2, 23/12/2026). Thẻ **Việc** là thẻ mặc định:
-	 * Bảng việc, Danh sách, Tiến độ, Lịch của dự án (hàng chế độ xem ghi "Bảng và danh sách | Tiến độ | Lịch" để không lặp chữ
-	 * "Việc" của thẻ), thanh lọc 22.3, Tạo việc, kéo thẻ, khung chi tiết việc (`task`, `activity`). Sau
-	 * đó là Giai đoạn, Việc chờ xếp và Đợt (khi dự án bật đợt), Tổng quan, Thành viên, Cài đặt (quản lý dự án). Đổi thẻ
-	 * không rời trang (`tab` trên đường dẫn, Việc không ghi; `tab=tasks` cũ hiểu là Việc). Bấm một giai đoạn ở thẻ Giai
-	 * đoạn thì sang thẻ Việc lọc sẵn giai đoạn đó (`taskGroup`).
+	 * UI-04 Một dự án, thuộc thẻ Dự án của trang Công việc (bridge tasks mục 22.2, 37.5). Thẻ **Giai đoạn** đứng đầu và là thẻ
+	 * mặc định (bấm một dự án ở danh sách là vào đây). Sau đó là **Việc**: Bảng việc, Danh sách, Tiến độ, Lịch của dự án (hàng
+	 * chế độ xem ghi "Bảng và danh sách | Tiến độ | Lịch" để không lặp chữ "Việc" của thẻ), thanh lọc 22.3, Tạo việc, kéo
+	 * thẻ, khung chi tiết việc (`task`, `activity`); rồi Việc chờ xếp và Đợt (khi dự án bật đợt), Tổng quan, Thành viên, Cài
+	 * đặt (quản lý dự án). Đổi thẻ không rời trang (`tab` trên đường dẫn, Giai đoạn không ghi, Việc ghi `tab=tasks`; `tab=phases`
+	 * cũ hiểu là Giai đoạn). Thiếu `tab` mà có khung việc hay thanh lọc (thông báo, trợ lý AI, đường dẫn cũ) thì là thẻ Việc,
+	 * middleware ghi thêm `tab=tasks`. Bấm một giai đoạn ở thẻ Giai đoạn thì sang thẻ Việc lọc sẵn giai đoạn đó (`taskGroup`).
 	 *
 	 * Trước 23/12/2026 thẻ Việc chuyển sang trang Công việc phạm vi dự án (`/cong-viec?scope=project&project=HQ`); đường
 	 * dẫn đó nay chuyển ngược về đây (middleware của `/cong-viec`), giữ thanh lọc. Web không nhớ dự án vừa xem: mục Công việc
@@ -40,9 +41,9 @@
 	 */
 	definePageMeta({
 		middleware: to => {
-			if (to.query.tab !== 'tasks') return;
-			const { tab: _tab, ...rest } = to.query;
-			return navigateTo({ path: to.path, query: rest, hash: to.hash }, { replace: true });
+			const query = normalizeProjectQuery(to.query as Record<string, unknown>);
+			if (!query) return;
+			return navigateTo({ path: to.path, query: query as Record<string, string>, hash: to.hash }, { replace: true });
 		},
 	});
 
@@ -79,7 +80,7 @@
 
 	// ─── Thẻ ────────────────────────────────────────────────────────────────
 	const tab = computed<TaskProjectTab>(() =>
-		projectTabOf(route.query.tab, {
+		projectTabOf(route.query as Record<string, unknown>, {
 			useSprints: !!project.value?.useSprints,
 			canSettings: !!project.value?.canManage && !readOnly.value,
 		}),
@@ -87,17 +88,17 @@
 
 	/**
 	 * Đổi thẻ thay đường dẫn tại chỗ. Thanh lọc, khung việc (`task`, `activity`) và `closed` thuộc thẻ cũ nên bỏ; quay lại
-	 * thẻ Việc thì thanh lọc lấy lại bản nhớ của dự án trong trình duyệt.
+	 * thẻ Việc thì thanh lọc lấy lại bản nhớ của dự án trong trình duyệt. Giai đoạn là mặc định nên không ghi `tab`.
 	 */
 	function setTab(t: TaskProjectTab) {
 		if (t === tab.value) return;
-		router.replace({ query: t === 'tasks' ? {} : { tab: t } });
+		router.replace({ query: t === 'phases' ? {} : { tab: t } });
 	}
 	const tabs = computed(() => {
 		const p = project.value;
 		const list: Array<{ key: TaskProjectTab; label: string }> = [
-			{ key: 'tasks', label: 'Việc' },
 			{ key: 'phases', label: 'Giai đoạn' },
+			{ key: 'tasks', label: 'Việc' },
 		];
 		if (p?.useSprints) list.push({ key: 'sprints', label: 'Việc chờ xếp và Đợt' });
 		list.push({ key: 'overview', label: 'Tổng quan' });
@@ -108,7 +109,7 @@
 
 	/** Bấm một ô trên Tổng quan: sang thẻ Việc, Danh sách, đã lọc sẵn. Quay lại về Tổng quan. */
 	function applyFilter(patch: Record<string, string>) {
-		router.push({ query: { mode: 'list', ...patch } });
+		router.push({ query: { tab: 'tasks', mode: 'list', ...patch } });
 	}
 
 	const isAdmin = computed(() => authStore.user?.role === 'ADMIN');
@@ -136,7 +137,7 @@
 			workspaceRef.value?.reload();
 			panel.open(t.code);
 		} else if (tab.value === 'sprints') panel.open(t.code);
-		else await router.push({ query: { task: t.code } });
+		else await router.push({ query: { tab: 'tasks', task: t.code } });
 		projectScope.reload();
 	}
 
@@ -238,7 +239,7 @@
 	// danh sách Dự án (bấm mở một dự án) rồi chạy tiếp ở thẻ Việc chờ xếp và Đợt.
 	function showMode(mode: TaskFilterState['mode']) {
 		if (tab.value === 'tasks' && workspaceRef.value) workspaceRef.value.setFilters({ mode });
-		else router.replace({ query: { mode } });
+		else router.replace({ query: { tab: 'tasks', mode } });
 	}
 	usePageTour(
 		'tasks-board',

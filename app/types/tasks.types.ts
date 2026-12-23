@@ -510,6 +510,46 @@ export interface TaskEvent {
 	createdAt: string;
 }
 
+/** Một liên kết với issue khác trong `payload.jira.links` (bridge 37.2); `phrase` đã dịch ("chặn", "liên quan tới"…). */
+export interface TaskJiraIssueLink {
+	phrase: string;
+	key: string;
+	summary: string | null;
+	url: string | null;
+}
+
+/**
+ * `payload.jira` của dòng `CREATED` ở việc nhập từ Jira từ 23/12/2026 (bridge 37.2). Mọi chữ là chữ thô của Jira: hiện bằng
+ * nội suy, không `v-html`.
+ */
+export interface TaskJiraCreatedInfo {
+	url: string | null;
+	type: string | null;
+	labels: string[];
+	timeSpent: number | null;
+	timeSpentText: string | null;
+	/** null khi bản xuất chỉ có số liên kết, xem `linkCount`. */
+	links: TaskJiraIssueLink[] | null;
+	linkCount: number;
+	/** Điểm trên Jira khi HRM đã làm tròn sang thang 1, 2, 3, 5, 8; null khi giữ nguyên. */
+	originalPoints: number | null;
+	/** Tiêu đề đầy đủ khi tiêu đề việc bị cắt ở 300 ký tự. */
+	fullTitle: string | null;
+	descriptionCut: boolean;
+	attachmentCount: number;
+}
+
+/** Payload dòng `CREATED` của việc nhập từ Jira. Việc nhập trước 23/12/2026 không có `jira`. */
+export interface TaskJiraCreatedPayload {
+	source: 'jira';
+	jiraKey: string;
+	jiraId?: string;
+	code?: string;
+	jiraStatus?: string;
+	toName?: string;
+	jira?: TaskJiraCreatedInfo;
+}
+
 export interface TaskActivityItem {
 	kind: 'comment' | 'event';
 	at: string;

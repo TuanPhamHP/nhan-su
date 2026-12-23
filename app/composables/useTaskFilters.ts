@@ -64,6 +64,8 @@ const DEFAULTS: TaskFilterState = {
 };
 
 const KEYS = Object.keys(DEFAULTS) as Array<keyof TaskFilterState>;
+/** Khoá thanh lọc trên đường dẫn (bridge mục 22.3); trang dự án dùng để biết đường dẫn thuộc thẻ Việc (mục 37.5). */
+export const TASK_FILTER_KEYS: ReadonlyArray<keyof TaskFilterState> = KEYS;
 
 function fromQuery(query: Record<string, unknown>, base: TaskFilterState): TaskFilterState {
 	const s = { ...base };

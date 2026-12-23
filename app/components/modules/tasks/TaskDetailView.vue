@@ -236,6 +236,9 @@
 	/** Mô tả do trợ lý soạn có đuôi `⟦Trợ lý AI⟧ …`: cắt khi hiện, thay bằng nhãn (dữ liệu giữ nguyên, sửa mô tả vẫn thấy đủ). */
 	const descMark = computed(() => splitAgentMark(task.value?.description));
 	const descHtml = computed(() => sanitizeTaskDescription(descMark.value.text));
+	/** Link trong mô tả có màu, gạch chân như bình luận (bridge 37.4); link dài xuống dòng được, không tràn ngang trên điện thoại. */
+	const DESC_HTML_CLASS =
+		'tt-prose break-words text-sm text-gray-800 dark:text-gray-200 [&_a]:text-brand-600 [&_a]:underline [&_a]:[overflow-wrap:anywhere] hover:[&_a]:text-brand-700 dark:[&_a]:text-brand-400 dark:hover:[&_a]:text-brand-300';
 
 	async function onPriority(value: string) {
 		const t = task.value;
@@ -1048,7 +1051,7 @@
 							>
 								<template v-if="task.description">
 									<!-- eslint-disable-next-line vue/no-v-html -- đã lọc bằng sanitizeTaskDescription -->
-									<div v-if="descHtml" class="tt-prose break-words text-sm text-gray-800 dark:text-gray-200" v-html="descHtml" />
+									<div v-if="descHtml" :class="DESC_HTML_CLASS" v-html="descHtml" />
 									<AgentSourceLabel v-if="descMark.viaAgent" class="mt-1.5" :trace="descMark.trace" />
 								</template>
 								<p v-else class="text-sm text-gray-400">{{ canEditDesc ? 'Bấm để thêm mô tả' : 'Chưa có mô tả.' }}</p>
