@@ -300,6 +300,18 @@ describe('Nhãn tool, chủ đề và gợi ý của Công việc và KPI', () =
 		}
 	});
 
+	it('TC18b: nhãn cho bốn tool đọc mới của Công việc theo ba vai (23/12/2026), không có chữ "chuẩn bị"', () => {
+		for (const t of ['task_portfolioOverview', 'task_projectHealth', 'task_myCollaboration', 'task_workflowGuide']) {
+			expect(AGENT_TOOL_LABELS[t], t).toBeTruthy();
+			expect(AGENT_TOOL_LABELS[t]).not.toMatch(/chuẩn bị/);
+		}
+	});
+
+	it('TC19b: nhãn chủ đề cho hai playbook giám đốc, quản lý dự án (23/12/2026)', () => {
+		expect(PLAYBOOK_LABELS['task-portfolio']).toBe('Danh mục dự án');
+		expect(PLAYBOOK_LABELS['task-project-manage']).toBe('Sức khoẻ dự án');
+	});
+
 	it('TC19: nhãn chủ đề cho năm playbook mới và ba playbook văn phòng', () => {
 		for (const id of [
 			'task-my',
