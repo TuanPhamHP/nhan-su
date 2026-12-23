@@ -1204,6 +1204,37 @@ export interface TaskJiraImportResult {
 	members: number;
 	/** Bộ đếm số hiệu sau khi nhập. */
 	maxNumber: number;
+	/** Số mục File & link tạo lúc nhập (bridge mục 37.3); lượt nhập trước 23/12/2026 không có. */
+	links?: number;
+	/** Có khi dự án đã bị xoá để nhập lại (bridge mục 35.8). */
+	projectDeleted?: JiraImportProjectDeleted;
+}
+
+/** Dự án của lượt nhập đã bị xoá để nhập lại (bridge mục 35.8): lúc nào, ai xoá, bao nhiêu việc. */
+export interface JiraImportProjectDeleted {
+	at: string;
+	byId: number;
+	byName: string;
+	tasks: number;
+}
+
+/**
+ * `GET /v1/task-jira-imports/:id/project-usage` (bridge mục 35.8): những gì mất khi xoá dự án của lượt. `tasks` gồm cả
+ * việc con; các số `…After` là thứ làm trên HRM sau `importedAt`; `outsideDependencies` là phụ thuộc sang dự án khác.
+ */
+export interface JiraImportProjectUsage {
+	project: JiraImportProjectRef;
+	importedAt: string;
+	tasks: number;
+	subtasks: number;
+	comments: number;
+	files: number;
+	links: number;
+	recurrences: number;
+	tasksAfter: number;
+	commentsAfter: number;
+	changesAfter: number;
+	outsideDependencies: number;
 }
 
 /** Một dòng lịch sử (`GET /v1/task-jira-imports`): không có `summary`, `mapping`, `result`. */
@@ -1220,7 +1251,10 @@ export interface TaskJiraImportListItem {
 	total: number | null;
 	errorCode: string | null;
 	errorMessage: string | null;
+	/** Dự án đã tạo khi `DONE`; null khi dự án đã bị xoá để nhập lại (xem `projectDeleted`). */
 	project: JiraImportProjectRef | null;
+	/** Dự án của lượt đã bị xoá để nhập lại (bridge mục 35.8); có ở cả danh sách lịch sử. */
+	projectDeleted?: JiraImportProjectDeleted | null;
 	createdBy: JiraImportPersonRef;
 	confirmedBy: JiraImportPersonRef | null;
 	createdAt: string;

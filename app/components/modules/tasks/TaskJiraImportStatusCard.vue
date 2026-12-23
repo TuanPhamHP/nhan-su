@@ -1,6 +1,6 @@
 <script setup lang="ts">
 	import type { TaskJiraImport } from '~/types/tasks.types';
-	import { jiraImportPercent, jiraImportProgressText } from '~/utils/tasks-jira-import.utils';
+	import { jiraImportPercent, jiraImportProgressText, jiraProjectDeletedText } from '~/utils/tasks-jira-import.utils';
 
 	/**
 	 * Khối trạng thái của một lượt nhập khi không ở bước đối chiếu: đang đọc, đang ghi (thanh tiến độ, trang cha hỏi lại
@@ -24,7 +24,9 @@
 			{ label: 'Thành viên', value: r.members },
 		];
 	});
-	const projectCode = computed(() => props.item.project?.code ?? props.item.result?.projectCode ?? null);
+	/** Dự án đã xoá để nhập lại (bridge mục 35.8): không còn link mở dự án, thay bằng câu ai xoá lúc nào và nút Nhập lại. */
+	const projectDeleted = computed(() => props.item.projectDeleted ?? props.item.result?.projectDeleted ?? null);
+	const projectCode = computed(() => (projectDeleted.value ? null : (props.item.project?.code ?? props.item.result?.projectCode ?? null)));
 	/** Lỗi lúc ghi (đã xác nhận) thì không có gì được ghi; lỗi lúc đọc thì chưa ghi gì từ đầu. */
 	const failedWhileWriting = computed(() => !!props.item.confirmedBy);
 </script>
@@ -80,7 +82,10 @@
 				<Icon name="heroicons:check-circle" class="mt-0.5 h-7 w-7 shrink-0 text-emerald-500" aria-hidden="true" />
 				<div class="min-w-0 flex-1">
 					<h2 class="text-base font-semibold text-gray-900 dark:text-white">Đã nhập xong {{ title }}</h2>
-					<p class="mt-0.5 text-sm text-gray-600 dark:text-gray-300">
+					<p v-if="projectDeleted" class="mt-0.5 text-sm text-gray-600 dark:text-gray-300" data-testid="jira-status-project-deleted">
+						{{ jiraProjectDeletedText(projectDeleted) }}. Lượt nhập vẫn giữ ở đây để xem lại; muốn có dự án thì nhập lại.
+					</p>
+					<p v-else class="mt-0.5 text-sm text-gray-600 dark:text-gray-300">
 						Dự án {{ projectCode }} đã sẵn sàng. Việc tạo mới tiếp theo mang số hiệu {{ projectCode }}-{{ (item.result?.maxNumber ?? 0) + 1 }}.
 					</p>
 				</div>
@@ -101,7 +106,8 @@
 				>
 					<Icon name="heroicons:folder-open" class="h-4 w-4" />Mở dự án {{ projectCode }}
 				</NuxtLink>
-				<CommonAppButton v-if="!readOnly" variant="outline" @click="emit('restart')">Nhập project khác</CommonAppButton>
+				<CommonAppButton v-if="!readOnly && projectDeleted" data-testid="jira-status-reimport" @click="emit('restart')">Nhập lại</CommonAppButton>
+				<CommonAppButton v-else-if="!readOnly" variant="outline" @click="emit('restart')">Nhập project khác</CommonAppButton>
 			</div>
 		</template>
 

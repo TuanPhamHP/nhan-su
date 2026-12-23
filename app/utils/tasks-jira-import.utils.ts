@@ -1,10 +1,13 @@
 import type {
 	ConfirmTaskJiraImportBody,
 	JiraImportMappingProblems,
+	JiraImportProjectDeleted,
+	JiraImportProjectUsage,
 	TaskJiraImportListItem,
 	TaskJiraImportStatus,
 	TaskJiraImportSummary,
 } from '~/types/tasks.types';
+import { formatVnDateTime } from '~/utils/date';
 
 /**
  * Logic thuần của trang "Nhập từ Jira" (`docs/backend/bridges/tasks.md` mục 35): dựng bảng ghép ban đầu từ gợi ý của máy
@@ -231,4 +234,59 @@ export function jiraConfirmLines(summary: TaskJiraImportSummary, managerName: st
 		...(managerName ? [`Quản lý dự án và người nghiệm thu mọi việc: ${managerName}`] : []),
 		pauseReminders ? 'Tạm dừng nhắc hạn ngay sau khi nhập' : 'Nhắc hạn việc như bình thường ngay sau khi nhập',
 	];
+}
+
+// ─── Xoá dự án đã nhập để nhập lại (bridge mục 35.8) ────────────────────────────
+
+/**
+ * Ô "Gõ {mã} để xác nhận" khớp mã dự án chưa: bỏ khoảng trắng hai đầu, không phân biệt hoa thường, đúng như máy chủ so
+ * `confirmCode`. Ô trống hay mã trống thì không khớp.
+ */
+export function jiraConfirmCodeMatches(input: string | null | undefined, code: string | null | undefined): boolean {
+	const a = (input ?? '').trim().toUpperCase();
+	const b = (code ?? '').trim().toUpperCase();
+	return !!a && a === b;
+}
+
+/**
+ * Link điền sẵn ở bước 1 khi nhập lại: `siteUrl` + `/jira/software/projects/` + mã project (một dạng máy chủ nhận, bridge
+ * mục 35.2). Link không phải bí mật; email, mã API thì không giữ.
+ */
+export function jiraReimportUrl(siteUrl: string, projectKey: string): string {
+	return `${siteUrl.trim().replace(/\/+$/, '')}/jira/software/projects/${projectKey.trim()}`;
+}
+
+/** Danh sách số trong hộp xoá dự án: những gì sẽ mất; số 0 thì bỏ dòng. */
+export function jiraUsageLines(u: JiraImportProjectUsage): string[] {
+	const lines: string[] = [];
+	if (u.tasks) lines.push(u.subtasks ? `${u.tasks} việc (${u.subtasks} việc con)` : `${u.tasks} việc`);
+	if (u.comments) lines.push(`${u.comments} bình luận`);
+	if (u.files) lines.push(`${u.files} file`);
+	if (u.links) lines.push(`${u.links} link`);
+	if (u.recurrences) lines.push(`${u.recurrences} việc định kỳ`);
+	return lines;
+}
+
+/**
+ * Câu tô đỏ khi đã có thứ làm trên HRM sau khi nhập (việc tạo thêm, bình luận, dòng lịch sử); chỉ nêu phần khác 0.
+ * Không có gì thì `null` (không hiện khối đỏ).
+ */
+export function jiraUsageAfterText(u: JiraImportProjectUsage): string | null {
+	const parts = [
+		u.tasksAfter ? `${u.tasksAfter} việc tạo thêm` : '',
+		u.commentsAfter ? `${u.commentsAfter} bình luận` : '',
+		u.changesAfter ? `${u.changesAfter} thay đổi` : '',
+	].filter(Boolean);
+	if (!parts.length) return null;
+	return `Đã có thay đổi trên HRM sau khi nhập (${formatVnDateTime(u.importedAt)}): ${parts.join(', ')}. Những thứ này cũng mất.`;
+}
+
+/** Dòng phụ thuộc sang dự án khác, chỉ khi có. */
+export function jiraOutsideDepsText(u: JiraImportProjectUsage): string | null {
+	return u.outsideDependencies > 0 ? `${u.outsideDependencies} phụ thuộc với việc của dự án khác cũng mất.` : null;
+}
+
+/** "Dự án đã xoá 23/12/2026 17:05 bởi Nguyễn Văn A" thay cho link dự án ở lịch sử, khối trạng thái. */
+export function jiraProjectDeletedText(d: Pick<JiraImportProjectDeleted, 'at' | 'byName'>): string {
+	return `Dự án đã xoá ${formatVnDateTime(d.at)} bởi ${d.byName}`;
 }

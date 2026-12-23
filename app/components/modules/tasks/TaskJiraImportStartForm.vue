@@ -15,7 +15,10 @@
 	 */
 	const props = defineProps<{
 		disabled?: boolean;
-		/** Link điền sẵn khi nhập lại từ một lượt lỗi; email và mã API luôn để trống. */
+		/**
+		 * Link điền sẵn khi nhập lại (lượt lỗi, đã huỷ, hay dự án đã xoá để nhập lại); email và mã API luôn để trống. Chỉ đọc
+		 * lúc dựng form: trang đổi `key` để dựng lại khi cần điền link khác.
+		 */
 		initialUrl?: string;
 	}>();
 	const emit = defineEmits<{ started: [item: TaskJiraImport] }>();
@@ -50,6 +53,11 @@
 	const [url] = defineField('url');
 	const [email] = defineField('email');
 	const [token] = defineField('token');
+
+	// Nhập lại (link đã điền sẵn): đưa con trỏ vào ô email, chỉ còn dán email và mã API.
+	onMounted(() => {
+		if (props.initialUrl) nextTick(() => document.getElementById('jira-email')?.focus());
+	});
 
 	const showToken = ref(false);
 	/** Đã gửi ít nhất một lần: nhắc vì sao ô mã API trống. */
