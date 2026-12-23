@@ -121,7 +121,8 @@
 	const quickCreate = computed(() =>
 		canCreateTask.value && project.value ? { projectId: project.value.id, defaultAssigneeId: authStore.user?.id ?? null } : null,
 	);
-	const PROJECT_FILTER_DEFAULTS: Partial<TaskFilterState> = { mode: 'board' };
+	/** Mặc định Bảng việc; Danh sách nhóm theo giai đoạn (bridge mục 36.5, giá trị mặc định nên không lên đường dẫn). */
+	const PROJECT_FILTER_DEFAULTS: Partial<TaskFilterState> = { mode: 'board', group: 'taskGroup' };
 	function onWorkspaceChanged() {
 		projectScope.refreshCounts();
 		approvalStore.fetchCounts();
@@ -395,6 +396,7 @@
 				:reorder="isContributor"
 				:filter-defaults="PROJECT_FILTER_DEFAULTS"
 				work-label="Bảng và danh sách"
+				tree
 				:quick-create="quickCreate"
 				:show-project="false"
 				:realtime-project-id="project.id"

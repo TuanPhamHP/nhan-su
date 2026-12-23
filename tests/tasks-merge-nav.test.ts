@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { activityQueryValue, activityTabOf, clearLegacyTaskLastPlace, legacyProjectRedirect, projectTabOf } from '~/utils/task-nav';
+import {
+	activityQueryValue,
+	activityTabOf,
+	clearLegacyTaskLastPlace,
+	legacyProjectRedirect,
+	projectTabOf,
+	taskGroupProgress,
+} from '~/utils/task-nav';
+import { dropSavedGroup } from '~/composables/useTaskFilters';
 import { APP_MODULES } from '~/config/app-modules';
 
 /**
@@ -70,6 +78,23 @@ describe('Thẻ Hoạt động trên đường dẫn (`activity`, bridge 22.1)',
 		expect(activityQueryValue('comments')).toBeUndefined();
 		expect(activityQueryValue('history')).toBe('history');
 		expect(activityQueryValue('all')).toBe('all');
+	});
+});
+
+describe('Danh sách cây trang dự án (bridge 36.5)', () => {
+	it('% xong của nhóm theo việc cấp trên, bỏ việc đã huỷ', () => {
+		expect(taskGroupProgress([{ status: 'DONE' }, { status: 'TODO' }, { status: 'IN_PROGRESS' }, { status: 'CANCELLED' }])).toEqual({ done: 1, total: 3, percent: 33 });
+		expect(taskGroupProgress([{ status: 'DONE' }, { status: 'DONE' }])).toEqual({ done: 2, total: 2, percent: 100 });
+		expect(taskGroupProgress([])).toEqual({ done: 0, total: 0, percent: 0 });
+		expect(taskGroupProgress([{ status: 'CANCELLED' }])).toEqual({ done: 0, total: 0, percent: 0 });
+	});
+
+	it('bản lưu bộ lọc cũ: trang dự án (mặc định nhóm theo giai đoạn) bỏ cách nhóm của bản 2, màn khác giữ', () => {
+		expect(dropSavedGroup(2, 'taskGroup')).toBe(true);
+		expect(dropSavedGroup(2, 'none')).toBe(false);
+		expect(dropSavedGroup(3, 'taskGroup')).toBe(false);
+		expect(dropSavedGroup(undefined, 'none')).toBe(true);
+		expect(dropSavedGroup(1, 'none')).toBe(true);
 	});
 });
 

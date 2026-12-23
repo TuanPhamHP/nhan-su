@@ -45,6 +45,16 @@ export function projectTabOf(raw: unknown, opts: { useSprints: boolean; canSetti
 	return t;
 }
 
+/**
+ * % xong của một nhóm ở danh sách cây trang dự án (đầu nhóm giai đoạn, bridge mục 36.5): theo trạng thái của các việc cấp
+ * trên trong nhóm, việc đã huỷ không tính.
+ */
+export function taskGroupProgress(tasks: ReadonlyArray<{ status: string }>): { done: number; total: number; percent: number } {
+	const live = tasks.filter(t => t.status !== 'CANCELLED');
+	const done = live.filter(t => t.status === 'DONE').length;
+	return { done, total: live.length, percent: live.length ? Math.round((done * 100) / live.length) : 0 };
+}
+
 /** Thẻ Hoạt động của khung, trang đầy đủ một việc (bridge mục 22.1). Bình luận là mặc định, không ghi lên đường dẫn. */
 export type TaskActivityTab = 'all' | 'comments' | 'history';
 

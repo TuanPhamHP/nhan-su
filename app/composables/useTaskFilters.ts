@@ -13,10 +13,19 @@ export type TaskListGroupBy = 'none' | 'project' | 'taskGroup' | 'sprint' | 'sta
 export const TASK_LIST_GROUPS: TaskListGroupBy[] = ['none', 'project', 'taskGroup', 'sprint', 'status', 'assignee', 'due'];
 
 /**
- * Phiên bản bản lưu trong trình duyệt. Lên 2 ngày 01/12/2026: mặc định đổi từ nhóm theo hạn sang không nhóm, nên bản lưu
- * cũ bỏ cách nhóm (bản cũ luôn lưu cả giá trị mặc định, không phân biệt được người dùng tự chọn hay không).
+ * Phiên bản bản lưu trong trình duyệt. Bản lưu luôn ghi cả giá trị mặc định, không phân biệt được người dùng tự chọn hay
+ * không, nên mỗi lần đổi mặc định cách nhóm thì bản cũ bỏ cách nhóm:
+ * - 2 (01/12/2026): mặc định đổi từ nhóm theo hạn sang không nhóm, mọi màn.
+ * - 3 (23/12/2026): danh sách trang dự án mặc định nhóm theo giai đoạn (bridge mục 36.5); chỉ màn có mặc định khác "không
+ *   nhóm" mới bỏ cách nhóm của bản 2, màn khác giữ lựa chọn cũ.
  */
-const SAVED_VERSION = 2;
+const SAVED_VERSION = 3;
+
+/** Bản lưu phiên bản `v` có phải bỏ cách nhóm không, khi màn này mặc định nhóm theo `defaultGroup`. */
+export function dropSavedGroup(v: unknown, defaultGroup: TaskListGroupBy): boolean {
+	const ver = typeof v === 'number' ? v : 1;
+	return ver < 2 || (ver < 3 && defaultGroup !== 'none');
+}
 
 export interface TaskFilterState {
 	/** Bốn chế độ xem dùng chung thanh lọc (UI-04): Danh sách, Bảng việc, Tiến độ, Lịch. */
@@ -97,7 +106,7 @@ export function useTaskFilters(storageKey: () => string, overrides: Partial<Task
 				const raw = localStorage.getItem(storageKey());
 				if (raw) {
 					const { v, ...saved } = JSON.parse(raw) as Partial<TaskFilterState> & { v?: number };
-					if (v !== SAVED_VERSION) delete saved.group;
+					if (dropSavedGroup(v, defaults.group)) delete saved.group;
 					base = { ...base, ...saved };
 				}
 			} catch {
