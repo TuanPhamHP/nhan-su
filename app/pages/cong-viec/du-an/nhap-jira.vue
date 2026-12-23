@@ -9,7 +9,7 @@
 	import { useAuthStore } from '~/stores/auth';
 	import type { TaskJiraImport, TaskJiraImportListItem } from '~/types/tasks.types';
 	import { taskErrorInfo } from '~/utils/tasks.utils';
-	import { JIRA_IMPORT_STEPS, JIRA_POLL_MS, isJiraImportRunning, jiraImportStep } from '~/utils/tasks-jira-import.utils';
+	import { JIRA_IMPORT_STEPS, JIRA_POLL_MS, isJiraImportRunning, jiraImportStep, jiraReimportUrl } from '~/utils/tasks-jira-import.utils';
 
 	/**
 	 * Nhập từ Jira (J-7, `docs/backend/bridges/tasks.md` mục 35), chỉ ADMIN. Bốn bước: dán link, email, mã API → máy chủ
@@ -112,14 +112,33 @@
 		if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 	/**
-	 * Link điền sẵn khi bấm "Nhập lại" từ một lượt lỗi hay đã huỷ (`siteUrl` + mã project), để chỉ phải dán lại email và mã
-	 * API. Link không phải bí mật; email, mã API thì không giữ.
+	 * Link điền sẵn khi bấm "Nhập lại" từ một lượt lỗi, đã huỷ hay có dự án đã xoá để nhập lại (`siteUrl` + mã project), để
+	 * chỉ phải dán lại email và mã API. Link không phải bí mật; email, mã API thì không giữ. Đổi `startFormKey` để dựng lại
+	 * form bước 1 với link mới (form chỉ đọc link lúc dựng).
 	 */
 	const prefillUrl = ref('');
+	const startFormKey = ref(0);
+	function showStart(url: string) {
+		prefillUrl.value = url;
+		startFormKey.value += 1;
+		if (importId.value) router.push({ query: {} });
+		if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
 	function restart() {
 		const c = current.value;
-		prefillUrl.value = c && (c.status === 'FAILED' || c.status === 'CANCELLED') ? `${c.siteUrl.replace(/\/+$/, '')}/browse/${c.projectKey}` : '';
-		router.push({ query: {} });
+		const again = c && (c.status === 'FAILED' || c.status === 'CANCELLED' || !!c.projectDeleted);
+		showStart(again ? jiraReimportUrl(c.siteUrl, c.projectKey) : '');
+	}
+	/** "Nhập lại" ở lịch sử, lượt có dự án đã xoá (bridge mục 35.8). */
+	function reimport(x: TaskJiraImportListItem) {
+		showStart(jiraReimportUrl(x.siteUrl, x.projectKey));
+	}
+	/** Xoá dự án xong: lượt đang mở là lượt đó thì lấy dữ liệu mới (`project` null), khối trạng thái thôi hiện link dự án. */
+	function onProjectDeleted(item: TaskJiraImport) {
+		if (current.value?.id === item.id) current.value = item;
+	}
+	function onImportChanged(id: number) {
+		if (current.value?.id === id) loadCurrent(id, true);
 	}
 	function onStarted(item: TaskJiraImport) {
 		prefillUrl.value = '';
@@ -264,7 +283,7 @@
 					</span>
 					<CommonAppButton size="xs" variant="soft" @click="openImport(runningItem.id)">Mở lượt này</CommonAppButton>
 				</div>
-				<TaskJiraImportStartForm v-if="!readOnly" :initial-url="prefillUrl" @started="onStarted" />
+				<TaskJiraImportStartForm v-if="!readOnly" :key="startFormKey" :initial-url="prefillUrl" @started="onStarted" />
 			</template>
 
 			<TaskJiraImportHistory
@@ -276,6 +295,9 @@
 				@open="openImport"
 				@cancel="x => (cancelTarget = x)"
 				@loaded="x => (historyItems = x)"
+				@deleted="onProjectDeleted"
+				@changed="onImportChanged"
+				@reimport="reimport"
 			/>
 		</template>
 

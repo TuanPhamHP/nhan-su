@@ -1435,6 +1435,8 @@ Redis, thông báo, phản hồi hay câu lỗi. Vì vậy mỗi lần nhập ph
 | GET | `/v1/task-jira-imports/:id` | | `TaskJiraImportDto` |
 | POST | `/v1/task-jira-imports/:id/confirm` | xem 35.4 | 202 `TaskJiraImportDto` (`IMPORTING`) |
 | POST | `/v1/task-jira-imports/:id/cancel` | | 200 `TaskJiraImportDto` (`CANCELLED`) |
+| GET | `/v1/task-jira-imports/:id/project-usage` | | 200 `JiraImportProjectUsageDto`: những gì sẽ mất khi xoá dự án của lượt (35.8) |
+| POST | `/v1/task-jira-imports/:id/delete-project` | `{ confirmCode }` | 200 `TaskJiraImportDto` (`project` null, `projectDeleted`): xoá hẳn dự án để nhập lại (35.8) |
 
 `url`: chuỗi ≤ 500 ký tự, chỉ nhận `https://<tên>.atlassian.net/...` (tên chữ thường, số, gạch ngang; không cổng, không tài
 khoản trong link). Mã project lấy từ `/jira/software/projects/ABC/...`, `/jira/software/c/projects/ABC/...`,
@@ -1449,7 +1451,8 @@ dự án được (2–6 ký tự, bắt đầu bằng chữ, khác `CV`). `emai
 | `status`, `statusLabel` | `FETCHING` Đang đọc từ Jira · `READY` Chờ đối chiếu · `IMPORTING` Đang ghi · `DONE` Đã nhập xong · `FAILED` Không thành công · `CANCELLED` Đã huỷ | |
 | `progress`, `total` | number, number \| null | Đang đọc: số issue đã đọc; đang ghi: số việc đã ghi |
 | `errorCode`, `errorMessage` | string \| null | Khi `FAILED`, xem 35.6. `errorMessage` là câu tiếng Việt hiện thẳng |
-| `project` | `{ id, code, name }` \| null | Dự án đã tạo, khi `DONE` |
+| `project` | `{ id, code, name }` \| null | Dự án đã tạo, khi `DONE`; null khi dự án đã bị xoá để nhập lại |
+| `projectDeleted` | `{ at, byId, byName, tasks }` \| null | Dự án của lượt này đã bị xoá để nhập lại (35.8): lúc nào, ai xoá, bao nhiêu việc. Có ở cả danh sách lịch sử |
 | `createdBy`, `confirmedBy` | `{ id, fullName }` | |
 | `createdAt`, `updatedAt`, `finishedAt` | ISO | |
 | `counts` | xem dưới \| null | Có từ `READY`; danh sách lịch sử chỉ có trường này, không có `summary` |
@@ -1547,6 +1550,8 @@ Web cần trang `/cong-viec/du-an/nhap-jira` nhận `?importId=` để mở th�
 | `JIRA_IMPORT_BLOCKED` | 409 | `summary.blockers` có dòng; `details.blockers` |
 | `TASK_WORKFLOW_INVALID` | 400 | Quy trình "Phát triển phần mềm" đã có mà thiếu trạng thái, sai nhóm hay đã cất |
 | `JIRA_IMPORT_NOT_CANCELLABLE` | 409 | Huỷ lượt đang đọc, đang ghi, đã xong, đã huỷ |
+| `JIRA_IMPORT_PROJECT_NOT_DELETABLE` | 409 | Xem số liệu hay xoá dự án của lượt chưa `DONE`, hay dự án đã bị xoá (35.8) |
+| `JIRA_IMPORT_CONFIRM_MISMATCH` | 400 | `confirmCode` không đúng mã dự án (35.8) |
 | `MODULE_*` | 403 | Module TASKS tắt, chỉ xem |
 
 `errorCode` của lượt `FAILED` (không phải lỗi HTTP, đọc ở `GET`): `JIRA_AUTH_FAILED` (email, mã API sai hay tài khoản không
@@ -1571,6 +1576,46 @@ thử lại được: huỷ đi rồi nhập lượt mới.
 6. Lịch sử nhập: danh sách lượt, trạng thái, người, thời gian, số đếm; huỷ lượt chờ đối chiếu hoặc lỗi.
 7. Mọi lỗi 400, 403, 404, 409 hiện toast đúng câu. Màn 390 px dùng được (bảng ghép thành danh sách thẻ).
 8. Thông báo "Đã nhập xong project Jira …" mở đúng dự án; "Nhập project Jira … không thành công" mở đúng lượt.
+
+### 35.8 Xoá dự án đã nhập để nhập lại (23/12/2026)
+
+Dự án thật không xoá được (chỉ đóng lại), và một mã chỉ nhập được một lần, nên nhập nhầm hay muốn nhập lại theo cách dựng mới
+(mục 37) thì ADMIN xoá dự án **do lượt nhập tạo ra** rồi nhập lại. Chỉ ADMIN; chỉ lượt `DONE` còn dự án. Dự án tạo tay, dự án nhập
+bằng script không xoá được theo đường này.
+
+1. `GET /v1/task-jira-imports/:id/project-usage` → `JiraImportProjectUsageDto`:
+
+   ```json
+   { "project": { "id": 7, "code": "CMS", "name": "CMS" }, "importedAt": "2026-12-23T08:00:00.000Z",
+     "tasks": 153, "subtasks": 83, "comments": 48, "files": 0, "links": 11, "recurrences": 0,
+     "tasksAfter": 3, "commentsAfter": 5, "changesAfter": 12, "outsideDependencies": 0 }
+   ```
+
+   `tasks` gồm cả việc con; `files`, `links` là file, link còn hiện; các số `…After` là thứ làm trên HRM sau `importedAt` (lúc
+   lượt nhập ghi xong): việc tạo thêm, bình luận viết thêm, dòng lịch sử (đổi trạng thái, người làm, hạn, gắn file…);
+   `outsideDependencies` là phụ thuộc nối với việc của dự án khác, mất cùng dự án.
+2. `POST /v1/task-jira-imports/:id/delete-project { confirmCode }`: `confirmCode` là mã dự án gõ lại (bỏ khoảng trắng hai đầu,
+   không phân biệt hoa thường). Xoá hẳn dự án cùng mọi việc, việc con, bình luận, file, link, lịch sử, danh sách kiểm tra, giai
+   đoạn, đợt, thành viên, việc định kỳ, phụ thuộc của nó, kể cả thứ thêm sau khi nhập; file trên kho xoá theo. Quy trình "Phát
+   triển phần mềm" giữ lại. Lượt nhập vẫn ở lịch sử, `DONE`, `project` null, `projectDeleted` có giá trị. Không gửi thông báo cho
+   ai (lượt nhập cũng không báo ai); ghi nhật ký `task_jira_import.delete_project`. Đang có lượt `FETCHING`, `IMPORTING` thì 409
+   `JIRA_IMPORT_BUSY`.
+3. Xoá xong, mã đó nhập lại được như mới (`POST /v1/task-jira-imports` cùng link). Số hiệu việc tạo tay sau đó không trùng số cũ.
+
+Web (màn lịch sử nhập): lượt `DONE` có `project` thì có nút **"Xoá để nhập lại"**. Bấm mở hộp xác nhận: gọi `project-usage`, nêu
+rõ sẽ xoá hẳn những gì (số việc, việc con, bình luận, file, link, việc định kỳ; dòng riêng tô đỏ cho thứ làm sau khi nhập và phụ
+thuộc sang dự án khác khi có), ô gõ mã dự án, nút xoá màu đỏ chỉ bật khi gõ đúng mã. Xoá xong: toast, dòng lịch sử ghi "Dự án đã
+xoá {ngày} bởi {người}" thay link dự án, kèm nút **"Nhập lại"** mở bước 1 điền sẵn link project (dựng từ `siteUrl` + `projectKey`),
+người dùng chỉ dán lại email, mã API. Lỗi hiện toast đúng câu.
+
+Kịch bản phải thử trên web:
+
+1. Nút "Xoá để nhập lại" chỉ ở lượt `DONE` còn dự án; lượt khác không có.
+2. Hộp xác nhận hiện đúng số của `project-usage`; dòng thứ làm sau khi nhập chỉ hiện khi khác 0; nút xoá tắt tới khi gõ đúng mã
+   (gõ chữ thường cũng được).
+3. Xoá xong: dòng ghi "Dự án đã xoá …", có "Nhập lại"; mở trang dự án cũ thì báo không tìm thấy, không trắng trang.
+4. "Nhập lại" điền sẵn link, nhập lại được tới khi xong.
+5. Lỗi 400 (gõ sai), 409 (đã xoá, đang có lượt chạy) hiện toast; màn 390 px dùng được.
 
 ## 36. Danh sách việc dạng cây (23/12/2026)
 

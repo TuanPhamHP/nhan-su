@@ -2,6 +2,7 @@ import { useAuthFetch } from './http/auth.fetch';
 import type { ApiResponse, PaginatedMeta } from '~/types/api.types';
 import type {
 	ConfirmTaskJiraImportBody,
+	JiraImportProjectUsage,
 	StartTaskJiraImportBody,
 	TaskJiraImport,
 	TaskJiraImportListItem,
@@ -54,6 +55,28 @@ export const useTaskJiraImportsService = () => {
 		/** Lượt `READY` hoặc `FAILED` thành `CANCELLED`; lượt khác 409 `JIRA_IMPORT_NOT_CANCELLABLE`. */
 		async cancel(id: number): Promise<TaskJiraImport> {
 			const res = await authFetch<ApiResponse<TaskJiraImport>>(`/v1/task-jira-imports/${id}/cancel`, { method: 'POST' });
+			return res.data;
+		},
+
+		/**
+		 * Những gì mất khi xoá dự án của lượt (bridge mục 35.8). Lỗi: 409 `JIRA_IMPORT_PROJECT_NOT_DELETABLE` (lượt chưa
+		 * `DONE`, dự án đã xoá), 404 `JIRA_IMPORT_NOT_FOUND`.
+		 */
+		async projectUsage(id: number): Promise<JiraImportProjectUsage> {
+			const res = await authFetch<ApiResponse<JiraImportProjectUsage>>(`/v1/task-jira-imports/${id}/project-usage`);
+			return res.data;
+		},
+
+		/**
+		 * Xoá hẳn dự án do lượt nhập tạo ra để nhập lại; `confirmCode` là mã dự án người dùng gõ lại. Trả lượt nhập với
+		 * `project` null, `projectDeleted`. Lỗi: 400 `JIRA_IMPORT_CONFIRM_MISMATCH`; 409 `JIRA_IMPORT_PROJECT_NOT_DELETABLE`,
+		 * `JIRA_IMPORT_BUSY`; 404 `JIRA_IMPORT_NOT_FOUND`.
+		 */
+		async deleteProject(id: number, confirmCode: string): Promise<TaskJiraImport> {
+			const res = await authFetch<ApiResponse<TaskJiraImport>>(`/v1/task-jira-imports/${id}/delete-project`, {
+				method: 'POST',
+				body: { confirmCode },
+			});
 			return res.data;
 		},
 	};

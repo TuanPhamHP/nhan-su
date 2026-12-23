@@ -26,6 +26,8 @@
 			confirmLabel?: string;
 			variant?: 'primary' | 'danger';
 			loading?: boolean;
+			/** Khoá nút xác nhận theo điều kiện của trang (ví dụ phải gõ đúng mã); nội dung thêm đặt ở slot mặc định. */
+			confirmDisabled?: boolean;
 		}>(),
 		{
 			tone: 'neutral',
@@ -34,6 +36,7 @@
 			confirmLabel: 'Xác nhận',
 			variant: 'danger',
 			loading: false,
+			confirmDisabled: false,
 		},
 	);
 
@@ -90,6 +93,8 @@
 						</li>
 					</ul>
 
+					<slot />
+
 					<div v-if="reasonLabel" class="space-y-1">
 						<label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
 							{{ reasonLabel }} <span class="text-red-500">*</span>
@@ -114,7 +119,7 @@
 					<CommonAppButton
 						:variant="variant"
 						:loading="loading"
-						:disabled="reasonMissing"
+						:disabled="reasonMissing || confirmDisabled"
 						@click="emit('confirm', reason.trim())"
 					>
 						{{ confirmLabel }}
