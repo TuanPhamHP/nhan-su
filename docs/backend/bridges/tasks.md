@@ -7,7 +7,8 @@ J-02, J-03 và kênh thời gian thực `/tasks`. **Lô 2** (mục 12 trở đi)
 thuộc và biểu đồ tiến độ, lịch, báo cáo tiến độ và xuất Excel, cảnh báo nghỉ việc, dự án mẫu. KPI (lô 3) ở
 `docs/bridges/kpi.md`. **Sửa sau thử nghiệm người dùng 27/11/2026** (mục 23 trở đi): rút lại báo xong, phiếu xin dời hạn,
 đặt hạn lần đầu không cần lý do, trưởng phòng xem dự án có người phòng mình, tóm tắt Việc của phòng, thông báo mới, mã dự
-án có chữ số, báo cáo tách việc chưa có hạn.
+án có chữ số, báo cáo tách việc chưa có hạn. **Danh sách dạng cây** (23/12/2026, mục 36): `tree=true` cho trang một dự án, lọc
+giai đoạn, đợt gồm việc con.
 
 Mọi response bọc `{ success, data }` (danh sách thêm `meta { page, limit, total, totalPages }`), lỗi là
 `{ success: false, error: { code, message, details? } }` như các module khác. `message` là câu tiếng Việt đời thường, hiện
@@ -175,7 +176,7 @@ Giao diện **không tự tính** các luật này: dùng `allowedActions`, `col
 
 | Method | Path | Body / query | Trả |
 |---|---|---|---|
-| GET | `/v1/tasks` | Mục 3.1 | `TaskListItemDto[]` + `meta` |
+| GET | `/v1/tasks` | Mục 3.1 | `TaskListItemDto[]` + `meta`; `tree=true` (một dự án) thì `TaskTreeItemDto[]`, mục 36 |
 | GET | `/v1/tasks/board` | Như danh sách, thêm `includeCancelled=true` | `{ columns: [{ status, label, total, tasks[] }] }` |
 | GET | `/v1/tasks/scope` | | `{ seesAllTasks, managedDepartments: [{ id, name }] }`: phạm vi người gọi. Hiện mục Việc của phòng khi `managedDepartments` khác rỗng hoặc `seesAllTasks` (khi đó cho chọn phòng) |
 | GET | `/v1/tasks/:code` | `:code` là số hiệu (`HQ-12`, không phân biệt hoa thường) hoặc id số | `TaskDetailDto` |
@@ -211,10 +212,14 @@ khung chi tiết). Form tạo việc và việc định kỳ nhập từng mục
 | `status`, `priority` | Danh sách mã cách nhau dấu phẩy: `status=TODO,IN_PROGRESS` |
 | `points` | Lọc điểm khối lượng kiểu JQL, mục 3.1a: `points=>=3`, `points=>=2,<=5` |
 | `due` | `overdue` (chưa báo xong và hạn đã qua) · `today` · `this_week` · `next_week` (tuần bắt đầu thứ Hai) · `range` với `dueFrom`, `dueTo` |
-| `topLevel=true` | Bỏ việc con. `parentId=` chỉ việc con của một việc |
+| `topLevel=true` | Bỏ việc con. `parentId=` chỉ việc con của một việc (mở việc con ở danh sách dạng cây, mục 36.3) |
 | `q` | Tìm không dấu theo tiêu đề (`unaccent`), hoặc theo số hiệu (`hq-12`) |
 | `sort` | `dueDate` (mặc định) · `-dueDate` · `priority` · `-priority` (Gấp trước) · `createdAt` · `-createdAt` · `updatedAt` · `-updatedAt` · `code` · `board` (thứ tự bảng việc). Xếp theo hạn (`dueDate`, `-dueDate`, và hạn là khoá phụ của `priority`) thì việc không hạn **luôn ở cuối**, cả tăng lẫn giảm |
-| `page`, `limit` | Mặc định 1, 20; tối đa 100 |
+| `page`, `limit` | Mặc định 1, 20; tối đa 100. Kèm `parentId` thì tối đa 500 (từ 23/12/2026), quá thì 400 `BAD_REQUEST` |
+| `tree=true` | Chỉ `GET /tasks`, chỉ khi xem **một dự án** (cần `projectId`): danh sách dạng cây, mục 36 |
+
+Từ 23/12/2026, `groupId`, `sprintId` gồm cả **việc con của việc thuộc giai đoạn, đợt đó** (việc con không có giai đoạn, đợt riêng
+mà đi theo việc cha), ở `GET /tasks`, `/tasks/board`, `/tasks/timeline`, `/tasks/calendar` (mục 36.2).
 
 Bảng việc: bốn cột `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `DONE` (thêm `CANCELLED` khi `includeCancelled=true`), mỗi cột tối đa
 50 thẻ xếp theo `boardOrder`, `total` là tổng thật của cột. Cột Hoàn thành chỉ việc nghiệm thu hoặc đóng trong 14 ngày gần
@@ -693,7 +698,8 @@ kia thì `title: null`, `visible: false` (chỉ hiện số hiệu). `late` ở 
 - Lỗi: `TASK_GROUP_INVALID` (việc con, việc lẻ, nhóm dự án khác, nhóm đã cất), `TASK_SPRINT_INVALID` (việc con, việc lẻ, đợt
   dự án khác, đợt đã đóng), `TASK_SPRINT_DISABLED` (dự án chưa bật đợt).
 - `GET /tasks`, `/tasks/board`, `/tasks/timeline`, `/tasks/calendar` nhận thêm `groupId`, `sprintId`, `recurrenceId`,
-  `backlog=true` (việc chờ xếp: việc cấp trên chưa đóng, chưa vào đợt, của dự án bật đợt; dùng kèm `projectId`).
+  `backlog=true` (việc chờ xếp: việc cấp trên chưa đóng, chưa vào đợt, của dự án bật đợt; dùng kèm `projectId`). Từ 23/12/2026
+  `groupId`, `sprintId` gồm cả việc con của việc thuộc giai đoạn, đợt (mục 36.2); `backlog=true` vẫn chỉ việc cấp trên.
 
 ### 12.4 Dự án
 
@@ -860,6 +866,8 @@ DIRECTOR (người khác 404).
 | `quality` Chất lượng | Trung bình điểm chất lượng của các việc ở ô `points` có chấm (`qualityCount` là số việc có chấm) |
 
 Các tỷ lệ `…Pct` chia cho `assigned - cancelled`, null khi mẫu số 0. Việc con và việc dự án mẫu không vào báo cáo.
+Báo cáo việc quá hạn (`/task-reports/overdue`, cả file Excel) thì gồm việc con như trước; từ 23/12/2026 lọc `groupId` ở đây gồm
+cả việc con quá hạn của việc thuộc giai đoạn (trước đó mất). Báo cáo tiến độ lọc `groupId` không đổi số vì chỉ đếm việc cấp trên.
 
 **Sửa sau thử nghiệm người dùng 01/12/2026:** báo cáo công việc đếm cả việc tự giao (trưởng phòng thấy báo cáo của phòng
 trống dù nhân viên có việc, vì cả phòng chỉ có việc tự giao). Phiếu KPI vẫn không đếm việc tự giao (BR-04): KPI và báo cáo
@@ -1025,7 +1033,7 @@ thì không biết mình bị đưa vào đâu). Mọi đường dẫn cũ vẫn
 | `due` | `overdue`, `today`, `this_week`, `next_week` |
 | `priority` | mã ưu tiên |
 | `assignee` | id người thực hiện |
-| `group` | `assignee`, `due`, `taskGroup`, `none` (theo trạng thái), chỉ ở Danh sách |
+| `group` | `assignee`, `due`, `taskGroup`, `none` (theo trạng thái), chỉ ở Danh sách. Trang dự án từ 23/12/2026 mặc định `taskGroup` (theo giai đoạn) và danh sách ở dạng cây, `tree` không lên đường dẫn (mục 36.5) |
 | `cancelled` | `1` hiện việc đã huỷ (Bảng việc: cột Đã huỷ) |
 | `taskGroup` | id nhóm việc |
 | `sprint` | id đợt hoặc `backlog` |
@@ -1561,3 +1569,109 @@ thử lại được: huỷ đi rồi nhập lượt mới.
 6. Lịch sử nhập: danh sách lượt, trạng thái, người, thời gian, số đếm; huỷ lượt chờ đối chiếu hoặc lỗi.
 7. Mọi lỗi 400, 403, 404, 409 hiện toast đúng câu. Màn 390 px dùng được (bảng ghép thành danh sách thẻ).
 8. Thông báo "Đã nhập xong project Jira …" mở đúng dự án; "Nhập project Jira … không thành công" mở đúng lượt.
+
+## 36. Danh sách việc dạng cây (23/12/2026)
+
+Trang một dự án, chế độ **Bảng và danh sách**, phần danh sách hiện như Jira: việc con mở, gập dưới việc cha. Quyết định của user:
+
+1. Danh sách của trang dự án mặc định nhóm theo giai đoạn (phần web); việc con mặc định **gập** dưới việc cha, bấm mũi tên mở.
+2. Đang lọc theo người làm, trạng thái, hạn, ưu tiên, điểm hay gõ tìm: việc con khớp hiện **dưới việc cha của nó**; việc cha
+   không tự khớp vẫn hiện (làm mờ) để biết việc con thuộc đâu.
+3. Lọc giai đoạn, đợt thì việc con đi theo việc cha, không bị lọc mất.
+
+Thiết kế, cách làm: `docs/modules/18-tasks.md` mục 23. Bàn giao web: `docs/bridges/_fe-prompt-tasks-list-tree.md`.
+
+### 36.1 `GET /v1/tasks?tree=true`
+
+Chỉ dùng khi xem **một dự án**: cần `projectId`; `view` để trống hoặc `project`. Thiếu `projectId`, kèm `parentId`, hay `view`
+khác → 400 `BAD_REQUEST` "Danh sách dạng cây chỉ dùng khi xem một dự án: gửi projectId, không gửi parentId hay chế độ xem
+khác." Bảng việc, tiến độ, lịch không nhận `tree`. `topLevel` không cần gửi (cây luôn là việc cấp trên).
+
+Bộ lọc chia hai loại:
+
+| Loại | Tham số | Xét trên |
+|---|---|---|
+| Chỗ đặt việc | `groupId`, `sprintId`, `backlog` | Việc cấp trên (việc con đi theo việc cha) |
+| Nhắm vào việc | `assigneeIds`, `assignerIds`, `departmentId`, `status`, `priority`, `points`, `due` (+ `dueFrom`, `dueTo`), `recurrenceId`, `q` | Cả việc cấp trên lẫn việc con, các điều kiện nối VÀ trên **cùng một việc** |
+
+Trả các **việc cấp trên** (phân trang, `sort` như cũ) mà bản thân khớp bộ lọc nhắm việc, hoặc có ít nhất một việc con (người
+xem xem được) khớp. Không có bộ lọc nhắm việc thì mọi việc cấp trên của chỗ đặt đã chọn. `meta.total` đếm theo dòng cấp trên.
+Mỗi dòng là `TaskListItemDto` (giữ nguyên `subtasks { total, done, points }` cho chip "2/3") thêm:
+
+```json
+{
+  "id": 164, "code": "CMS-164", "title": "Việc cha dựng sẵn giao hàng", "parent": null,
+  "subtasks": { "total": 4, "done": 0, "points": 5 },
+  "treeMatch": false,
+  "matchedChildren": [ { "id": 165, "code": "CMS-165", "title": "Con kiwi đối chiếu kho", "parent": { "id": 164, "code": "CMS-164", "title": "Việc cha dựng sẵn giao hàng" }, "…": "TaskListItemDto đủ trường" } ],
+  "matchedChildrenTotal": 1
+}
+```
+
+| Trường | Nghĩa |
+|---|---|
+| `treeMatch` | Chính việc này khớp bộ lọc nhắm việc. `false`: chỉ hiện vì có việc con khớp, web làm mờ. Không có bộ lọc nhắm việc thì luôn `true` |
+| `matchedChildren` | Việc con khớp bộ lọc nhắm việc, người xem xem được, **cùng thứ tự** với danh sách (`sort`), tối đa 50. Không có bộ lọc nhắm việc thì `[]`: web tải việc con khi người dùng mở (mục 36.3). Mỗi phần tử là `TaskListItemDto` đủ quyền (`transitions`, `permissions`…), đổi trạng thái ngay trong danh sách được |
+| `matchedChildrenTotal` | Tổng số việc con khớp, có thể hơn 50; `0` khi không có bộ lọc nhắm việc |
+
+Quyền xem như danh sách thường (mục 1.1), áp cho cả việc cấp trên lẫn việc con. Việc con người xem thấy được (người làm, người
+theo dõi, trưởng phòng của người làm) mà **việc cha thì không**: trả việc con đó thành **một dòng cấp trên riêng**, `parent` như
+hiện nay (`title: null`, chỉ số hiệu), `treeMatch: true`, `matchedChildren: []`; giai đoạn, đợt xét theo việc cha của nó. Trường
+hợp này chỉ xảy ra với người không phải thành viên dự án (thành viên, người xem, trưởng phòng của thành viên, ADMIN, DIRECTOR
+thấy mọi việc của dự án), nên trên trang dự án hầu như không gặp; người không xem được dự án nhận danh sách rỗng hoặc chỉ các
+việc này, không 404, như danh sách cũ.
+
+Web **không** ghi `tree` lên đường dẫn: chế độ cây là mặc định của danh sách trên trang dự án (mục 36.5).
+
+### 36.2 Lọc giai đoạn, đợt gồm việc con (cả khi không `tree`)
+
+`groupId`, `sprintId` ở `GET /tasks`, `/tasks/board`, `/tasks/timeline`, `/tasks/calendar` từ 23/12/2026 khớp việc thuộc giai
+đoạn, đợt **hoặc** việc có việc cha thuộc giai đoạn, đợt đó. Trước đây việc con (luôn `group: null`, `sprint: null`) bị lọc mất.
+Hệ quả web cần biết:
+
+- Bảng việc lọc đợt có thêm thẻ việc con của việc trong đợt. Dòng việc con vẫn có `group: null`, `sprint: null`; muốn xếp việc
+  con vào nhóm của việc cha thì tra `parent.id` trong cùng danh sách.
+- `backlog=true` vẫn chỉ việc cấp trên (việc con không xếp đợt riêng). Hộp Đóng đợt vẫn dùng `topLevel=true` như mục 13.
+- Báo cáo việc quá hạn lọc `groupId` gồm cả việc con quá hạn của việc thuộc giai đoạn (mục 16); báo cáo tiến độ không đổi số.
+
+### 36.3 Mở việc con: `GET /v1/tasks?parentId=<id>`
+
+Trả mọi việc con người xem xem được của một việc (cả việc con đã huỷ, nên `meta.total` có thể lớn hơn `subtasks.total` vốn
+không đếm việc huỷ). Gửi **cùng `sort`** với danh sách để thứ tự khớp `matchedChildren`. `limit` kèm `parentId` được tới
+**500** (một lần là đủ), không kèm `parentId` vẫn tối đa 100; quá → 400 `BAD_REQUEST` "Mỗi lần tải tối đa 100 việc, khi mở việc
+con của một việc thì tối đa 500." Gợi ý: `GET /tasks?parentId=164&sort=dueDate&limit=500`.
+
+### 36.4 Mã lỗi
+
+Không có mã mới. 400 `BAD_REQUEST` khi dùng `tree` sai chỗ (36.1) hay `limit` quá (36.3), câu tiếng Việt trong `message`.
+
+### 36.5 Web: trang dự án
+
+- Thẻ **Việc**, chế độ **Bảng và danh sách**, phần danh sách gọi `GET /tasks?view=project&projectId=<id>&tree=true` cùng thanh
+  lọc 22.3 (`taskGroup` → `groupId`, `sprint` → `sprintId` hoặc `backlog=true`). `tree` không lên đường dẫn. Việc của tôi và Việc
+  của phòng giữ danh sách phẳng như cũ.
+- Nhóm mặc định của danh sách trang dự án là **giai đoạn** (`group=taskGroup`, giá trị mặc định nên không ghi lên đường dẫn ở
+  trang này); chọn nhóm khác thì ghi `group` như mục 22.3. Nhóm theo `group` của dòng cấp trên; nhóm "Chưa có giai đoạn" xếp cuối.
+- Mở việc con (36.3), mở việc trong khung chi tiết (`task=`) và đổi trạng thái việc con dùng đúng API, quyền như việc thường.
+
+### 36.6 Mobile
+
+Không bắt buộc đổi. Mobile muốn hiện cây thì dùng như web; danh sách phẳng cũ vẫn chạy, chỉ khác là lọc giai đoạn, đợt nay có
+thêm việc con (36.2).
+
+### 36.7 Kịch bản phải thử trên web
+
+1. Mở dự án (CMS): danh sách nhóm theo giai đoạn mặc định; đầu nhóm có tên, số việc, % xong, gập được; nhóm "Chưa có giai đoạn"
+   cuối; F5 giữ nguyên (không có `tree` trên đường dẫn).
+2. Mũi tên mở, gập việc con, mặc định gập; chip "x/y" theo `subtasks`; mở thì tải việc con (`parentId`), thứ tự như danh sách;
+   việc không có việc con không có mũi tên.
+3. Lọc người làm, trạng thái, hạn, ưu tiên, điểm, gõ tìm (cả số hiệu việc con, chữ trong tiêu đề việc con): việc cha khớp hiện
+   thường, việc cha không khớp hiện mờ, việc con khớp hiện ngay bên dưới (mở sẵn); có "Xem đủ N việc con" tải hết việc con của
+   việc đó; bỏ lọc thì về gập như cũ.
+4. Lọc giai đoạn, đợt, Việc chờ xếp: việc con vẫn theo việc cha (mở ra thấy đủ).
+5. Bấm việc con mở khung chi tiết (`task=`, F5 giữ); chuyển trạng thái việc con ngay trong danh sách, chip "x/y" của việc cha
+   cập nhật; việc cha còn việc con chưa xong thì nút Báo xong hiện câu `TASK_SUBTASKS_OPEN` như mục 3.3a.
+6. Tải thêm (trang sau) giữ trạng thái mở, gập của các việc đã tải; tạo việc con mới thì hiện dưới việc cha đang mở.
+7. Vai: thành viên, người xem (chỉ xem, không đổi trạng thái), trưởng phòng xem qua phòng, ADMIN; module chỉ xem ẩn nút ghi.
+8. Lỗi API hiện toast, không trắng trang; rỗng, đang tải; màn 390 px: mũi tên đủ lớn để bấm, việc con thụt lề vừa màn, không
+   tràn ngang.

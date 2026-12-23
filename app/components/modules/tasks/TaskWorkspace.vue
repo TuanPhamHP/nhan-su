@@ -15,6 +15,7 @@
 		TaskGroup,
 		TaskListItem,
 		TaskListQuery,
+		TaskSort,
 		TaskSprint,
 		TaskWipLimits,
 	} from '~/types/tasks.types';
@@ -57,10 +58,17 @@
 			initialMode?: TaskFilterState['mode'] | null;
 			/** Chữ thẻ đầu của hàng chế độ xem (mặc định "Việc"); trang một dự án ghi "Bảng và danh sách". */
 			workLabel?: string;
+			/**
+			 * Danh sách dạng cây (bridge mục 36): chỉ trang một dự án. Danh sách gọi `tree=true` (không ghi lên đường dẫn), mỗi
+			 * việc cấp trên mở, gập việc con; đang lọc thì việc con khớp hiện sẵn dưới việc cha. Việc của tôi, Việc của phòng
+			 * giữ danh sách phẳng.
+			 */
+			tree?: boolean;
 		}>(),
 		{
 			initialMode: null,
 			workLabel: undefined,
+			tree: false,
 			boardKind: 'shared',
 			filterDefaults: () => ({}),
 			quickCreate: null,
@@ -122,6 +130,18 @@
 	const calendarRef = ref<InstanceType<typeof TaskCalendar> | null>(null);
 	/** Truy vấn đầy đủ cho Tiến độ và Lịch: hai màn tự tải theo khoảng ngày của mình. */
 	const viewQuery = computed<TaskListQuery>(() => ({ ...props.base, ...filters.apiQuery.value }));
+	/** Thứ tự của Danh sách; mở việc con (`parentId`) gửi cùng thứ tự để khớp `matchedChildren` (bridge mục 36.3). */
+	const LIST_SORT: TaskSort = 'dueDate';
+	/** Đổi bộ lọc thì danh sách cây về trạng thái đầu (việc con gập lại, bỏ phần đã tải). */
+	const treeKey = computed(() => JSON.stringify({ ...props.base, ...filters.apiQuery.value }));
+	/**
+	 * Việc con đổi (trong danh sách, khung chi tiết): tải lại ngầm để dòng việc con và chip "x/y" của việc cha đúng. Dùng
+	 * chung hẹn giờ với kênh thời gian thực bên dưới: thao tác vừa làm và tiếng vọng của nó gộp thành một lần tải.
+	 */
+	function refreshTree() {
+		if (timer) clearTimeout(timer);
+		timer = setTimeout(() => load(false, true), 300);
+	}
 
 	async function load(more = false, silent = false) {
 		if (state.mode === 'timeline' || state.mode === 'calendar') {
@@ -139,7 +159,8 @@
 				board.value = await service.board({ ...props.base, ...rest, includeCancelled: state.cancelled || undefined });
 			} else {
 				const next = more ? page.value + 1 : 1;
-				const res = await service.list({ ...props.base, ...filters.apiQuery.value, sort: 'dueDate', page: next, limit: 50 });
+				const query = { ...props.base, ...filters.apiQuery.value, sort: LIST_SORT, page: next, limit: 50 };
+				const res = props.tree ? await service.listTree(query) : await service.list(query);
 				tasks.value = more ? [...tasks.value, ...res.data] : res.data;
 				total.value = res.meta.total;
 				page.value = next;
@@ -162,20 +183,23 @@
 			loadPeople();
 		});
 	});
+	// Khoá là một chuỗi: chỉ tải lại khi giá trị đổi thật. Trả mảng mới mỗi lần thì Vue coi là đổi mỗi khi trang chứa dựng
+	// lại `base` (trang dự án tải lại số đếm sau mỗi thao tác), danh sách hiện khung xám rồi dựng lại, mất việc con đang mở.
 	watch(
-		() => [
-			state.mode,
-			state.q,
-			state.status,
-			state.due,
-			state.priority,
-			state.assignee,
-			state.cancelled,
-			state.taskGroup,
-			state.sprint,
-			state.points,
-			JSON.stringify(props.base),
-		],
+		() =>
+			JSON.stringify([
+				state.mode,
+				state.q,
+				state.status,
+				state.due,
+				state.priority,
+				state.assignee,
+				state.cancelled,
+				state.taskGroup,
+				state.sprint,
+				state.points,
+				props.base,
+			]),
 		() => {
 			if (ready) load();
 		},
@@ -228,7 +252,10 @@
 	function onChanged(t: TaskDetail) {
 		const old = shownRow(t.id);
 		const i = tasks.value.findIndex(x => x.id === t.id);
-		if (i >= 0) tasks.value.splice(i, 1, t);
+		// Danh sách cây: giữ `treeMatch`, `matchedChildren` của dòng cũ (bản việc máy chủ trả không có hai trường này).
+		if (i >= 0) tasks.value.splice(i, 1, props.tree ? { ...tasks.value[i], ...t } : t);
+		// Việc con không phải dòng của danh sách cây: tải lại ngầm để dòng việc con và chip của việc cha theo bản mới.
+		if (!old && props.tree && state.mode === 'list') refreshTree();
 		// `TaskBoard` chép cột ra bản riêng khi `board` đổi tham chiếu: thay thẻ rồi đổi tham chiếu để nó dựng lại.
 		const b = board.value;
 		if (b?.columns.some(c => c.tasks.some(x => x.id === t.id))) {
@@ -238,6 +265,13 @@
 		return old;
 	}
 	function onPanelChanged(t: TaskDetail) {
+		// Danh sách cây giữ bản riêng của việc con (đã tải khi mở): sửa trong khung thì tải lại ngầm, kể cả việc cấp trên
+		// (thêm việc con trong khung làm đổi chip "x/y" và danh sách việc con đang mở).
+		if (props.tree && state.mode === 'list') {
+			onChanged(t);
+			refreshTree();
+			return;
+		}
 		const old = onChanged(t);
 		// Bảng việc xếp thẻ theo trạng thái: chỉ tải lại khi trường đó đổi, còn lại đã thay thẻ tại chỗ.
 		// Tiến độ, Lịch tự giữ dữ liệu riêng nên vẫn nhắc tải lại.
@@ -366,10 +400,14 @@
 					:disabled="readOnly"
 					:task-groups="taskGroups"
 					:can-edit-group="canContribute"
+					:tree="tree"
+					:tree-key="treeKey"
+					:sort="LIST_SORT"
+					:hide-empty-groups="tree && filters.isFiltered.value"
 					@open="t => panel.open(t.code)"
 					@changed="onChanged"
 					@created="onCreated"
-					@reload="load()"
+					@reload="tree ? load(false, true) : load()"
 				/>
 				<div v-if="tasks.length < total" class="text-center">
 					<CommonAppButton variant="secondary" size="sm" :loading="loadingMore" @click="load(true)">

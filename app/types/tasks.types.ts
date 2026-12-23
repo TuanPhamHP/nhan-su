@@ -363,6 +363,24 @@ export interface TaskListQuery {
 	 * `>=`, `<`, `<=` kèm số, ghép bằng VÀ. Việc chưa có điểm tính là 0. VD `>=3`, `>=2,<=5`, `=0`.
 	 */
 	points?: string;
+	/**
+	 * Danh sách dạng cây (bridge mục 36.1): chỉ khi xem một dự án (`projectId`, `view` trống hoặc `project`), trả việc cấp trên
+	 * kèm việc con khớp bộ lọc. Không dùng kèm `parentId`. Dùng qua `service.listTree`.
+	 */
+	tree?: boolean;
+}
+
+/**
+ * Một dòng của danh sách dạng cây (`TaskTreeItemDto`, bridge mục 36.1): việc cấp trên, thêm việc con khớp bộ lọc nhắm việc
+ * (người, trạng thái, hạn, ưu tiên, điểm, tìm chữ). Không có bộ lọc như vậy thì `treeMatch` luôn `true`, `matchedChildren` rỗng.
+ */
+export interface TaskTreeItem extends TaskListItem {
+	/** Chính việc này khớp bộ lọc nhắm việc; `false`: chỉ hiện vì có việc con khớp, giao diện làm mờ. */
+	treeMatch: boolean;
+	/** Việc con khớp, cùng thứ tự với danh sách, tối đa 50. */
+	matchedChildren: TaskListItem[];
+	/** Tổng số việc con khớp (có thể hơn 50). */
+	matchedChildrenTotal: number;
 }
 
 export interface CreateTaskBody {
