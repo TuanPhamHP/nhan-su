@@ -343,7 +343,11 @@ export interface TaskListQuery {
 	/** Danh sách mã cách nhau dấu phẩy. */
 	status?: string;
 	priority?: string;
-	due?: TaskDueFilter;
+	/**
+	 * Một hay nhiều hạn cách nhau dấu phẩy (`overdue,today`, bridge mục 38), khớp một trong số đó; `range` đứng riêng kèm
+	 * `dueFrom`, `dueTo`.
+	 */
+	due?: TaskDueFilter | string;
 	dueFrom?: string;
 	dueTo?: string;
 	topLevel?: boolean;
@@ -353,8 +357,14 @@ export interface TaskListQuery {
 	page?: number;
 	limit?: number;
 	includeCancelled?: boolean;
+	/** Một giai đoạn (cũ). Thanh lọc gửi `groupIds`. */
 	groupId?: number;
+	/** Nhiều id giai đoạn cách nhau dấu phẩy, khớp một trong số đó (bridge mục 38, tối đa 50). */
+	groupIds?: string;
+	/** Một đợt (cũ; thẻ Việc chờ xếp và Đợt vẫn dùng). Thanh lọc gửi `sprintIds`. */
 	sprintId?: number;
+	/** Nhiều id đợt cách nhau dấu phẩy; kèm `backlog=true` là đợt đã chọn HOẶC việc chờ xếp (bridge mục 38). */
+	sprintIds?: string;
 	recurrenceId?: number;
 	/** Việc chờ xếp của dự án bật đợt (dùng kèm `projectId`). */
 	backlog?: boolean;

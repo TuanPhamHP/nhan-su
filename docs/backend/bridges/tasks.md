@@ -211,7 +211,9 @@ khung chi tiết). Form tạo việc và việc định kỳ nhập từng mục
 | `assigneeIds`, `assignerIds` | Danh sách id cách nhau dấu phẩy: `assigneeIds=6,7` |
 | `status`, `priority` | Danh sách mã cách nhau dấu phẩy: `status=TODO,IN_PROGRESS` |
 | `points` | Lọc điểm khối lượng kiểu JQL, mục 3.1a: `points=>=3`, `points=>=2,<=5` |
-| `due` | `overdue` (chưa báo xong và hạn đã qua) · `today` · `this_week` · `next_week` (tuần bắt đầu thứ Hai) · `range` với `dueFrom`, `dueTo` |
+| `due` | `overdue` (chưa báo xong và hạn đã qua) · `today` · `this_week` · `next_week` (tuần bắt đầu thứ Hai) · `range` với `dueFrom`, `dueTo`. Từ 23/12/2026 nhận nhiều giá trị cách nhau dấu phẩy, khớp một trong số đó (`due=overdue,today`); `range` đứng riêng (mục 38) |
+| `groupId`, `groupIds` | Giai đoạn: một id (`groupId`, cũ) hoặc nhiều id cách nhau dấu phẩy (`groupIds=4,7`, từ 23/12/2026, tối đa 50), gửi cả hai thì gộp; khớp một trong số đó (mục 38) |
+| `sprintId`, `sprintIds`, `backlog` | Đợt: một id (`sprintId`) hoặc nhiều (`sprintIds=2,5`, tối đa 50); `backlog=true` việc chờ xếp. Gửi đợt kèm `backlog=true` thì là đợt đã chọn **hoặc** việc chờ xếp (mục 38) |
 | `topLevel=true` | Bỏ việc con. `parentId=` chỉ việc con của một việc (mở việc con ở danh sách dạng cây, mục 36.3) |
 | `q` | Tìm không dấu theo tiêu đề (`unaccent`), hoặc theo số hiệu (`hq-12`) |
 | `sort` | `dueDate` (mặc định) · `-dueDate` · `priority` · `-priority` (Gấp trước) · `createdAt` · `-createdAt` · `updatedAt` · `-updatedAt` · `code` · `board` (thứ tự bảng việc). Xếp theo hạn (`dueDate`, `-dueDate`, và hạn là khoá phụ của `priority`) thì việc không hạn **luôn ở cuối**, cả tăng lẫn giảm |
@@ -1029,16 +1031,16 @@ thì không biết mình bị đưa vào đâu). Mọi đường dẫn cũ vẫn
 
 | Tham số | Giá trị (mặc định) |
 |---|---|
-| `mode` | `board`, `timeline`, `calendar` (Danh sách) |
+| `mode` | `board`, `timeline`, `calendar` (Danh sách). Thiếu trên đường dẫn thì web dùng kiểu Danh sách/Bảng việc người dùng chọn lần cuối (mục 38.3) |
 | `q` | từ khoá tiêu đề hoặc số hiệu |
-| `status` | một trạng thái hoặc `TODO,IN_PROGRESS,IN_REVIEW` (Chưa xong); trống là mọi trạng thái |
-| `due` | `overdue`, `today`, `this_week`, `next_week` |
-| `priority` | mã ưu tiên |
-| `assignee` | id người thực hiện |
+| `status` | một hay nhiều nhóm trạng thái cách nhau dấu phẩy (`TODO,IN_PROGRESS,IN_REVIEW` là Chưa xong); trống là mọi trạng thái |
+| `due` | một hay nhiều trong `overdue`, `today`, `this_week`, `next_week`, cách nhau dấu phẩy |
+| `priority` | một hay nhiều mã ưu tiên, cách nhau dấu phẩy |
+| `assignee` | một hay nhiều id người thực hiện, cách nhau dấu phẩy |
 | `group` | `assignee`, `due`, `taskGroup`, `none` (theo trạng thái), chỉ ở Danh sách. Trang dự án từ 23/12/2026 mặc định `taskGroup` (theo giai đoạn) và danh sách ở dạng cây, `tree` không lên đường dẫn (mục 36.5) |
 | `cancelled` | `1` hiện việc đã huỷ (Bảng việc: cột Đã huỷ) |
-| `taskGroup` | id nhóm việc |
-| `sprint` | id đợt hoặc `backlog` |
+| `taskGroup` | một hay nhiều id giai đoạn, cách nhau dấu phẩy (gửi API là `groupIds`) |
+| `sprint` | một hay nhiều id đợt và/hoặc `backlog`, cách nhau dấu phẩy (gửi API là `sprintIds` và `backlog=true`) |
 | `scale` | Tiến độ: `week`, `month` (Ngày; thiếu thì lấy thang nhớ trong trình duyệt) |
 | `date` | Tiến độ: ngày neo `YYYY-MM-DD` (hôm nay) |
 | `byGroup` | Tiến độ: `0` tắt "Theo nhóm việc" (bật) |
@@ -1816,3 +1818,53 @@ Không bắt buộc đổi. Muốn hiện thông tin Jira trong lịch sử thì
 5. Bấm một dự án ở danh sách: mở thẻ Giai đoạn, thẻ này đứng đầu; bấm thẻ Việc thì đường dẫn có `tab=tasks`, F5 giữ thẻ Việc;
    bấm tên giai đoạn sang thẻ Việc lọc đúng giai đoạn; mở đường dẫn `?task=<mã>` (thông báo) vào thẻ Việc kèm khung chi tiết.
 6. Người xem, module chỉ xem: Lịch sử, File & link đọc được, không có nút ghi; màn 390 px không tràn ngang.
+
+---
+
+## 38. Lọc chọn nhiều, nhớ kiểu xem, thẻ trang dự án (23/12/2026)
+
+User xem trang dự án CMS và yêu cầu: danh sách lựa chọn của các ô lọc rộng hơn, lựa chọn đã chọn nổi rõ; các ô lọc chọn được
+nhiều giá trị; nhớ kiểu Danh sách/Bảng việc chọn lần cuối; thẻ Giai đoạn, Việc… bỏ viền xanh khi bấm và thẻ đang chọn dạng tab
+tệp. Không đổi schema, không thêm route.
+
+### 38.1 API: tham số chọn nhiều
+
+Áp cho `GET /tasks`, `/tasks/board`, `/tasks/timeline`, `/tasks/calendar` (cùng bộ lọc, mục 3.1):
+
+| Tham số | Trước | Từ 23/12/2026 |
+|---|---|---|
+| `assigneeIds`, `status`, `priority` | đã nhận nhiều giá trị | không đổi |
+| `due` | một giá trị | nhiều giá trị cách nhau dấu phẩy, khớp **một trong** các điều kiện: `due=overdue,today` là quá hạn (chưa báo xong) hoặc hạn hôm nay (kể cả đã xong). `range` đứng riêng (ghép với giá trị khác là 400) |
+| `groupIds` (mới) | `groupId` một id | nhiều id giai đoạn, khớp một trong số đó; gửi cả `groupId` thì gộp. Việc con đi theo việc cha như `groupId` (mục 36.2) |
+| `sprintIds` (mới) | `sprintId` một id | nhiều id đợt, khớp một trong số đó; gửi cả `sprintId` thì gộp; việc con đi theo việc cha |
+| `backlog=true` kèm đợt | (trước đây là VÀ, ra rỗng) | đợt đã chọn **hoặc** việc chờ xếp |
+
+Các bộ lọc khác nhau vẫn nối bằng VÀ (giai đoạn VÀ trạng thái VÀ người…). Tham số cũ một giá trị vẫn chạy như trước (trợ lý AI,
+thẻ Việc chờ xếp và Đợt đang dùng). Danh sách dạng cây (mục 36): giai đoạn, đợt, việc chờ xếp xét trên việc cấp trên như cũ.
+Sai giá trị (`due=tomorrow`, `due=overdue,range`, `groupIds=4,a`, id ≤ 0, quá 50 id) là 400 `BAD_REQUEST`.
+
+### 38.2 Web: thanh lọc chọn nhiều
+
+Ô Người thực hiện, Trạng thái, Hạn nộp, Ưu tiên, Giai đoạn, Đợt chọn được nhiều giá trị (ô Điểm và ô Nhóm theo giữ như cũ).
+Đường dẫn ghi giá trị cách nhau dấu phẩy (mục 22.3: `assignee=12,15`, `taskGroup=4,7`, `sprint=5,backlog`); bộ lọc lưu trong
+trình duyệt dạng cũ (một giá trị) vẫn đọc được. Danh sách lựa chọn rộng theo chữ, tối thiểu bằng ô, tối đa 600px từ màn `lg`;
+lựa chọn đã chọn có nền màu chính nhạt, chữ đậm, ô đánh dấu đặc. Ô đóng ghi tên lựa chọn đầu "+n" khi chọn nhiều.
+
+### 38.3 Web: nhớ kiểu Danh sách/Bảng việc
+
+Lựa chọn Danh sách/Bảng việc lần cuối nhớ trong trình duyệt (theo công ty và người dùng, không theo dự án hay phạm vi). Mở thẻ
+Việc của dự án hay Việc của tôi mà đường dẫn không có `mode` thì dùng lựa chọn này thay cho mặc định Bảng việc.
+
+### 38.4 Mobile
+
+Không bắt buộc đổi. Muốn lọc nhiều giai đoạn, đợt thì dùng `groupIds`, `sprintIds` như 38.1.
+
+### 38.5 Kịch bản phải thử trên web
+
+1. Mỗi ô chọn nhiều: chọn, bỏ chọn nhiều giá trị; ô đóng ghi "A +2"; danh sách gọi đúng tham số; đường dẫn, F5 giữ; "Về mặc định"
+   xoá hết.
+2. Bộ lọc lưu kiểu cũ (một giá trị) trong trình duyệt vẫn mở đúng.
+3. Danh sách lựa chọn rộng tới 600px ở màn rộng, không tràn màn hẹp; lựa chọn đã chọn nổi rõ.
+4. Chọn Danh sách, mở dự án khác, mở lại trình duyệt: vẫn Danh sách; chọn Bảng việc thì ngược lại.
+5. Thẻ trang dự án: bấm chuột không còn viền xanh, dùng phím Tab có viền; thẻ đang chọn nền màu chính, chữ trắng, bo góc trên.
+6. Màn 390 px: thanh lọc trong khay dưới vẫn chọn nhiều được.

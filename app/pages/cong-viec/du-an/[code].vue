@@ -371,15 +371,23 @@
 				Bạn là người xem của dự án này nên chỉ xem được, không tạo việc, đổi nhóm hay bình luận.
 			</p>
 
-			<div class="flex gap-4 overflow-x-auto border-b border-gray-200 text-sm dark:border-gray-700" role="tablist" aria-label="Phần của dự án" data-testid="project-tabs">
+			<!--
+				Thẻ kiểu tab tệp (bridge mục 38): thẻ đang chọn nền màu chính, chữ trắng, bo góc trên, dính vào đường kẻ dưới; viền
+				xanh chỉ hiện khi đi bằng bàn phím (`focus-visible`), bấm chuột xong không còn viền. Màn hẹp cuộn ngang.
+			-->
+			<div class="flex gap-1 overflow-x-auto border-b-2 border-brand-600 text-sm dark:border-brand-500" role="tablist" aria-label="Phần của dự án" data-testid="project-tabs">
 				<button
 					v-for="t in tabs"
 					:key="t.key"
 					type="button"
 					role="tab"
 					:aria-selected="tab === t.key"
-					class="-mb-px shrink-0 border-b-2 px-1 pb-2 font-medium focus:outline-none focus:ring-2 focus:ring-brand-500"
-					:class="tab === t.key ? 'border-brand-600 text-brand-700 dark:text-brand-300' : 'border-transparent text-gray-600 dark:text-gray-400'"
+					class="shrink-0 rounded-t-lg px-3 py-2 font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset"
+					:class="
+						tab === t.key
+							? 'bg-brand-600 text-white focus-visible:ring-white/80 dark:bg-brand-500 dark:text-white'
+							: 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-brand-500 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100'
+					"
 					:data-testid="`project-tab-${t.key}`"
 					@click="setTab(t.key)"
 				>
