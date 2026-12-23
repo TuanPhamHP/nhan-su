@@ -8,7 +8,7 @@
 	import TaskList from '~/components/modules/tasks/TaskList.vue';
 	import { useTasksService } from '~/services/tasks.service';
 	import { TASK_PROJECT_CONTEXT } from '~/composables/useTaskDetailCache';
-	import type { TaskFilterState } from '~/composables/useTaskFilters';
+	import { TASK_FILTER_KEYS, type TaskFilterState } from '~/composables/useTaskFilters';
 	import type {
 		TaskBoard as TaskBoardData,
 		TaskDetail,
@@ -19,6 +19,8 @@
 		TaskSprint,
 		TaskWipLimits,
 	} from '~/types/tasks.types';
+	import { useAuthStore } from '~/stores/auth';
+	import { isTaskWorkMode, pickInitialMode, readTaskWorkMode, taskWorkModeKey } from '~/utils/task-work-mode';
 	import { taskErrorInfo } from '~/utils/tasks.utils';
 
 	/**
@@ -64,8 +66,14 @@
 			 * giữ danh sách phẳng.
 			 */
 			tree?: boolean;
+			/**
+			 * Dùng và ghi kiểu Danh sách/Bảng việc nhớ theo công ty, người dùng (bridge mục 38.3). Tắt ở màn có luật riêng: Chờ tôi
+			 * nghiệm thu (việc chỉ có một trạng thái nên luôn mở Danh sách), việc của người nghỉ việc.
+			 */
+			rememberWorkMode?: boolean;
 		}>(),
 		{
+			rememberWorkMode: true,
 			initialMode: null,
 			workLabel: undefined,
 			tree: false,
@@ -103,6 +111,18 @@
 	);
 	const filters = useTaskFilters(() => props.storageKey, props.filterDefaults);
 	const { state } = filters;
+
+	/** Kiểu Danh sách/Bảng việc nhớ theo công ty và người dùng (bridge mục 38.3); null là màn này không nhớ. */
+	const route = useRoute();
+	const authStore = useAuthStore();
+	const workModeKey = computed(() => (props.rememberWorkMode ? taskWorkModeKey(authStore.company?.code, authStore.user?.id) : null));
+	function safeLocal(): Storage | null {
+		try {
+			return window.localStorage;
+		} catch {
+			return null;
+		}
+	}
 
 	const tasks = ref<TaskListItem[]>([]);
 	const total = ref(0);
@@ -175,7 +195,11 @@
 
 	let ready = false;
 	onMounted(() => {
+		// Đọc trước `init`: `init` ghi bộ lọc đã lưu lên đường dẫn, sau đó không còn biết đường dẫn gốc có `mode` hay không.
+		const urlHasMode = route.query.mode !== undefined;
 		filters.init();
+		// Đường dẫn không có `mode` mà đang ở Danh sách/Bảng việc: dùng kiểu nhớ, thay cho mặc định và bản lưu theo phạm vi.
+		if (workModeKey.value) state.mode = pickInitialMode(state.mode, urlHasMode, readTaskWorkMode(safeLocal(), workModeKey.value));
 		if (props.initialMode) state.mode = props.initialMode;
 		nextTick(() => {
 			ready = true;
@@ -296,6 +320,20 @@
 		},
 	);
 
+	/** Như `isDefault` của bộ lọc, trừ kiểu Danh sách/Bảng việc khi màn nhớ kiểu (kiểu đó là lựa chọn, không phải bộ lọc). */
+	const atDefault = computed(() =>
+		TASK_FILTER_KEYS.every(k => (k === 'mode' && !!workModeKey.value && isTaskWorkMode(state.mode)) || state[k] === filters.defaults[k]),
+	);
+	/**
+	 * Về mặc định: xoá bộ lọc. Màn nhớ kiểu Danh sách/Bảng việc thì giữ kiểu đang xem (người dùng đã chọn kiểu đó, mục 38.3),
+	 * không nhảy về Bảng việc mặc định của phạm vi.
+	 */
+	function resetFilters() {
+		const mode = state.mode;
+		filters.reset();
+		if (workModeKey.value && isTaskWorkMode(mode)) state.mode = mode;
+	}
+
 	/**
 	 * Trang chứa đặt bộ lọc từ ngoài (bấm một người ở dải tóm tắt Việc của phòng): ghi vào trạng thái lọc,
 	 * đường dẫn và danh sách tự theo.
@@ -312,13 +350,14 @@
 		<TaskFilterBar
 			:state="state"
 			:people="people"
-			:is-default="filters.isDefault.value"
+			:is-default="atDefault"
 			:task-groups="taskGroups"
 			:sprints="sprints"
 			:show-project-group="showProject"
 			:default-work-mode="filters.defaults.mode === 'list' ? 'list' : 'board'"
+			:work-mode-key="workModeKey"
 			:work-label="workLabel"
-			@reset="filters.reset()"
+			@reset="resetFilters"
 		>
 			<!-- Trang chứa đặt thanh phạm vi đầu hàng lọc, khối riêng của phạm vi ngay dưới hàng lọc. -->
 			<template #start><slot name="filters-start" /></template>

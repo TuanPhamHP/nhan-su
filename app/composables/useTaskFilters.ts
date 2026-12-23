@@ -1,4 +1,5 @@
-import type { TaskDueFilter, TaskListQuery } from '~/types/tasks.types';
+import type { TaskListQuery } from '~/types/tasks.types';
+import { codeListParam, dueListParam, idListParam, sprintFilterParams } from '~/utils/task-filter-values';
 import { pointsQuery } from '~/utils/tasks.utils';
 
 /**
@@ -31,8 +32,13 @@ export interface TaskFilterState {
 	/** Bốn chế độ xem dùng chung thanh lọc (UI-04): Danh sách, Bảng việc, Tiến độ, Lịch. */
 	mode: TaskViewMode;
 	q: string;
+	/**
+	 * Các ô chọn nhiều (bridge mục 38): giá trị cách nhau dấu phẩy, giữ kiểu chuỗi để bộ lọc lưu dạng cũ một giá trị vẫn đọc
+	 * được. Trạng thái: nhóm trạng thái (`TODO,IN_PROGRESS,IN_REVIEW` là Chưa xong); hạn: `overdue`, `today`, `this_week`,
+	 * `next_week`; ưu tiên: mã; người thực hiện: id.
+	 */
 	status: string;
-	due: '' | TaskDueFilter;
+	due: string;
 	priority: string;
 	assignee: string;
 	/**
@@ -41,9 +47,9 @@ export interface TaskFilterState {
 	 */
 	group: TaskListGroupBy;
 	cancelled: boolean;
-	/** Lô 2: lọc theo nhóm việc (id, hoặc rỗng). */
+	/** Lọc theo giai đoạn: một hay nhiều id cách nhau dấu phẩy, rỗng là mọi giai đoạn (gửi API là `groupIds`). */
 	taskGroup: string;
-	/** Lô 2: lọc theo đợt: id đợt, `backlog` (việc chờ xếp) hoặc rỗng. */
+	/** Lọc theo đợt: id đợt và/hoặc `backlog` (việc chờ xếp), cách nhau dấu phẩy (gửi API là `sprintIds`, `backlog=true`). */
 	sprint: string;
 	/** Lọc điểm kiểu JQL (`>=3`, `>=2,<=5`, `=0`), rỗng là không lọc. */
 	points: string;
@@ -147,15 +153,15 @@ export function useTaskFilters(storageKey: () => string, overrides: Partial<Task
 	const isDefault = computed(() => KEYS.every(k => state[k] === defaults[k]));
 
 	/** Phần bộ lọc gửi lên API (không gồm chế độ xem, cách nhóm). */
+	/** Ô chọn nhiều gửi nguyên danh sách (bỏ trùng, bỏ giá trị hỏng); giai đoạn, đợt gửi `groupIds`, `sprintIds` (bridge mục 38). */
 	const apiQuery = computed<TaskListQuery>(() => ({
 		q: state.q.trim() || undefined,
-		status: state.status || undefined,
-		due: state.due || undefined,
-		priority: state.priority || undefined,
-		assigneeIds: state.assignee || undefined,
-		groupId: state.taskGroup ? Number(state.taskGroup) : undefined,
-		sprintId: state.sprint && state.sprint !== 'backlog' ? Number(state.sprint) : undefined,
-		backlog: state.sprint === 'backlog' || undefined,
+		status: codeListParam(state.status),
+		due: dueListParam(state.due),
+		priority: codeListParam(state.priority),
+		assigneeIds: idListParam(state.assignee),
+		groupIds: idListParam(state.taskGroup),
+		...sprintFilterParams(state.sprint),
 		points: pointsQuery(state.points),
 	}));
 

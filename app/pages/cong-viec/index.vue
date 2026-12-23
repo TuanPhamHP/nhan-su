@@ -405,6 +405,7 @@
 			:reorder="workspace.reorder"
 			:filter-defaults="workspace.filterDefaults"
 			:initial-mode="scope === 'review' ? null : carryMode"
+			:remember-work-mode="scope !== 'review' && !offboardId"
 			:quick-create="readOnly ? null : workspace.quickCreate"
 			:show-project="true"
 			:read-only="readOnly"
