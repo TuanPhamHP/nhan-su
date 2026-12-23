@@ -2,6 +2,7 @@
 	import TaskEmptyState from '~/components/modules/tasks/TaskEmptyState.vue';
 	import TaskProjectFormModal from '~/components/modules/tasks/TaskProjectFormModal.vue';
 	import TaskProjectStatusBadge from '~/components/modules/tasks/TaskProjectStatusBadge.vue';
+	import { useAuthStore } from '~/stores/auth';
 	import { useDirectoryStore } from '~/stores/directory';
 	import { useTasksService } from '~/services/tasks.service';
 	import { tasksProjectOpenTour } from '~/tours/tasks';
@@ -26,6 +27,9 @@
 	const { canUse, canWrite } = useModuleAccess();
 	const readOnly = computed(() => !canWrite('TASKS'));
 	const today = vnToday();
+	/** Nhập từ Jira (bridge mục 35) chỉ ADMIN dùng được, và không ở chế độ chỉ xem. */
+	const authStore = useAuthStore();
+	const canImportJira = computed(() => !readOnly.value && authStore.user?.role === 'ADMIN');
 
 	type StatusFilter = TaskProjectStatus | 'OVERDUE' | '';
 
@@ -197,6 +201,9 @@
 <template>
 	<div class="space-y-4 pb-24">
 		<UiPageHeader title="Dự án" description="Dự án gom các việc cùng một mục tiêu, chia thành giai đoạn. Bạn thấy dự án mình là thành viên; người tạo dự án là quản lý dự án.">
+			<CommonAppButton v-if="canImportJira" variant="outline" data-testid="project-jira-import-open" @click="router.push('/cong-viec/du-an/nhap-jira')">
+				<Icon name="heroicons:arrow-down-tray" class="mr-1 h-4 w-4" />Nhập từ Jira
+			</CommonAppButton>
 			<CommonAppButton v-if="!readOnly" data-testid="project-create-open" @click="showForm = true">
 				<Icon name="heroicons:plus" class="mr-1 h-4 w-4" />Tạo dự án
 			</CommonAppButton>

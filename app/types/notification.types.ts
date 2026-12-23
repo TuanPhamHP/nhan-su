@@ -104,6 +104,11 @@ export type NotificationType =
 	| 'TASK_DUE_REQUEST_DECIDED'
 	| 'TASK_WATCHED_UPDATED'
 	| 'TASK_UNASSIGNED'
+	// Nhập từ Jira (bridge mục 35.5), chỉ trong app, `NAVIGATE_ONLY`. DONE mang `refType: task_project` (refId id dự án),
+	// FAILED mang `refType: task_jira_import`; cả hai mở theo `targetUrl` máy chủ dựng sẵn (`/cong-viec/du-an/{mã}`,
+	// `/cong-viec/du-an/nhap-jira?importId={id}`).
+	| 'TASK_JIRA_IMPORT_DONE'
+	| 'TASK_JIRA_IMPORT_FAILED'
 	// KPI, lô 3 (`docs/backend/bridges/kpi.md` mục 8): category `TASK`, `NAVIGATE_ONLY`. refType `kpi_review` (refId id
 	// phiếu) cho người chấm và nhân viên, `kpi_period` (refId id kỳ) cho nhân sự.
 	| 'KPI_REVIEW_NEEDED'
