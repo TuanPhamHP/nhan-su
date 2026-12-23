@@ -7,6 +7,8 @@
  * Các hàm ở đây thuần để kiểm bằng vitest.
  */
 
+import { TASK_FILTER_KEYS } from '~/composables/useTaskFilters';
+
 /** Phạm vi của Việc của tôi. Dự án không còn là một phạm vi: nó có trang riêng. */
 export type TaskPersonalScope = 'my' | 'assigned' | 'watching' | 'review' | 'dept';
 export const TASK_PERSONAL_SCOPES: TaskPersonalScope[] = ['my', 'assigned', 'watching', 'review', 'dept'];
@@ -21,28 +23,59 @@ const PROJECT_CODE = /^[A-Za-z0-9]{2,10}$/;
 const first = (v: unknown): string => String((Array.isArray(v) ? v[0] : v) ?? '').trim();
 
 /**
- * Đường dẫn cũ `/cong-viec?scope=project&project=<mã>&…` (thông báo, trợ lý AI, dấu trang): chuyển sang trang dự án, giữ
- * thanh lọc và khung việc, bỏ `scope`, `project`. Không phải đường dẫn cũ thì trả `null`.
+ * Đường dẫn cũ `/cong-viec?scope=project&project=<mã>&…` (thông báo, trợ lý AI, dấu trang): chuyển sang thẻ Việc của trang
+ * dự án (`tab=tasks`, bridge mục 37.5), giữ thanh lọc và khung việc, bỏ `scope`, `project`. Không phải đường dẫn cũ thì trả
+ * `null`.
  */
 export function legacyProjectRedirect(query: QueryIn): { path: string; query: QueryIn } | null {
 	if (first(query.scope) !== 'project') return null;
 	const code = first(query.project);
 	if (!code || !PROJECT_CODE.test(code)) return null;
 	const { scope: _s, project: _p, tab: _t, ...rest } = query;
-	return { path: `/cong-viec/du-an/${code.toUpperCase()}`, query: rest };
+	return { path: `/cong-viec/du-an/${code.toUpperCase()}`, query: { tab: 'tasks', ...rest } };
 }
 
-/** Thẻ của trang một dự án. Việc là thẻ mặc định, không ghi lên đường dẫn. */
-export type TaskProjectTab = 'tasks' | 'phases' | 'sprints' | 'overview' | 'members' | 'settings';
-const PROJECT_TABS: TaskProjectTab[] = ['tasks', 'phases', 'sprints', 'overview', 'members', 'settings'];
+/**
+ * Thẻ của trang một dự án, theo thứ tự hiện (bridge mục 37.5, 23/12/2026). Giai đoạn là thẻ đầu và mặc định nên không ghi
+ * lên đường dẫn; các thẻ khác ghi `tab=<khoá>`.
+ */
+export type TaskProjectTab = 'phases' | 'tasks' | 'sprints' | 'overview' | 'members' | 'settings';
+const PROJECT_TABS: TaskProjectTab[] = ['phases', 'tasks', 'sprints', 'overview', 'members', 'settings'];
 
-/** `tab` trên đường dẫn → thẻ; thiếu, lạ hay `tab=tasks` cũ đều là Việc. Thẻ người xem không có thì cũng về Việc. */
-export function projectTabOf(raw: unknown, opts: { useSprints: boolean; canSettings: boolean }): TaskProjectTab {
-	const t = first(raw) as TaskProjectTab;
-	if (!PROJECT_TABS.includes(t)) return 'tasks';
-	if (t === 'sprints' && !opts.useSprints) return 'tasks';
-	if (t === 'settings' && !opts.canSettings) return 'tasks';
+/**
+ * Tham số chỉ thẻ Việc dùng: khung việc (`task`, `activity`) và thanh lọc 22.3 (lấy đúng danh sách khoá của
+ * `useTaskFilters`). Thiếu `tab` mà có một trong số này thì là thẻ Việc, để đường dẫn cũ (thông báo, trợ lý AI) mở đúng chỗ.
+ */
+export const PROJECT_TASKS_QUERY_KEYS: readonly string[] = ['task', 'activity', ...TASK_FILTER_KEYS];
+
+function hasTasksQuery(query: QueryIn): boolean {
+	return PROJECT_TASKS_QUERY_KEYS.some(k => query[k] !== undefined && query[k] !== null);
+}
+
+/**
+ * Query của trang dự án → thẻ. Thiếu `tab`, `tab` lạ, `tab=phases` cũ hay thẻ người xem không có: là thẻ Việc nếu query có
+ * khung việc hay thanh lọc, không thì Giai đoạn.
+ */
+export function projectTabOf(query: QueryIn, opts: { useSprints: boolean; canSettings: boolean }): TaskProjectTab {
+	const fallback: TaskProjectTab = hasTasksQuery(query) ? 'tasks' : 'phases';
+	const t = first(query.tab) as TaskProjectTab;
+	if (!PROJECT_TABS.includes(t) || t === 'phases') return fallback;
+	if (t === 'sprints' && !opts.useSprints) return fallback;
+	if (t === 'settings' && !opts.canSettings) return fallback;
 	return t;
+}
+
+/**
+ * Chuẩn hoá `tab` khi vào trang dự án (middleware của trang): thiếu `tab` mà có khung việc hay thanh lọc thì ghi
+ * `tab=tasks`, để đóng khung hay xoá lọc xong vẫn ở thẻ Việc; `tab=phases` cũ bỏ đi (Giai đoạn là mặc định). Giữ nguyên thì
+ * trả `null`.
+ */
+export function normalizeProjectQuery(query: QueryIn): QueryIn | null {
+	const t = first(query.tab);
+	if (t && t !== 'phases') return null;
+	const { tab: _t, ...rest } = query;
+	if (hasTasksQuery(rest)) return { ...rest, tab: 'tasks' };
+	return t ? rest : null;
 }
 
 /**

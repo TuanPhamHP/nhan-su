@@ -505,7 +505,7 @@ export const APP_MODULES: AppScreensDef[] = [
 		 * TSK — Công việc và KPI, lô 1 (module bán riêng `TASKS`). Mọi mục là `personal` vì ai cũng giao
 		 * việc, tạo dự án (Q-07, Q-20): máy chủ quyết theo vai trên từng việc, không theo vai trò hệ
 		 * thống. "Công việc" có hai thẻ trên cùng (bridge tasks mục 22.2, 23/12/2026): Dự án
-		 * (`/cong-viec/du-an`, mở một dự án là thấy việc của dự án ở thẻ Việc) đứng trước, Việc của tôi
+		 * (`/cong-viec/du-an`, mở một dự án là vào thẻ Giai đoạn, rồi tới thẻ Việc, mục 37.5) đứng trước, Việc của tôi
 		 * (`/cong-viec`, phạm vi Tôi làm, Tôi giao, Tôi theo dõi, Tôi nghiệm thu, Phòng) đứng sau. Mục Công
 		 * việc (và ô phân hệ) luôn mở danh sách mọi dự án, không tự mở lại dự án xem lần trước; mục sáng ở cả
 		 * Việc của tôi và trang việc nhờ `activePaths`. Mục Dự án riêng trên thanh bên đã bỏ.

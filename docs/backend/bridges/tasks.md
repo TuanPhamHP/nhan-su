@@ -432,7 +432,8 @@ Loại sự kiện (`type`, có `typeLabel`): `CREATED`, `STATUS_CHANGED` (start
 (`payload.qualityScore`, `payload.onBehalfOf` khi nghiệm thu thay), `RETURNED`, `REOPENED`, `CANCELLED` (`payload.byParent`
 khi huỷ theo việc cha), `ASSIGNEE_CHANGED`, `REVIEWER_CHANGED` (`payload.from`, `to` là id), `DUE_CHANGED` (`from`, `to`,
 `reason`), `FIELD_CHANGED` (`payload.changes { field: { from, to } }`, mô tả chỉ ghi là có đổi), `ATTACHMENT_ADDED`,
-`ATTACHMENT_REMOVED`.
+`ATTACHMENT_REMOVED`. `CREATED` của việc nhập từ Jira có `payload.source: "jira"`, `jiraKey` và (từ 23/12/2026) `payload.jira`
+(mục 37.2).
 
 ---
 
@@ -1009,8 +1010,9 @@ nhận cùng `activity`; từ trang đầy đủ bấm Quay lại thì về đú
 
 **Bố cục từ 23/12/2026.** Thanh bên chỉ còn một mục **Công việc** (bỏ mục Dự án); bấm vào là mở **danh sách mọi dự án**
 người xem thấy (`/cong-viec/du-an`). Trang Công việc có hai thẻ trên cùng: **Dự án** (`/cong-viec/du-an`, kể cả trang một dự
-án) đứng trước, **Việc của tôi** (`/cong-viec`) đứng sau. Mở một dự án (`/cong-viec/du-an/<mã>`) thì việc của dự án nằm ngay trong trang dự án ở thẻ **Việc** (thẻ mặc định), cạnh Giai đoạn, Đợt, Tổng quan, Thành
-viên, Cài đặt; không còn nhảy sang trang khác. Trong thẻ Việc, ô chế độ xem ghi **Bảng và danh sách | Tiến độ | Lịch** (không
+án) đứng trước, **Việc của tôi** (`/cong-viec`) đứng sau. Mở một dự án (`/cong-viec/du-an/<mã>`) thì việc của dự án nằm ngay trong trang dự án ở thẻ **Việc**, cạnh Giai đoạn, Đợt,
+Tổng quan, Thành viên, Cài đặt; không còn nhảy sang trang khác. Từ 23/12/2026 thẻ đầu và mặc định là **Giai đoạn**, thẻ Việc
+đứng thứ hai (mục 37.5). Trong thẻ Việc, ô chế độ xem ghi **Bảng và danh sách | Tiến độ | Lịch** (không
 lặp chữ "Việc" của thẻ). Web KHÔNG tự mở lại một dự án xem lần trước (user bỏ 23/12/2026: nhiều dự án
 thì không biết mình bị đưa vào đâu). Mọi đường dẫn cũ vẫn mở đúng chỗ.
 
@@ -1018,7 +1020,7 @@ thì không biết mình bị đưa vào đâu). Mọi đường dẫn cũ vẫn
 |---|---|
 | Việc của tôi `/cong-viec` | `scope` = `assigned` \| `watching` \| `review` \| `dept` (Tôi làm; `dept` kèm `dept=<id>`); thanh lọc 22.3; `task`, `activity`. Đường dẫn cũ `scope=project&project=<mã>` chuyển sang `/cong-viec/du-an/<mã>` giữ thanh lọc; `tab=assigned\|watching` hiểu như `scope` |
 | Danh sách dự án `/cong-viec/du-an` (thẻ Dự án) | `status` = `ACTIVE` \| `ON_HOLD` \| `CLOSED` \| `OVERDUE` (tất cả); `category`; `manager`; `q` |
-| Dự án `/cong-viec/du-an/<mã>` | `tab` = `phases` \| `sprints` \| `overview` \| `members` \| `settings` (Việc; đổi thẻ thì bỏ `task`, `activity`); thẻ Việc nhận thanh lọc 22.3 (bấm một giai đoạn ở thẻ Giai đoạn thì sang thẻ Việc kèm `taskGroup`); `closed=1` (thẻ Việc chờ xếp và Đợt, mở danh sách đợt đã đóng); `task`, `activity`. `tab=tasks` cũ hiểu như thẻ Việc |
+| Dự án `/cong-viec/du-an/<mã>` | `tab` = `tasks` \| `sprints` \| `overview` \| `members` \| `settings` (Giai đoạn, từ 23/12/2026, mục 37.5; đổi thẻ thì bỏ `task`, `activity`); thẻ Việc nhận thanh lọc 22.3 (bấm một giai đoạn ở thẻ Giai đoạn thì sang thẻ Việc kèm `taskGroup`); thiếu `tab` mà có `task` hay tham số thanh lọc thì là thẻ Việc; `closed=1` (thẻ Việc chờ xếp và Đợt, mở danh sách đợt đã đóng); `task`, `activity`. `tab=phases` cũ hiểu như thẻ Giai đoạn |
 | Việc của phòng `/cong-viec/phong` | Chuyển sang `/cong-viec?scope=dept` (đường dẫn cũ) |
 | Việc định kỳ `/cong-viec/dinh-ky` | `status` = `paused` \| `all` (đang chạy); `id` (khung quy tắc); `task` (khung việc nằm trên khung quy tắc, Esc đóng khung việc trước) |
 | Báo cáo `/cong-viec/bao-cao` | `tab` = `overdue` (Tiến độ); `from`, `to` (`YYYY-MM-DD`, tháng này); `dept`; `project`; `task` |
@@ -1453,7 +1455,7 @@ dự án được (2–6 ký tự, bắt đầu bằng chữ, khác `CV`). `emai
 | `counts` | xem dưới \| null | Có từ `READY`; danh sách lịch sử chỉ có trường này, không có `summary` |
 | `summary` | xem dưới \| null | Chỉ ở chi tiết, có từ `READY` |
 | `mapping` | bảng ghép đã xác nhận \| null | `{ statusMap, people, managerId, projectName, typePrefixes, pauseReminders }` |
-| `result` | \| null | Khi `DONE`: `{ projectId, projectCode, workflowId, workflowCreated, tasks, subtasks, groups, sprints, comments, members, maxNumber }` |
+| `result` | \| null | Khi `DONE`: `{ projectId, projectCode, workflowId, workflowCreated, tasks, subtasks, groups, sprints, comments, links, members, maxNumber }`; `links` (số mục File & link tạo lúc nhập, mục 37.3) không có ở lượt nhập trước 23/12/2026 |
 
 `summary` (bản đối chiếu):
 
@@ -1504,8 +1506,8 @@ Body xác nhận:
 - `statusMap` phải đủ mọi `summary.statuses[].name`, giá trị là một trong `summary.workflow.statuses[].name`.
 - `people` phải đủ mọi `summary.people[].accountId`, giá trị là id nhân viên.
 - `typePrefixes` (không bắt buộc): mỗi giá trị ≤ 20 ký tự, trống là không gắn. Tiêu đề việc = tiền tố + một khoảng trắng + tên
-  issue (máy chủ tự thêm khoảng trắng, bỏ khoảng trắng thừa). Loại gốc vẫn ghi ở khối "Từ Jira" cuối mô tả. Tiền tố cho Epic bị bỏ
-  qua.
+  issue (máy chủ tự thêm khoảng trắng, bỏ khoảng trắng thừa). Loại gốc vẫn ghi ở Lịch sử của việc (`payload.jira.type`, mục
+  37.2). Tiền tố cho Epic bị bỏ qua.
 - `projectName` (không bắt buộc, ≤ 150): trống thì lấy tên project trên Jira.
 - `pauseReminders` (mặc định `true`): bật cờ tạm dừng nhắc hạn của dự án mới (mục 12.4, C-6).
 
@@ -1675,3 +1677,97 @@ thêm việc con (36.2).
 7. Vai: thành viên, người xem (chỉ xem, không đổi trạng thái), trưởng phòng xem qua phòng, ADMIN; module chỉ xem ẩn nút ghi.
 8. Lỗi API hiện toast, không trắng trang; rỗng, đang tải; màn 390 px: mũi tên đủ lớn để bấm, việc con thụt lề vừa màn, không
    tràn ngang.
+
+---
+
+## 37. Việc nhập từ Jira: mô tả, Lịch sử, File & link; thẻ Giai đoạn đứng đầu (23/12/2026)
+
+User xem CMS trên .118 và chốt: mô tả việc chỉ giữ đúng mô tả của Jira, link trong mô tả bấm được và mở tab mới, khối "Từ Jira"
+chuyển sang Lịch sử, đoạn "Tài liệu" đồng bộ sang File & link, bấm vào một dự án thì mở thẻ Giai đoạn trước rồi mới tới Việc.
+Không đổi schema, không thêm route. Chỉ áp cho lần nhập từ nay: việc đã nhập trước đó giữ nguyên khối "Từ Jira" trong mô tả
+(user chọn không dọn dữ liệu cũ).
+
+### 37.1 Mô tả
+
+`description` của việc nhập là đúng mô tả của issue (HTML đã dựng an toàn như mục 35), không thêm gì ở cuối. Mô tả quá dài vẫn
+cắt cho vừa 50.000 ký tự; việc bị cắt ghi ở `payload.jira.descriptionCut`.
+
+### 37.2 Lịch sử: `payload.jira` của dòng `CREATED`
+
+```json
+{ "source": "jira", "jiraKey": "CMS-40", "jiraId": "10140", "code": "CMS-40", "jiraStatus": "Done", "toName": "Hoàn thành",
+  "jira": {
+    "url": "https://congty.atlassian.net/browse/CMS-40",
+    "type": "Sub-task",
+    "labels": ["giao-dien"],
+    "timeSpent": 9000, "timeSpentText": "2 giờ 30 phút",
+    "links": [ { "phrase": "chặn", "key": "CMS-41", "summary": "Rà soát module list", "url": "https://congty.atlassian.net/browse/CMS-41" } ],
+    "linkCount": 1,
+    "originalPoints": 6,
+    "fullTitle": null,
+    "descriptionCut": false,
+    "attachmentCount": 1
+  } }
+```
+
+| Trường | Kiểu | Nghĩa |
+|---|---|---|
+| `url` | string | Trang issue gốc trên Jira (mở tab mới; người xem phải đăng nhập Jira) |
+| `type` | string | Loại issue gốc ("Story", "Sub-task", "Bug"…), chữ của Jira, không dịch |
+| `labels` | string[] | Nhãn của Jira; rỗng là không có |
+| `timeSpent`, `timeSpentText` | number \| null, string \| null | Giờ đã ghi (giây) và chữ sẵn ("2 giờ 30 phút"); null khi chưa ghi |
+| `links` | array \| null | Liên kết với issue khác; `phrase` đã dịch ("chặn", "bị chặn bởi", "liên quan tới", "trùng với"…; loại lạ giữ chữ Jira). null khi bản xuất chỉ có số, xem `linkCount` |
+| `linkCount` | number | Số liên kết |
+| `originalPoints` | number \| null | Điểm trên Jira khi HRM đã làm tròn (thang 1, 2, 3, 5, 8); null khi giữ nguyên |
+| `fullTitle` | string \| null | Tiêu đề đầy đủ khi tiêu đề việc bị cắt ở 300 ký tự |
+| `descriptionCut` | boolean | Mô tả đã cắt bớt, bản đầy đủ xem trên Jira |
+| `attachmentCount` | number | Số file đính kèm trên Jira; từng file là một mục File & link (37.3) |
+
+Mọi chữ là chữ thô của Jira: web hiện bằng nội suy (tự escape), không dùng `v-html`. Web hiện dòng "X tạo việc" như cũ, thêm "·
+nhập từ Jira {jiraKey}" (link `url`) và các dòng phụ: loại issue, nhãn, giờ đã ghi, liên kết (`phrase` + số hiệu, kèm tóm tắt),
+điểm gốc, tiêu đề đầy đủ, ghi chú mô tả đã cắt; trường trống thì bỏ dòng. Dòng `CREATED` của việc nhập trước 23/12/2026 có
+`source: "jira"`, `jiraKey` mà không có `jira`: chỉ hiện "· nhập từ Jira {jiraKey}" (không link).
+
+### 37.3 File & link tạo lúc nhập
+
+Mỗi việc nhập có các mục File & link (`TaskAttachmentDto`, `kind: "LINK"`, mục 4), theo thứ tự:
+
+1. Mỗi file đính kèm trên Jira một mục: `fileName` là tên file, `linkUrl` là link file trên Jira (`…/secure/attachment/<id>/<tên>`,
+   người xem phải đăng nhập Jira).
+2. Link trong đoạn **"Tài liệu"** của mô tả: đoạn bắt đầu ở dòng chỉ có chữ đậm (tiêu đề) mở đầu bằng "Tài liệu" (không phân biệt
+   hoa thường, có dấu hay không, "Tài liệu:", "Tài liệu tham khảo" đều được) và hết ở dòng chỉ có chữ đậm kế tiếp. `fileName`
+   là chữ của link; link trần thì là chữ của dòng chứa nó (bỏ link) khi dòng chỉ có một link, không nữa thì mã issue Jira hay tên
+   miền. Mô tả vẫn giữ nguyên đoạn này.
+
+Link trùng chỉ một mục; tối đa 50 mục mỗi việc; link không qua luật của link người dùng gắn (chỉ http, https; không có tên đăng
+nhập, mật khẩu; ≤ 2000 ký tự) bị bỏ. `uploadedBy` là người giao việc, `createdAt` là ngày tạo việc. Lúc nhập không ghi dòng
+`ATTACHMENT_ADDED`. Gỡ, thêm như link thường.
+
+### 37.4 Web: link trong mô tả việc
+
+Áp cho mọi mô tả việc, không riêng việc nhập: link (`<a>`) có màu và gạch chân như ở bình luận; chữ có dạng `http(s)://…` mà
+chưa là link thì web tự đổi thành link (không đổi chữ trong `code`); mọi link mở tab mới (`target="_blank"`,
+`rel="noopener noreferrer"`). Bấm vào link thì mở link, không mở trình sửa mô tả; bấm chỗ khác trong mô tả vẫn sửa như cũ.
+
+### 37.5 Web: thẻ Giai đoạn đứng đầu trang dự án
+
+Thứ tự thẻ: **Giai đoạn**, Việc, Việc chờ xếp và Đợt, Tổng quan, Thành viên, Cài đặt. Giai đoạn là thẻ mặc định nên không ghi
+`tab`; thẻ Việc ghi `tab=tasks`. Thiếu `tab` mà đường dẫn có `task` (khung việc, thông báo, trợ lý AI) hay tham số thanh lọc
+22.3 (`mode`, `q`, `status`, `assignee`, `taskGroup`…) thì mở thẻ Việc như trước, để mọi đường dẫn cũ vẫn mở đúng chỗ. Bấm tên
+một giai đoạn (đã có) mở thẻ Việc lọc sẵn giai đoạn đó.
+
+### 37.6 Mobile
+
+Không bắt buộc đổi. Muốn hiện thông tin Jira trong lịch sử thì đọc `payload.jira` như 37.2.
+
+### 37.7 Kịch bản phải thử trên web
+
+1. Việc nhập mới (sandbox, Jira giả): mô tả không còn khối "Từ Jira"; Lịch sử dòng "tạo việc" có "nhập từ Jira {mã}" mở tab mới,
+   loại, nhãn, giờ đã ghi, liên kết, điểm gốc; việc không có các trường đó thì không có dòng trống.
+2. Việc nhập trước 23/12/2026 (không có `payload.jira`): Lịch sử chỉ có "nhập từ Jira {mã}", không lỗi.
+3. File & link của việc có file Jira và đoạn "Tài liệu": đủ mục, đúng tên, bấm mở tab mới.
+4. Mô tả có link `<a>` và link trần: cả hai có màu, gạch chân, mở tab mới; bấm link không mở trình sửa; bấm chữ thường vẫn sửa
+   được (người có quyền); chữ trong `code` không thành link.
+5. Bấm một dự án ở danh sách: mở thẻ Giai đoạn, thẻ này đứng đầu; bấm thẻ Việc thì đường dẫn có `tab=tasks`, F5 giữ thẻ Việc;
+   bấm tên giai đoạn sang thẻ Việc lọc đúng giai đoạn; mở đường dẫn `?task=<mã>` (thông báo) vào thẻ Việc kèm khung chi tiết.
+6. Người xem, module chỉ xem: Lịch sử, File & link đọc được, không có nút ghi; màn 390 px không tràn ngang.

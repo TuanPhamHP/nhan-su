@@ -14,7 +14,7 @@
 	 * UI-03 Danh sách dự án, thẻ Dự án của trang Công việc (thẻ kia là Việc của tôi, bridge tasks mục 22.2). Làm lại
 	 * 01/12/2026 theo kiểu quản lý dự án: thẻ đếm Tổng, Đang chạy, Tạm dừng, Hoàn thành, Quá hạn (bấm để lọc), lọc theo
 	 * loại hình, trạng thái, quản lý, và bảng có ngày bắt đầu, hạn chót, tiến độ theo điểm. Bấm tên dự án mở trang dự án ở
-	 * thẻ Việc (từ 23/12/2026); hai nút cuối dòng mở thẳng thẻ Giai đoạn, Tổng quan.
+	 * thẻ Giai đoạn (thẻ đầu, bridge mục 37.5); hai nút cuối dòng mở thẳng thẻ Việc (`tab=tasks`), Tổng quan.
 	 *
 	 * Trạng thái rỗng có thêm nút Tạo dự án mẫu (D-Q4). Mỗi người một dự án mẫu; bấm lần hai thì máy chủ trả 409 kèm id
 	 * dự án mẫu đang có, trang mở luôn dự án đó.
@@ -181,14 +181,14 @@
 		if (id && PROJECT_TOURS.includes(id)) tour.pending.value = id;
 	}
 
-	/** Bấm tên dự án mở trang dự án ở thẻ Việc; riêng lúc chạy hướng dẫn Đợt thì mở thẳng thẻ Đợt, nơi hướng dẫn chạy tiếp. */
+	/** Bấm tên dự án mở trang dự án ở thẻ Giai đoạn; riêng lúc chạy hướng dẫn Đợt thì mở thẳng thẻ Đợt, nơi hướng dẫn chạy tiếp. */
 	function projectLink(code: string) {
 		return tour.state.value?.tour.id === 'tasks-sprints' ? `/cong-viec/du-an/${code}?tab=sprints` : `/cong-viec/du-an/${code}`;
 	}
 
 	function onSaved(p: TaskProjectDetail) {
 		showForm.value = false;
-		router.push(`/cong-viec/du-an/${p.code}?tab=phases`);
+		router.push(`/cong-viec/du-an/${p.code}`);
 	}
 
 	const filtered = computed(() => !!(q.value.trim() || status.value || category.value || manager.value));
@@ -391,13 +391,13 @@
 							<td class="px-3 py-3">
 								<span class="flex justify-end gap-1">
 									<NuxtLink
-										:to="`/cong-viec/du-an/${p.code}?tab=phases`"
+										:to="`/cong-viec/du-an/${p.code}?tab=tasks`"
 										class="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-gray-800 dark:hover:text-brand-300"
-										title="Giai đoạn"
-										:aria-label="`Giai đoạn của ${p.name}`"
-										:data-testid="`project-phases-${p.code}`"
+										title="Xem việc"
+										:aria-label="`Việc của ${p.name}`"
+										:data-testid="`project-tasks-${p.code}`"
 									>
-										<Icon name="heroicons:flag" class="h-4 w-4" />
+										<Icon name="heroicons:queue-list" class="h-4 w-4" />
 									</NuxtLink>
 									<NuxtLink
 										:to="`/cong-viec/du-an/${p.code}?tab=overview`"
