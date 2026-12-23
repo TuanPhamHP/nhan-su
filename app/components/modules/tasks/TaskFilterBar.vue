@@ -25,6 +25,11 @@
 		sprints?: Array<{ id: number; name: string; statusLabel: string }> | null;
 		/** Danh sách gồm việc nhiều dự án (không đứng trong một dự án): có thêm cách nhóm theo dự án. */
 		showProjectGroup?: boolean;
+		/**
+		 * Chữ của thẻ đầu (Danh sách và Bảng việc), mặc định "Việc". Trang một dự án ghi "Bảng và danh sách" vì đã có thẻ
+		 * "Việc" của dự án ngay phía trên (bridge mục 22.2).
+		 */
+		workLabel?: string;
 	}>();
 
 	/**
@@ -172,7 +177,7 @@
 				type="button"
 				role="tab"
 				:aria-selected="tabActive(m.key)"
-				class="-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 pb-2 pt-1 font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+				class="-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 pb-2 pt-1 font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:px-3"
 				:class="
 					tabActive(m.key)
 						? 'border-brand-600 text-brand-700 dark:border-brand-400 dark:text-brand-300'
@@ -182,7 +187,7 @@
 				:data-testid="`task-mode-${m.key}`"
 				@click="pickTab(m.key)"
 			>
-				<Icon :name="m.icon" class="h-4 w-4" aria-hidden="true" />{{ m.label }}
+				<Icon :name="m.icon" class="h-4 w-4" aria-hidden="true" />{{ m.key === 'work' && workLabel ? workLabel : m.label }}
 			</button>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">

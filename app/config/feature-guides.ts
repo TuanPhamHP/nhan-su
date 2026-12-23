@@ -170,8 +170,8 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		audience: 'staff',
 		title: 'Làm việc được giao',
 		description: 'Xem việc theo hạn, báo xong ngay trên dòng, nghiệm thu việc người khác báo xong và giao việc mới.',
-		// `scope=my`: vào thẳng Việc của tôi; `/cong-viec` trần có thể mở lại dự án xem lần trước (bridge mục 22.2).
-		to: '/cong-viec?scope=my',
+		// Thẻ Việc của tôi. Mục Công việc ở thanh bên mở thẻ Dự án, còn `/cong-viec` luôn là Việc của tôi (bridge mục 22.2).
+		to: '/cong-viec',
 		access: { module: 'TASKS' },
 	},
 	{
@@ -180,8 +180,8 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		audience: 'staff',
 		title: 'Kéo việc trên Bảng việc',
 		description: 'Đổi trạng thái việc bằng cách kéo thẻ sang cột khác.',
-		// Đang ở Việc của tôi hay ở một dự án thì chạy luôn tại chỗ (trang dự án chuyển về thẻ Việc). Ở trang khác thì
-		// vào `/cong-viec`, nơi mở lại chỗ xem lần trước (Việc của tôi hay dự án vừa xem), cả hai đều có tour này.
+		// Đang ở Việc của tôi hay ở một dự án thì chạy luôn tại chỗ (trang dự án chuyển về thẻ Việc). Ở trang khác thì vào
+		// Việc của tôi (`/cong-viec`).
 		to: '/cong-viec',
 		access: { module: 'TASKS' },
 	},

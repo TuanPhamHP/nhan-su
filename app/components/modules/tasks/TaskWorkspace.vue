@@ -55,9 +55,12 @@
 			 * này, các bộ lọc khác vẫn lấy theo phạm vi này.
 			 */
 			initialMode?: TaskFilterState['mode'] | null;
+			/** Chữ thẻ đầu của hàng chế độ xem (mặc định "Việc"); trang một dự án ghi "Bảng và danh sách". */
+			workLabel?: string;
 		}>(),
 		{
 			initialMode: null,
+			workLabel: undefined,
 			boardKind: 'shared',
 			filterDefaults: () => ({}),
 			quickCreate: null,
@@ -280,6 +283,7 @@
 			:sprints="sprints"
 			:show-project-group="showProject"
 			:default-work-mode="filters.defaults.mode === 'list' ? 'list' : 'board'"
+			:work-label="workLabel"
 			@reset="filters.reset()"
 		>
 			<!-- Trang chứa đặt thanh phạm vi đầu hàng lọc, khối riêng của phạm vi ngay dưới hàng lọc. -->

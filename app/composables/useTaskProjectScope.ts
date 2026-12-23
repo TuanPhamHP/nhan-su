@@ -19,8 +19,6 @@ export function useTaskProjectScope() {
 	const loading = ref(false);
 	const error = ref('');
 	const notFound = ref(false);
-	/** Mã HTTP của lần tải hỏng gần nhất (404, 403…), để trang dự án biết có nên bỏ nhớ dự án này không. */
-	const errorStatus = ref<number | null>(null);
 
 	async function loadExtras(p: TaskProjectDetail) {
 		try {
@@ -41,7 +39,6 @@ export function useTaskProjectScope() {
 		loading.value = true;
 		error.value = '';
 		notFound.value = false;
-		errorStatus.value = null;
 		try {
 			const p = await service.getProject(code);
 			await loadExtras(p);
@@ -49,7 +46,6 @@ export function useTaskProjectScope() {
 		} catch (err) {
 			project.value = null;
 			const info = taskErrorInfo(err, 'Chưa tải được dự án.');
-			errorStatus.value = info.status ?? null;
 			if (info.code === 'TASK_PROJECT_NOT_FOUND' || info.status === 404) notFound.value = true;
 			else error.value = info.message;
 		} finally {
@@ -94,7 +90,6 @@ export function useTaskProjectScope() {
 		sprints.value = [];
 		error.value = '';
 		notFound.value = false;
-		errorStatus.value = null;
 	}
 
 	const isContributor = computed(
@@ -109,7 +104,6 @@ export function useTaskProjectScope() {
 		loading,
 		error,
 		notFound,
-		errorStatus,
 		load,
 		reload,
 		refreshCounts,

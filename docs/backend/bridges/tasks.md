@@ -991,7 +991,7 @@ nơi chặn quyền. Quy ước chung:
 | Tham số | Giá trị | Ghi chú |
 |---|---|---|
 | `task` | số hiệu việc (`HQ-1`, `CV-3`) | Có thì khung bên phải mở việc đó, trên mọi màn có danh sách việc. Mở khung là một bước Quay lại mới; đang mở mà chọn việc khác thì thay tại chỗ. X hoặc Esc: nếu khung do bấm mở thì lùi một bước, vào thẳng từ đường dẫn thì bỏ `task` tại chỗ |
-| `activity` | `all`, `history` | Thẻ Hoạt động trong khung và trang đầy đủ. Mặc định Bình luận. Đóng khung hay đổi việc thì bỏ. **Web hiện chưa đọc tham số này** (từ commit nhan-su 59989a2): tải lại trang thì về Bình luận; chờ quyết làm lại hay bỏ |
+| `activity` | `all`, `history` | Thẻ Hoạt động trong khung và trang đầy đủ. Mặc định Bình luận. Đóng khung hay đổi việc thì bỏ. Tải lại trang hay gửi đường dẫn thì mở đúng thẻ (user chốt 23/12/2026 giữ tính năng này; web từng bỏ đọc tham số ở commit nhan-su 59989a2, làm lại) |
 
 Web gọi `GET /tasks/:idOrCode` với số hiệu đã `encodeURIComponent`. Người không xem được việc thấy câu "Bạn không xem được việc
 này" trong khung, danh sách của họ vẫn hiện bình thường. Trang đầy đủ `/cong-viec/<số hiệu>` (thông báo, nút Mở trang đầy đủ)
@@ -999,11 +999,12 @@ nhận cùng `activity`; từ trang đầy đủ bấm Quay lại thì về đú
 
 ### 22.2 Theo màn
 
-**Bố cục từ 23/12/2026.** Thanh bên chỉ còn một mục **Công việc** (bỏ mục Dự án). Trang Công việc có hai thẻ trên cùng:
-**Việc của tôi** (`/cong-viec`) và **Dự án** (`/cong-viec/du-an`). Mở một dự án (`/cong-viec/du-an/<mã>`) thì việc của dự án
-(Bảng, Danh sách, Tiến độ, Lịch) nằm ngay trong trang dự án ở thẻ **Việc** (thẻ mặc định), cạnh Giai đoạn, Đợt, Tổng quan,
-Thành viên, Cài đặt; không còn nhảy sang trang khác. Vào `/cong-viec` không kèm tham số thì web mở lại chỗ đang xem lần trước
-(Việc của tôi hay một dự án), nhớ trong trình duyệt theo người và công ty. Mọi đường dẫn cũ vẫn mở đúng chỗ.
+**Bố cục từ 23/12/2026.** Thanh bên chỉ còn một mục **Công việc** (bỏ mục Dự án); bấm vào là mở **danh sách mọi dự án**
+người xem thấy (`/cong-viec/du-an`). Trang Công việc có hai thẻ trên cùng: **Dự án** (`/cong-viec/du-an`, kể cả trang một dự
+án) đứng trước, **Việc của tôi** (`/cong-viec`) đứng sau. Mở một dự án (`/cong-viec/du-an/<mã>`) thì việc của dự án nằm ngay trong trang dự án ở thẻ **Việc** (thẻ mặc định), cạnh Giai đoạn, Đợt, Tổng quan, Thành
+viên, Cài đặt; không còn nhảy sang trang khác. Trong thẻ Việc, ô chế độ xem ghi **Bảng và danh sách | Tiến độ | Lịch** (không
+lặp chữ "Việc" của thẻ). Web KHÔNG tự mở lại một dự án xem lần trước (user bỏ 23/12/2026: nhiều dự án
+thì không biết mình bị đưa vào đâu). Mọi đường dẫn cũ vẫn mở đúng chỗ.
 
 | Màn | Tham số (mặc định) |
 |---|---|
@@ -1048,8 +1049,8 @@ Mobile không dùng các tham số này. Đường dẫn web gửi qua chat, n�
 6. F5 giữ khung ở Việc của tôi (Danh sách, Bảng việc), Việc của phòng, Lịch, Tiến độ, Việc chờ xếp và Đợt, Việc định kỳ, Báo cáo.
 7. Tiến độ: Tuần, lùi một kỳ, tắt Theo nhóm việc, F5 và gửi đường dẫn đều giữ; danh sách dự án lọc và tìm giữ; thẻ Lịch sử giữ.
 8. Màn 390 điểm ảnh: khung chiếm toàn màn, F5 giữ, Quay lại đóng.
-9. Bố cục gộp (23/12/2026): thanh bên chỉ còn mục Công việc, sáng ở mọi trang dự án; hai thẻ Việc của tôi, Dự án; lần đầu vào
-   Công việc mở Việc của tôi, đã xem dự án CMS thì lần sau mở lại CMS, đổi công ty không mở nhầm dự án công ty kia.
+9. Bố cục gộp (23/12/2026): thanh bên chỉ còn mục Công việc, sáng ở mọi trang dự án và Việc của tôi; bấm Công việc luôn mở
+   danh sách mọi dự án, kể cả khi lần trước đang xem CMS; hai thẻ Dự án, Việc của tôi theo thứ tự đó.
 10. Mở dự án: thẻ Việc mặc định có Bảng, Danh sách, Tiến độ, Lịch, thanh lọc, Tạo việc, kéo thẻ; đổi sang Giai đoạn, Đợt,
     Tổng quan, Thành viên, Cài đặt không rời trang; bấm một giai đoạn thì sang thẻ Việc đã lọc giai đoạn đó.
 11. Đường dẫn cũ `/cong-viec?scope=project&project=<mã>`, `/cong-viec/du-an/<mã>?tab=tasks`, link trong thông báo và của trợ lý

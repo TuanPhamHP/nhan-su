@@ -17,7 +17,7 @@
 	 * </UiPageHeader>
 	 * ```
 	 *
-	 * Slot `after-title` đặt ngay sau tiêu đề, cùng hàng (VD hai thẻ Việc của tôi | Dự án của trang Công việc).
+	 * Slot `after-title` đặt ngay sau tiêu đề, cùng hàng (VD hai thẻ Dự án | Việc của tôi của trang Công việc).
 	 */
 	const props = defineProps<{
 		title: string;
