@@ -1,29 +1,27 @@
 <script setup lang="ts">
-	/**
-	 * Thanh phạm vi của trang Công việc: Tôi làm, Tôi giao, Tôi theo dõi, Tôi nghiệm thu (kèm số việc đang
-	 * chờ), Phòng của tôi (người xem được việc của phòng) và ô chọn một dự án. Nằm đầu hàng lọc của
-	 * `TaskWorkspace`, cùng hàng với ô tìm và các ô lọc; lúc phạm vi chưa sẵn sàng (phòng, dự án đang tải hay
-	 * không mở được) thì trang đặt nó đứng riêng.
-	 */
-	type TaskScopeKey = 'my' | 'assigned' | 'watching' | 'review' | 'dept' | 'project';
+	import type { TaskPersonalScope } from '~/utils/task-nav';
 
+	/**
+	 * Thanh phạm vi của Việc của tôi: Tôi làm, Tôi giao, Tôi theo dõi, Tôi nghiệm thu (kèm số việc đang chờ), Phòng của
+	 * tôi (người xem được việc của phòng). Nằm đầu hàng lọc của `TaskWorkspace`, cùng hàng với ô tìm và các ô lọc; lúc
+	 * phạm vi chưa sẵn sàng (phòng đang tải) thì trang đặt nó đứng riêng.
+	 *
+	 * Từ 23/12/2026 không còn ô chọn dự án: việc của một dự án nằm ở thẻ Việc của trang dự án (thẻ Dự án trên cùng).
+	 */
 	defineProps<{
-		scope: TaskScopeKey;
+		scope: TaskPersonalScope;
 		showDept: boolean;
 		deptOptions: Array<{ value: string; label: string }>;
 		selectedDept: number | null;
-		projectOptions: Array<{ value: string; label: string }>;
-		projectCode: string;
 		/** Số việc đang chờ người xem nghiệm thu, hiện cạnh thẻ Tôi nghiệm thu. */
 		reviewCount?: number;
 	}>();
 	const emit = defineEmits<{
-		scope: [scope: TaskScopeKey];
+		scope: [scope: TaskPersonalScope];
 		dept: [value: string | number | undefined];
-		project: [value: string | number | undefined];
 	}>();
 
-	const PERSONAL: Array<{ key: TaskScopeKey; label: string }> = [
+	const PERSONAL: Array<{ key: TaskPersonalScope; label: string }> = [
 		{ key: 'my', label: 'Tôi làm' },
 		{ key: 'assigned', label: 'Tôi giao' },
 		{ key: 'watching', label: 'Tôi theo dõi' },
@@ -46,6 +44,7 @@
 				:aria-selected="scope === t.key"
 				class="h-8 shrink-0 rounded-md px-3 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500"
 				:class="tabClass(scope === t.key)"
+				:data-testid="`task-scope-${t.key}`"
 				@click="emit('scope', t.key)"
 			>
 				{{ t.label }}
@@ -90,25 +89,5 @@
 			searchable
 			@update:model-value="v => emit('dept', v)"
 		/>
-		<UiSelect
-			class="w-full sm:w-56"
-			size="sm"
-			:model-value="scope === 'project' ? projectCode.toUpperCase() : ''"
-			:options="projectOptions"
-			placeholder="Một dự án…"
-			searchable
-			search-placeholder="Tìm dự án"
-			data-testid="task-scope-project"
-			@update:model-value="v => emit('project', v)"
-		/>
-		<button
-			v-if="scope === 'project'"
-			type="button"
-			class="text-sm text-gray-500 hover:text-gray-800 hover:underline dark:text-gray-400 dark:hover:text-gray-200"
-			title="Bỏ chọn dự án, về Tôi làm"
-			@click="emit('scope', 'my')"
-		>
-			Bỏ chọn
-		</button>
 	</div>
 </template>

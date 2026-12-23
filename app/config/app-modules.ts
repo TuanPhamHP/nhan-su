@@ -504,9 +504,11 @@ export const APP_MODULES: AppScreensDef[] = [
 		/**
 		 * TSK — Công việc và KPI, lô 1 (module bán riêng `TASKS`). Mọi mục là `personal` vì ai cũng giao
 		 * việc, tạo dự án (Q-07, Q-20): máy chủ quyết theo vai trên từng việc, không theo vai trò hệ
-		 * thống. "Công việc" là một trang cho mọi phạm vi (Tôi làm, Tôi giao, Tôi theo dõi, Phòng, Dự án);
-		 * phạm vi Phòng chỉ hiện khi `GET /v1/tasks/scope` cho biết người xem làm trưởng phòng hoặc xem mọi
-		 * việc. "Dự án" là nơi tạo và quản lý dự án.
+		 * thống. "Công việc" có hai thẻ trên cùng (bridge tasks mục 22.2, 23/12/2026): Việc của tôi
+		 * (`/cong-viec`, phạm vi Tôi làm, Tôi giao, Tôi theo dõi, Tôi nghiệm thu, Phòng) và Dự án
+		 * (`/cong-viec/du-an`, mở một dự án là thấy việc của dự án ở thẻ Việc). Mục Dự án riêng trên thanh
+		 * bên đã bỏ: mục Công việc sáng cho mọi trang `/cong-viec/du-an/*` vì không còn mục nào sâu hơn khớp.
+		 * Phạm vi Phòng chỉ hiện khi `GET /v1/tasks/scope` cho biết người xem làm trưởng phòng hoặc xem mọi việc.
 		 * Lô 2 thêm Việc định kỳ và Báo cáo công việc (`showWhen: 'taskReports'`).
 		 * Lô 3 thêm KPI: KPI của tôi (mọi người), Đánh giá nhân viên (`showWhen: 'kpiReviewer'`, huy hiệu
 		 * `kpiReviews`), Kết quả KPI cho giám đốc, trưởng phòng, `kpi:manage` (`showWhen: 'kpiResults'`); Kỳ đánh giá và Cài
@@ -522,13 +524,6 @@ export const APP_MODULES: AppScreensDef[] = [
 				icon: 'M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
 				module: 'TASKS',
 				badgeKey: 'taskReviews',
-				scope: 'personal',
-			},
-			{
-				label: 'Dự án',
-				route: '/cong-viec/du-an',
-				icon: 'M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z',
-				module: 'TASKS',
 				scope: 'personal',
 			},
 			{

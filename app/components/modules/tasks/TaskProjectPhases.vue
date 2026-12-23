@@ -7,7 +7,7 @@
 	/**
 	 * Thẻ Giai đoạn của một dự án (sửa 01/12/2026, trước là phần Nhóm việc trong Cài đặt): thẻ tóm tắt tổng trọng số,
 	 * thời gian dự án, số giai đoạn, tiến độ dự án; bảng giai đoạn với trọng số, thời gian, tiến độ theo điểm, trạng thái
-	 * máy chủ tự suy. Bấm tên giai đoạn mở trang Công việc lọc sẵn dự án và giai đoạn đó.
+	 * máy chủ tự suy. Bấm tên giai đoạn sang thẻ Việc của dự án, lọc sẵn giai đoạn đó (cùng trang, từ 23/12/2026).
 	 *
 	 * Quản lý dự án (và ADMIN) thêm, sửa, kéo đổi thứ tự, cất giai đoạn. Không xoá: giai đoạn đã có việc thì cất để giữ
 	 * lịch sử, việc cũ vẫn mang giai đoạn đó nhưng không chọn được cho việc mới.
@@ -60,9 +60,10 @@
 		OVERDUE: 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-900/30 dark:text-rose-300 dark:ring-rose-800',
 	};
 
+	/** Thẻ Việc của chính trang dự án, lọc sẵn giai đoạn (bridge mục 22.2); Quay lại về thẻ Giai đoạn. */
 	const tasksLink = (g: TaskGroup) => ({
-		path: '/cong-viec',
-		query: { scope: 'project', project: props.project.code, taskGroup: String(g.id) },
+		path: `/cong-viec/du-an/${props.project.code}`,
+		query: { taskGroup: String(g.id) },
 	});
 	const range = (g: TaskGroup) => (g.startDate || g.endDate ? `${shortDate(g.startDate, today)} → ${shortDate(g.endDate, today)}` : '—');
 
