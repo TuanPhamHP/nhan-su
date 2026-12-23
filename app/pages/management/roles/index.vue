@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { RoleSummary, PermissionGroupDto } from '~/types/role.types';
 import { formatDateTime } from '~/utils/date';
+import { filterPermissionGroups } from '~/utils/permission-filter';
 import RoleCreateModal from '~/components/modules/role/RoleCreateModal.vue';
 import RoleAddUserModal from '~/components/modules/role/RoleAddUserModal.vue';
 
@@ -81,6 +82,15 @@ async function selectRole(role: RoleSummary) {
 // --- Permissions tab ---
 const pendingPermissionIds = ref<number[] | null>(null);
 const savingPermissions = ref(false);
+
+/**
+ * Ô lọc theo tên quyền hoặc tên nhóm quyền. Giữ nguyên khi đổi vai trò, để so cùng một quyền giữa
+ * các vai trò mà không phải gõ lại. "Chọn tất cả" chạy trên nhóm đã lọc, tức chỉ các quyền đang hiện.
+ */
+const permissionSearch = ref('');
+const visiblePermissionGroups = computed(() =>
+	filterPermissionGroups(permissionGroups.value, permissionSearch.value),
+);
 
 const currentPermissionIds = computed(() =>
 	currentRole.value?.permissions.map(p => p.id) ?? [],
@@ -396,6 +406,36 @@ function getRoleInitials(name: string): string {
 					</div>
 
 					<div v-else class="space-y-4">
+						<!-- Lọc quyền -->
+						<div class="relative max-w-md">
+							<svg
+								class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400"
+								fill="none"
+								viewBox="0 0 24 24"
+								stroke="currentColor"
+								stroke-width="1.5"
+							>
+								<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+							</svg>
+							<input
+								v-model="permissionSearch"
+								type="text"
+								placeholder="Tìm theo tên quyền hoặc nhóm quyền..."
+								class="w-full pl-9 pr-9 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-500 transition-colors"
+							/>
+							<button
+								v-if="permissionSearch"
+								type="button"
+								class="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+								aria-label="Xoá ô tìm"
+								@click="permissionSearch = ''"
+							>
+								<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+									<path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+								</svg>
+							</button>
+						</div>
+
 						<!-- Permission changed notice -->
 						<div
 							v-if="canEdit && permissionsChanged"
@@ -413,8 +453,15 @@ function getRoleInitials(name: string): string {
 							</button>
 						</div>
 
+						<p
+							v-if="permissionSearch && !visiblePermissionGroups.length"
+							class="text-sm text-gray-500 dark:text-gray-400 py-8 text-center"
+						>
+							Không có quyền nào khớp "{{ permissionSearch.trim() }}".
+						</p>
+
 						<div
-							v-for="group in permissionGroups"
+							v-for="group in visiblePermissionGroups"
 							:key="group.group"
 							class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 p-5"
 						>
