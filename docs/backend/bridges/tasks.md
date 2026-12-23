@@ -1370,3 +1370,175 @@ Mobile chưa có màn Công việc. Khi làm: hiện `workflowStatus.name`, nút
    chọn, giới hạn thẻ theo cột.
 7. Việc của tôi: thẻ hiện tên trạng thái quy trình, kéo giữa năm cột nhóm.
 8. Tạo dự án chọn quy trình; màn Phân quyền có mã mới.
+
+## 35. Nhập từ Jira (22/12/2026)
+
+Phiếu và quyết định: `docs/templates/tasks/nhap-tu-jira.md` mục 8 "Giao diện nhập (J-7)". Bảng và route: `docs/modules/18-tasks.md`
+mục 22. Phần này là hợp đồng cho web (mobile không có màn này).
+
+### 35.1 Luồng
+
+1. ADMIN dán link project Jira Cloud, email và **mã API (API token)** của tài khoản Atlassian → `POST /v1/task-jira-imports`,
+   trả **202** ngay, lượt nhập ở `FETCHING`.
+2. Máy chủ kéo mọi issue chạy nền (tên project, danh sách trường, issue 100 một trang, bình luận còn thiếu). Web hỏi lại
+   `GET /v1/task-jira-imports/:id` **khoảng 2 giây một lần**, hiện thanh tiến độ `progress / total` (`total` có thể `null` lúc
+   đầu, khi đó hiện "đã đọc {progress} issue"). Xong thì `READY` kèm `summary` (bản đối chiếu); lỗi thì `FAILED` kèm `errorCode`,
+   `errorMessage`.
+3. Màn đối chiếu: ghép từng trạng thái Jira sang trạng thái HRM, ghép từng người Jira sang nhân viên, chọn quản lý dự án, đặt
+   tiền tố tiêu đề cho từng loại issue, công tắc tạm dừng nhắc hạn (mặc định bật), sửa tên dự án nếu muốn.
+4. Bấm xác nhận → `POST /v1/task-jira-imports/:id/confirm`, trả **202**, lượt nhập ở `IMPORTING`. Web hỏi lại 2 giây một lần
+   tới `DONE` (có `project.code` để mở `/cong-viec/du-an/{mã}`) hoặc `FAILED`.
+
+Mỗi project chỉ nhập một lần, không đồng bộ hai chiều, máy chủ **không bao giờ ghi lên Jira**. Mỗi công ty chỉ một lượt đang
+kéo hay đang ghi cùng lúc.
+
+**Token không lưu ở đâu cả.** Mã API chỉ nằm trong bộ nhớ tiến trình API lúc kéo rồi bỏ: không vào database, nhật ký, hàng đợi,
+Redis, thông báo, phản hồi hay câu lỗi. Vì vậy mỗi lần nhập phải dán lại; lượt lỗi muốn thử lại thì tạo lượt mới. Web không
+được lưu token vào localStorage hay store sống lâu: xoá khỏi biến ngay sau khi gửi `POST`.
+
+**Chỉ ADMIN.** Mọi route trả 403 `TASK_ACTION_NOT_ALLOWED` cho vai trò khác. Nút "Nhập từ Jira" ở màn Dự án chỉ hiện cho ADMIN.
+
+### 35.2 Route
+
+| Method | Đường dẫn | Body | Trả |
+|---|---|---|---|
+| POST | `/v1/task-jira-imports` | `{ url, email, token }` | 202 `TaskJiraImportDto` (`FETCHING`) |
+| GET | `/v1/task-jira-imports?page&limit` | | `{ data: TaskJiraImportListItemDto[], meta }`, mới nhất trước |
+| GET | `/v1/task-jira-imports/:id` | | `TaskJiraImportDto` |
+| POST | `/v1/task-jira-imports/:id/confirm` | xem 35.4 | 202 `TaskJiraImportDto` (`IMPORTING`) |
+| POST | `/v1/task-jira-imports/:id/cancel` | | 200 `TaskJiraImportDto` (`CANCELLED`) |
+
+`url`: chuỗi ≤ 500 ký tự, chỉ nhận `https://<tên>.atlassian.net/...` (tên chữ thường, số, gạch ngang; không cổng, không tài
+khoản trong link). Mã project lấy từ `/jira/software/projects/ABC/...`, `/jira/software/c/projects/ABC/...`,
+`/jira/core/projects/ABC/...`, `/browse/ABC`, `/browse/ABC-123`, `/projects/ABC` hoặc tham số `projectKey`; mã phải dùng làm mã
+dự án được (2–6 ký tự, bắt đầu bằng chữ, khác `CV`). `email`: email hợp lệ ≤ 200. `token`: 1–2000 ký tự.
+
+### 35.3 Lượt nhập (`TaskJiraImportDto`)
+
+| Trường | Kiểu | Ý nghĩa |
+|---|---|---|
+| `id`, `siteUrl`, `projectKey`, `projectName` | | `projectName` có sau khi đọc được project |
+| `status`, `statusLabel` | `FETCHING` Đang đọc từ Jira · `READY` Chờ đối chiếu · `IMPORTING` Đang ghi · `DONE` Đã nhập xong · `FAILED` Không thành công · `CANCELLED` Đã huỷ | |
+| `progress`, `total` | number, number \| null | Đang đọc: số issue đã đọc; đang ghi: số việc đã ghi |
+| `errorCode`, `errorMessage` | string \| null | Khi `FAILED`, xem 35.6. `errorMessage` là câu tiếng Việt hiện thẳng |
+| `project` | `{ id, code, name }` \| null | Dự án đã tạo, khi `DONE` |
+| `createdBy`, `confirmedBy` | `{ id, fullName }` | |
+| `createdAt`, `updatedAt`, `finishedAt` | ISO | |
+| `counts` | xem dưới \| null | Có từ `READY`; danh sách lịch sử chỉ có trường này, không có `summary` |
+| `summary` | xem dưới \| null | Chỉ ở chi tiết, có từ `READY` |
+| `mapping` | bảng ghép đã xác nhận \| null | `{ statusMap, people, managerId, projectName, typePrefixes, pauseReminders }` |
+| `result` | \| null | Khi `DONE`: `{ projectId, projectCode, workflowId, workflowCreated, tasks, subtasks, groups, sprints, comments, members, maxNumber }` |
+
+`summary` (bản đối chiếu):
+
+- `projectKey`, `projectName`, `siteUrl`, `nextTaskCode` (số hiệu việc tạo mới đầu tiên sau khi nhập, ví dụ `CMS-164`).
+- `counts`: `{ issues, epics, tasks, subtasks, comments, attachments, sprints, roundedPoints, unassigned }`. `tasks` gồm cả việc
+  con; `roundedPoints` là số việc có điểm ngoài thang 1, 2, 3, 5, 8 sẽ làm tròn lên; `unassigned` là số việc chưa giao trên Jira,
+  sẽ giao cho người tạo issue.
+- `statuses`: `[{ name, jiraCategory, count, suggested }]`, chỉ trạng thái của việc (không tính Epic). `suggested` là tên trạng
+  thái HRM gợi ý, `null` khi không gợi ý được (web để ô trống, bắt chọn).
+- `people`: `[{ accountId, displayName, asAssignee, asReporter, asCommenter, suggestedEmployeeId }]`.
+- `types`: `[{ name, level, levelLabel, count }]`, `level` là `EPIC` (thành giai đoạn), `TASK` (việc), `SUBTASK` (việc con). Ô
+  tiền tố chỉ hiện cho `TASK`, `SUBTASK`.
+- `groups`: `[{ key, name, startDate, endDate, taskCount }]` (Epic thành giai đoạn).
+- `sprints`: `[{ name, startDate, endDate, status, statusLabel, datesFromIssues, issueCount }]`; tối đa một đợt đang chạy.
+- `warnings`: câu cảnh báo, tối đa 100 dòng (dòng cuối đếm phần còn lại). Hiện dạng danh sách gập được.
+- `blockers`: có dòng nào thì không xác nhận được (khoá trùng, issue không có người tạo lẫn người làm, project chưa có issue).
+  Web hiện nổi bật và tắt nút xác nhận.
+- `workflow`: `{ name: "Phát triển phần mềm", exists, problem, statuses: [{ name, category, categoryLabel }] }`. `statuses` là
+  mười trạng thái đích để chọn khi ghép. Chưa có quy trình thì máy chủ tạo lúc xác nhận; `problem` khác null (quy trình đã có mà
+  thiếu trạng thái hay đã cất) thì xác nhận sẽ lỗi, web hiện câu đó.
+
+### 35.4 Gợi ý ghép và xác nhận
+
+**Gợi ý trạng thái** theo tên, không phân biệt hoa thường: Open, To Do → Chưa làm; PENDING → Tạm dừng; In Progress → Đang
+làm; Reopen, Reopened → Làm lại; Ready for test, Ready to test → Chờ test; Testing → Đang test; Ready to release, Ready for
+Release → Chờ phát hành; Released → Đã phát hành; Done → Hoàn thành; Cancel, Closed → Đã huỷ. Tên khác thì theo nhóm trạng thái
+của Jira: `new` → Chưa làm, `indeterminate` → Đang làm, `done` → Hoàn thành.
+
+**Gợi ý người**: so họ tên bỏ dấu, không phân biệt hoa thường với mọi nhân viên (kể cả đã nghỉ); chỉ gợi khi khớp đúng một người.
+Ô chọn người dùng danh sách nhân viên có cả người đã nghỉ việc (người đã nghỉ vẫn ghép được). Quản lý dự án phải đang làm việc.
+`GET /v1/employees?pagination=false` luôn chỉ trả người đang làm việc, nên web lấy thêm người đã nghỉ bằng
+`GET /v1/employees?status=INACTIVE` theo trang (100 người một trang) rồi gộp vào ô chọn.
+
+Body xác nhận:
+
+```json
+{
+  "statusMap": { "To Do": "Chưa làm", "In Progress": "Đang làm", "Ready to test": "Chờ test", "Done": "Hoàn thành", "Cancel": "Đã huỷ" },
+  "people": { "557058:aaaaaaaa-1111-2222-3333-444444444444": 12, "557058:bbbbbbbb-1111-2222-3333-444444444444": 15 },
+  "managerId": 12,
+  "projectName": "CMS",
+  "typePrefixes": { "Bug": "[Lỗi]", "Sub-task": "" },
+  "pauseReminders": true
+}
+```
+
+- `statusMap` phải đủ mọi `summary.statuses[].name`, giá trị là một trong `summary.workflow.statuses[].name`.
+- `people` phải đủ mọi `summary.people[].accountId`, giá trị là id nhân viên.
+- `typePrefixes` (không bắt buộc): mỗi giá trị ≤ 20 ký tự, trống là không gắn. Tiêu đề việc = tiền tố + một khoảng trắng + tên
+  issue (máy chủ tự thêm khoảng trắng, bỏ khoảng trắng thừa). Loại gốc vẫn ghi ở khối "Từ Jira" cuối mô tả. Tiền tố cho Epic bị bỏ
+  qua.
+- `projectName` (không bắt buộc, ≤ 150): trống thì lấy tên project trên Jira.
+- `pauseReminders` (mặc định `true`): bật cờ tạm dừng nhắc hạn của dự án mới (mục 12.4, C-6).
+
+Thiếu hay sai: **400 `JIRA_IMPORT_MAPPING_INCOMPLETE`**, `error.details`:
+`{ missingStatuses: string[], unknownTargets: [{ jiraStatus, value }], missingPeople: [{ accountId, displayName }], unknownEmployees: [{ accountId, displayName, employeeId }], manager: "NOT_FOUND" | "NOT_ACTIVE" | null, problems: string[] }`.
+Web tô đỏ đúng dòng theo `details`, hiện `problems` trong toast hoặc dưới bảng. Không ghi gì.
+
+Sau khi ghi xong: dự án mã = mã project, số hiệu việc = khoá Jira, bộ đếm số hiệu đẩy lên số lớn nhất; Epic thành giai đoạn,
+Sub-task thành việc con, sprint thành đợt; việc chưa giao giao cho người tạo issue; người nghiệm thu mọi việc là quản lý dự án;
+ngày giữ ngày Jira; mô tả, bình luận dựng thành HTML an toàn (tiêu đề thành dòng đậm, danh sách, đậm, nghiêng, gạch, code, link
+http(s); ảnh dán trong bình luận thành link file trên Jira); file đính kèm giữ link về Jira, không tải về. Không có thông báo
+nào cho việc nhập; ADMIN xác nhận nhận một thông báo trong app khi xong hoặc lỗi.
+
+### 35.5 Thông báo
+
+Chỉ trong app, không push (`category: TASK`, `NAVIGATE_ONLY`). Nội dung: `docs/notifications/notification-content-map.md` mục
+"Nhập từ Jira".
+
+| `type` | Khi | Người nhận | Mở |
+|---|---|---|---|
+| `TASK_JIRA_IMPORT_DONE` | Ghi xong | ADMIN đã xác nhận | `/cong-viec/du-an/{mã}` (`refType: task_project`, `refId` id dự án) |
+| `TASK_JIRA_IMPORT_FAILED` | Kéo lỗi, hoặc ghi lỗi | Người tạo lượt (kéo), người xác nhận (ghi) | `/cong-viec/du-an/nhap-jira?importId={id}` (`refType: task_jira_import`) |
+
+Web cần trang `/cong-viec/du-an/nhap-jira` nhận `?importId=` để mở thẳng lượt đó.
+
+### 35.6 Mã lỗi
+
+| Mã | HTTP | Khi |
+|---|---|---|
+| `TASK_ACTION_NOT_ALLOWED` | 403 | Không phải ADMIN |
+| `JIRA_URL_INVALID` | 400 | Link không phải Jira Cloud, không có mã project, mã không dùng làm mã dự án được |
+| `TASK_PROJECT_CODE_EXISTS` | 409 | Đã có dự án hay việc mang mã này (khi bắt đầu và khi xác nhận); `details.projectId` |
+| `JIRA_IMPORT_BUSY` | 409 | Công ty đang có lượt `FETCHING` hoặc `IMPORTING` |
+| `JIRA_IMPORT_NOT_FOUND` | 404 | Không có lượt này |
+| `JIRA_IMPORT_NOT_READY` | 409 | Xác nhận lượt không còn `READY` (bấm hai lần, đã huỷ, đã lỗi) |
+| `JIRA_IMPORT_MAPPING_INCOMPLETE` | 400 | Bảng ghép thiếu, sai (35.4) |
+| `JIRA_IMPORT_BLOCKED` | 409 | `summary.blockers` có dòng; `details.blockers` |
+| `TASK_WORKFLOW_INVALID` | 400 | Quy trình "Phát triển phần mềm" đã có mà thiếu trạng thái, sai nhóm hay đã cất |
+| `JIRA_IMPORT_NOT_CANCELLABLE` | 409 | Huỷ lượt đang đọc, đang ghi, đã xong, đã huỷ |
+| `MODULE_*` | 403 | Module TASKS tắt, chỉ xem |
+
+`errorCode` của lượt `FAILED` (không phải lỗi HTTP, đọc ở `GET`): `JIRA_AUTH_FAILED` (email, mã API sai hay tài khoản không
+được xem project), `JIRA_PROJECT_NOT_FOUND`, `JIRA_UNREACHABLE` (mạng, Jira lỗi, hết giờ, bị giới hạn quá lâu),
+`JIRA_DATA_INVALID`, `JIRA_PROJECT_TOO_LARGE` (quá 10.000 issue), `JIRA_IMPORT_INTERRUPTED` (máy chủ khởi động lại giữa chừng:
+lượt đang đọc hay đang ghi mà 15 phút không cập nhật), `JIRA_IMPORT_WRITE_FAILED` (ghi lỗi, mọi thay đổi đã hoàn tác),
+`TASK_PROJECT_CODE_EXISTS`, `TASK_WORKFLOW_INVALID`, `JIRA_IMPORT_MAPPING_INCOMPLETE`, `JIRA_IMPORT_BLOCKED`. Lượt `FAILED` không
+thử lại được: huỷ đi rồi nhập lượt mới.
+
+### 35.7 Kịch bản phải thử trên web
+
+1. Nút "Nhập từ Jira" ở màn Dự án chỉ ADMIN thấy; MANAGER, EMPLOYEE gõ thẳng đường dẫn trang nhập thì thấy câu không có quyền,
+   không trắng trang.
+2. Bước 1 dán link, email, mã API (ô mật khẩu, có nút hiện chữ); link sai hiện câu của `JIRA_URL_INVALID` dưới ô; mã đã có dự án,
+   đang có lượt chạy hiện toast.
+3. Bước 2 đang đọc: thanh tiến độ tăng, hỏi lại khoảng 2 giây; rời trang rồi quay lại vẫn thấy tiến độ (mở từ lịch sử); lỗi
+   (token sai, project không có, Jira không trả lời) hiện câu `errorMessage` kèm nút nhập lại.
+4. Bước 3 đối chiếu: số đếm, trạng thái kèm gợi ý, người kèm gợi ý, quản lý dự án, tiền tố theo loại, công tắc tạm dừng nhắc hạn
+   (mặc định bật), cảnh báo gập được, chỗ chặn tắt nút xác nhận; thiếu ghép thì tô đỏ theo `details`.
+5. Hộp xác nhận nêu số liệu (số việc, việc con, giai đoạn, đợt, bình luận, số hiệu tiếp theo); xác nhận thì sang đang ghi; xong có
+   link mở dự án; lỗi hiện câu và nút nhập lại.
+6. Lịch sử nhập: danh sách lượt, trạng thái, người, thời gian, số đếm; huỷ lượt chờ đối chiếu hoặc lỗi.
+7. Mọi lỗi 400, 403, 404, 409 hiện toast đúng câu. Màn 390 px dùng được (bảng ghép thành danh sách thẻ).
+8. Thông báo "Đã nhập xong project Jira …" mở đúng dự án; "Nhập project Jira … không thành công" mở đúng lượt.

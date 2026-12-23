@@ -31,6 +31,8 @@ const TYPE_ICONS: Partial<Record<string, NotificationIcon>> = {
 	TASK_WATCHED_UPDATED: { icon: 'heroicons:eye', cls: 'text-brand-600 dark:text-brand-400', label: 'Việc bạn theo dõi' },
 	TASK_UNASSIGNED: { icon: 'heroicons:user-minus', cls: 'text-rose-600 dark:text-rose-400', label: 'Đổi người làm' },
 	TASK_OVERDUE: { icon: 'heroicons:exclamation-triangle', cls: 'text-rose-600 dark:text-rose-400', label: 'Quá hạn' },
+	TASK_JIRA_IMPORT_DONE: { icon: 'heroicons:arrow-down-tray', cls: 'text-emerald-600 dark:text-emerald-400', label: 'Nhập từ Jira xong' },
+	TASK_JIRA_IMPORT_FAILED: { icon: 'heroicons:arrow-down-tray', cls: 'text-rose-600 dark:text-rose-400', label: 'Nhập từ Jira không thành công' },
 	KPI_REVIEW_PENDING_FINAL: { icon: 'heroicons:document-check', cls: 'text-violet-600 dark:text-violet-400', label: 'Phiếu KPI chờ chốt' },
 };
 
