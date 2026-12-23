@@ -1,9 +1,10 @@
 /**
  * Điều hướng của module Công việc sau khi gộp Dự án vào trang Công việc (bridge tasks mục 22.2, 23/12/2026).
  *
- * Trang Công việc có hai thẻ trên cùng: Việc của tôi (`/cong-viec`) và Dự án (`/cong-viec/du-an`, kể cả trang một dự án).
- * Vào `/cong-viec` không kèm tham số thì mở lại chỗ đang xem lần trước, nhớ trong trình duyệt theo người và công ty. Các
- * hàm ở đây thuần (không đọc trình duyệt, không gọi Vue) để kiểm bằng vitest; phần đọc ghi bộ nhớ ở `useTaskLastPlace`.
+ * Mục Công việc ở thanh bên mở danh sách mọi dự án (`/cong-viec/du-an`). Trang Công việc có hai thẻ trên cùng: Dự án
+ * (`/cong-viec/du-an`, kể cả trang một dự án) đứng trước, Việc của tôi (`/cong-viec`) đứng sau. Web không tự mở lại chỗ
+ * xem lần trước: bản đầu (cùng ngày) mở lại dự án vừa xem, user bỏ vì nhiều dự án thì không biết mình bị đưa vào đâu.
+ * Các hàm ở đây thuần để kiểm bằng vitest.
  */
 
 /** Phạm vi của Việc của tôi. Dự án không còn là một phạm vi: nó có trang riêng. */
@@ -12,66 +13,10 @@ export const TASK_PERSONAL_SCOPES: TaskPersonalScope[] = ['my', 'assigned', 'wat
 
 export const isPersonalScope = (v: unknown): v is TaskPersonalScope => TASK_PERSONAL_SCOPES.includes(v as TaskPersonalScope);
 
-/** Chỗ xem lần trước: `last` là chỗ cuối cùng, `my` là phạm vi Việc của tôi lần cuối, `project` là mã dự án lần cuối. */
-export interface TaskLastPlace {
-	last: 'my' | 'project';
-	my: { scope: TaskPersonalScope; dept?: string };
-	project?: string;
-}
-
-type Query = Record<string, string>;
 type QueryIn = Record<string, unknown>;
-
-/**
- * Khoá trong `localStorage`, theo công ty rồi theo người: mỗi công ty là một database riêng nên id nhân viên trùng nhau
- * giữa hai công ty là chuyện thường, thiếu mã công ty thì đổi công ty sẽ mở nhầm dự án của công ty kia.
- */
-export function taskLastPlaceKey(companyCode: string | null | undefined, userId: number): string {
-	return `tasks-last-place:${companyCode || '-'}:${userId}`;
-}
 
 /** Mã dự án hợp lệ trên đường dẫn: chữ và số, 2–10 ký tự (bridge mục 29: mã có chữ số). */
 const PROJECT_CODE = /^[A-Za-z0-9]{2,10}$/;
-
-export function parseTaskLastPlace(raw: string | null | undefined): TaskLastPlace | null {
-	if (!raw) return null;
-	try {
-		const v = JSON.parse(raw) as Partial<TaskLastPlace> | null;
-		if (!v || typeof v !== 'object') return null;
-		const scope = isPersonalScope(v.my?.scope) ? v.my.scope : 'my';
-		const dept = scope === 'dept' && v.my?.dept && /^\d+$/.test(String(v.my.dept)) ? String(v.my.dept) : undefined;
-		const project = typeof v.project === 'string' && PROJECT_CODE.test(v.project) ? v.project.toUpperCase() : undefined;
-		const last = v.last === 'project' && project ? 'project' : 'my';
-		return { last, my: dept ? { scope, dept } : { scope }, ...(project ? { project } : {}) };
-	} catch {
-		return null;
-	}
-}
-
-/** Query của Việc của tôi ở một phạm vi. `scope=my` ghi rõ để trang không mở lại chỗ cũ (xem `myTasksLink`). */
-function personalQuery(my: TaskLastPlace['my'], explicit: boolean): Query {
-	if (my.scope === 'my') return explicit ? { scope: 'my' } : {};
-	return my.scope === 'dept' && my.dept ? { scope: 'dept', dept: my.dept } : { scope: my.scope };
-}
-
-/**
- * Đường dẫn cần chuyển tới khi vào `/cong-viec` không kèm tham số; `null` là ở lại Việc của tôi, Tôi làm.
- * Dự án nhớ có thể không còn xem được: trang dự án tự bỏ nhớ và về Việc của tôi (xem `useTaskLastPlace`).
- */
-export function taskRestoreTarget(place: TaskLastPlace | null): { path: string; query: Query } | null {
-	if (!place) return null;
-	if (place.last === 'project' && place.project) return { path: `/cong-viec/du-an/${place.project}`, query: {} };
-	const query = personalQuery(place.my, false);
-	return Object.keys(query).length ? { path: '/cong-viec', query } : null;
-}
-
-/**
- * Đích của thẻ Việc của tôi và các link "Về Việc của tôi": phạm vi lần cuối, luôn kèm `scope` (kể cả `scope=my`) để vào
- * thẳng Việc của tôi chứ không bị chuyển sang dự án xem lần trước.
- */
-export function myTasksLink(place: TaskLastPlace | null): { path: string; query: Query } {
-	return { path: '/cong-viec', query: personalQuery(place?.my ?? { scope: 'my' }, true) };
-}
 
 const first = (v: unknown): string => String((Array.isArray(v) ? v[0] : v) ?? '').trim();
 
@@ -98,4 +43,39 @@ export function projectTabOf(raw: unknown, opts: { useSprints: boolean; canSetti
 	if (t === 'sprints' && !opts.useSprints) return 'tasks';
 	if (t === 'settings' && !opts.canSettings) return 'tasks';
 	return t;
+}
+
+/** Thẻ Hoạt động của khung, trang đầy đủ một việc (bridge mục 22.1). Bình luận là mặc định, không ghi lên đường dẫn. */
+export type TaskActivityTab = 'all' | 'comments' | 'history';
+
+/** `activity` trên đường dẫn → thẻ; thiếu hay lạ (kể cả `comments` cũ) là Bình luận. */
+export function activityTabOf(raw: unknown): TaskActivityTab {
+	const v = first(raw);
+	return v === 'all' || v === 'history' ? v : 'comments';
+}
+
+/** Giá trị ghi lên đường dẫn cho một thẻ: Bình luận thì bỏ tham số (`undefined`). */
+export function activityQueryValue(tab: TaskActivityTab): string | undefined {
+	return tab === 'comments' ? undefined : tab;
+}
+
+/**
+ * Khoá `localStorage` của bản đầu (nhớ chỗ xem lần trước, `tasks-last-place:<công ty>:<người>`), đã bỏ. Trình duyệt đã
+ * mở bản đó còn giữ khoá: trang Công việc dọn đi (`clearLegacyTaskLastPlace`). Bỏ hàm này được sau vài bản phát hành.
+ */
+export const LEGACY_LAST_PLACE_PREFIX = 'tasks-last-place:';
+
+/** Dọn khoá cũ trong một kho kiểu `localStorage`; kho bị chặn (chế độ riêng tư) thì thôi. */
+export function clearLegacyTaskLastPlace(store: Pick<Storage, 'length' | 'key' | 'removeItem'> | null | undefined): void {
+	if (!store) return;
+	try {
+		const keys: string[] = [];
+		for (let i = 0; i < store.length; i += 1) {
+			const k = store.key(i);
+			if (k?.startsWith(LEGACY_LAST_PLACE_PREFIX)) keys.push(k);
+		}
+		for (const k of keys) store.removeItem(k);
+	} catch {
+		// bộ nhớ bị chặn
+	}
 }

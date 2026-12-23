@@ -15,7 +15,7 @@
 	import { isPersonalScope, legacyProjectRedirect, type TaskPersonalScope } from '~/utils/task-nav';
 
 	/**
-	 * Việc của tôi: thẻ đầu của trang Công việc (thẻ kia là Dự án, bridge tasks mục 22.2). Một trang cho mọi việc của riêng
+	 * Việc của tôi: thẻ thứ hai của trang Công việc (thẻ đầu là Dự án, bridge tasks mục 22.2). Một trang cho mọi việc của riêng
 	 * người xem, phạm vi là một lựa chọn chứ không phải một trang riêng.
 	 *
 	 * Phạm vi trên đường dẫn (`scope`): Tôi làm (mặc định), Tôi giao, Tôi theo dõi, Tôi nghiệm thu, Phòng (trưởng phòng,
@@ -23,22 +23,18 @@
 	 * độ, Lịch và cùng một thanh lọc. Tôi làm có thêm khối Chờ tôi nghiệm thu, Phòng có dải tóm tắt theo người.
 	 *
 	 * Từ 23/12/2026 việc của một dự án nằm ở thẻ Việc của trang dự án (`/cong-viec/du-an/<mã>`), không còn là một phạm vi ở
-	 * đây. Middleware của trang:
-	 * - đường dẫn cũ `?scope=project&project=<mã>&…` chuyển sang trang dự án, giữ thanh lọc và khung việc;
-	 * - vào `/cong-viec` không kèm tham số (thanh bên, link trần) thì mở lại chỗ xem lần trước (`useTaskLastPlace`), trừ
-	 *   khi đang đứng ngay trên trang này (bấm Tôi làm cũng ra `/cong-viec` trần).
-	 * Đường dẫn cũ khác vẫn dùng được: `/cong-viec/phong` chuyển sang `scope=dept`, `?tab=assigned|watching` hiểu như `scope`.
+	 * đây; mục Công việc ở thanh bên mở thẻ Dự án, vào đây là bấm thẻ Việc của tôi hoặc theo link. Middleware của trang
+	 * chuyển đường dẫn cũ `?scope=project&project=<mã>&…` sang trang dự án, giữ thanh lọc và khung việc. Trang không nhớ và
+	 * không tự mở lại chỗ xem lần trước. Đường dẫn cũ khác vẫn dùng được: `/cong-viec/phong` chuyển sang `scope=dept`,
+	 * `?tab=assigned|watching` hiểu như `scope`.
 	 *
 	 * `assigneeIds=<id>` (thông báo `TASK_OFFBOARDING_OPEN` khi một người nghỉ việc còn việc đang mở) thì trang hiện việc
 	 * đang mở của người đó trong phạm vi người xem, để giao lại bằng nút Đổi người thực hiện.
 	 */
 	definePageMeta({
-		middleware: (to, from) => {
+		middleware: to => {
 			const legacy = legacyProjectRedirect(to.query as Record<string, unknown>);
 			if (legacy) return navigateTo({ path: legacy.path, query: legacy.query as Record<string, string> }, { replace: true });
-			if (Object.keys(to.query).length || from.path === to.path) return;
-			const target = useTaskLastPlace().restoreTarget();
-			if (target) return navigateTo(target, { replace: true });
 		},
 	});
 	useHead({ title: 'Công việc' });
@@ -53,7 +49,6 @@
 	const { canUse, canWrite } = useModuleAccess();
 	const readOnly = computed(() => !canWrite('TASKS'));
 	const taskScope = useTaskScope();
-	const lastPlace = useTaskLastPlace();
 	const myId = computed(() => authStore.user?.id ?? null);
 
 	// ─── Phạm vi ──────────────────────────────────────────────────────────────
@@ -123,16 +118,6 @@
 		router.replace({ query: { scope: 'dept', dept: v ? String(v) : undefined } });
 	}
 	const summaryRef = ref<InstanceType<typeof TaskDeptSummary> | null>(null);
-
-	// Nhớ chỗ đang xem để lần sau vào Công việc mở lại đúng phạm vi này (người xem việc của người nghỉ việc thì không nhớ).
-	// Chỉ nhớ khi còn đứng ở trang này: lúc chuyển sang trang khác, trang còn sống thêm một nhịp với query của trang mới.
-	watch(
-		() => [scope.value, selectedDept.value, offboardId.value, route.path] as const,
-		([s, dept, offboard, path]) => {
-			if (path === '/cong-viec' && !offboard && canUse('TASKS')) lastPlace.rememberMy(s, s === 'dept' ? dept : null);
-		},
-		{ immediate: true },
-	);
 
 	// ─── Phần thân: TaskWorkspace theo phạm vi ────────────────────────────────
 	const OPEN = 'TODO,IN_PROGRESS,IN_REVIEW';
@@ -379,7 +364,7 @@
 	<!-- Màn rộng không chừa đáy: Bảng việc cao vừa khung, chừa thêm thì trang lại cuộn được dưới bảng. -->
 	<div class="space-y-3 pb-24 sm:pb-0">
 		<!--
-			Hàng 1 tiêu đề, hai thẻ Việc của tôi | Dự án và Tạo việc. Bên dưới, TaskWorkspace dựng hàng chọn cách xem rồi hàng
+			Hàng 1 tiêu đề, hai thẻ Dự án | Việc của tôi và Tạo việc. Bên dưới, TaskWorkspace dựng hàng chọn cách xem rồi hàng
 			phạm vi, tìm, lọc; khối riêng của phạm vi (nghiệm thu, tóm tắt phòng) nằm ngay dưới hàng lọc.
 		-->
 		<UiPageHeader
@@ -405,7 +390,7 @@
 				Người này đã nghỉ việc. Bạn giao lại từng việc cho người khác bằng nút Đổi người thực hiện trong menu ba chấm
 				hoặc khung chi tiết. Hệ thống không tự chuyển việc.
 			</p>
-			<NuxtLink to="/cong-viec?scope=my" class="mt-1 inline-block font-medium text-brand-700 hover:underline dark:text-brand-300"
+			<NuxtLink to="/cong-viec" class="mt-1 inline-block font-medium text-brand-700 hover:underline dark:text-brand-300"
 				>Về Việc của tôi</NuxtLink
 			>
 		</section>

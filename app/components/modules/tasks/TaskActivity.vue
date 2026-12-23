@@ -9,6 +9,7 @@
 	import TaskLinkForm from '~/components/modules/tasks/TaskLinkForm.vue';
 	import { useDirectoryStore } from '~/stores/directory';
 	import { useTasksService } from '~/services/tasks.service';
+	import { activityQueryValue, activityTabOf } from '~/utils/task-nav';
 	import type {
 		MentionCandidate,
 		TaskActivityItem,
@@ -33,7 +34,7 @@
 	} from '~/utils/tasks.utils';
 
 	/**
-	 * Hoạt động của việc: Bình luận và Lịch sử, mặc định Bình luận (mục 9.2). Ô bình luận dính đáy khung.
+	 * Hoạt động của việc: Tất cả, Bình luận, Lịch sử, mặc định Bình luận (mục 9.2). Ô bình luận dính đáy khung.
 	 * Bản nháp giữ trong trình duyệt theo từng việc, lỡ đóng khung vẫn còn.
 	 *
 	 * Nhắc người không xem được việc: máy chủ vẫn nhận bình luận nhưng người đó không nhận thông báo
@@ -54,18 +55,30 @@
 	const today = vnToday();
 
 	/**
-	 * Thẻ đang xem là trạng thái riêng của khung, không nằm trên đường dẫn: đổi thẻ không làm đổi đường dẫn
-	 * nên trang phía sau không phản ứng gì. Mỗi thẻ giữ phần đã tải; quay lại thẻ cũ thì hiện ngay, chỉ tải
-	 * lại khi thẻ đó đã bị đánh dấu cũ (có bình luận mới, việc vừa đổi).
+	 * Thẻ đang xem nằm trên đường dẫn (`?activity=all|history`, Bình luận thì không ghi), ở khung lẫn trang đầy đủ
+	 * (bridge mục 22.1): tải lại trang hay gửi đường dẫn thì mở đúng thẻ. Đổi thẻ thay đường dẫn tại chỗ
+	 * (`router.replace`); đóng khung hay đổi việc thì `useTaskPanel` bỏ tham số này.
+	 *
+	 * Commit 59989a2 (27/11/2026) từng chuyển thẻ vào state riêng của khung để mỗi thẻ giữ phần đã tải, nên mất đọc
+	 * `activity`; user chốt 23/12/2026 giữ tham số. Ở đây thẻ đọc từ đường dẫn, còn phần đã tải vẫn giữ theo thẻ
+	 * như 59989a2: quay lại thẻ cũ thì hiện ngay, chỉ tải lại khi thẻ đó đã bị đánh dấu cũ (có bình luận mới, việc
+	 * vừa đổi). Trang phía sau chỉ đọc đúng tham số của nó (`task`, bộ lọc…), nên đổi `activity` không làm nó tải lại.
 	 */
-	type Kind = Exclude<TaskActivityKind, 'all'>;
+	type Kind = TaskActivityKind;
 	interface Loaded {
 		items: TaskActivityItem[];
 		page: number;
 		totalPages: number;
 		stale: boolean;
 	}
-	const kind = ref<Kind>('comments');
+	const route = useRoute();
+	const router = useRouter();
+	const kind = computed<Kind>(() => activityTabOf(route.query.activity));
+	/** Ghi thẻ lên đường dẫn; Bình luận là mặc định nên bỏ tham số. */
+	function setKind(k: Kind) {
+		if (k === kind.value) return Promise.resolve();
+		return router.replace({ query: { ...route.query, activity: activityQueryValue(k) } });
+	}
 	const loaded = reactive<Partial<Record<Kind, Loaded>>>({});
 	const items = computed(() => loaded[kind.value]?.items ?? []);
 	const page = computed(() => loaded[kind.value]?.page ?? 1);
@@ -75,9 +88,11 @@
 	const loadError = ref('');
 
 	const TABS: Array<{ key: Kind; label: string }> = [
+		{ key: 'all', label: 'Tất cả' },
 		{ key: 'comments', label: 'Bình luận' },
 		{ key: 'history', label: 'Lịch sử' },
 	];
+	const ALL_KINDS: Kind[] = ['all', 'comments', 'history'];
 
 	async function load(reset = true) {
 		const k = kind.value;
@@ -99,11 +114,10 @@
 		}
 	}
 
+	/** Bấm một thẻ: chỉ đổi đường dẫn, phần tải do `watch` bên dưới lo (F5, gửi đường dẫn cũng đi đúng đường đó). */
 	function selectKind(k: Kind) {
-		kind.value = k;
 		loadError.value = '';
-		const cur = loaded[k];
-		if (!cur || cur.stale) load(true);
+		setKind(k);
 	}
 
 	/** Đánh dấu các thẻ đã cũ; thẻ đang xem thì tải lại ngay, thẻ kia đợi lúc được mở. */
@@ -118,15 +132,23 @@
 	// Bình luận mình vừa gửi cũng về qua kênh thời gian thực: bỏ tiếng vọng đó, khỏi tải lại lần hai.
 	let sentAt = 0;
 	function onRemoteComment() {
-		if (Date.now() - sentAt > 3000) refresh(['comments']);
+		if (Date.now() - sentAt > 3000) refresh(['comments', 'all']);
 	}
 
+	/**
+	 * Đổi việc thì bỏ phần đã tải của việc cũ và lấy lại bản nháp; đổi thẻ (bấm, Quay lại) thì tải thẻ đó nếu chưa có
+	 * hoặc đã cũ. Lần đầu (`onMounted`) tải thẻ đang ghi trên đường dẫn, nên F5 hay gửi đường dẫn mở đúng thẻ.
+	 */
 	watch(
-		() => props.task.id,
-		() => {
-			for (const k of Object.keys(loaded) as Kind[]) delete loaded[k];
-			restoreDraft();
-			load(true);
+		() => [props.task.id, kind.value] as const,
+		([id], [prevId]) => {
+			if (prevId !== id) {
+				for (const k of Object.keys(loaded) as Kind[]) delete loaded[k];
+				restoreDraft();
+			}
+			loadError.value = '';
+			const cur = loaded[kind.value];
+			if (!cur || cur.stale) load(true);
 		},
 	);
 	onMounted(() => {
@@ -135,9 +157,9 @@
 	});
 
 	defineExpose({
-		reload: () => refresh(['comments', 'history']),
-		/** Việc vừa đổi (trạng thái, hạn, trường…): chỉ Lịch sử có thêm dòng. */
-		historyChanged: () => refresh(['history']),
+		reload: () => refresh(ALL_KINDS),
+		/** Việc vừa đổi (trạng thái, hạn, trường…): Lịch sử và Tất cả có thêm dòng. */
+		historyChanged: () => refresh(['history', 'all']),
 		onRemoteComment,
 	});
 
@@ -276,8 +298,13 @@
 			} catch {
 				// bỏ qua
 			}
-			kind.value = 'comments';
-			await load(true);
+			// Đang ở Lịch sử thì sang Bình luận để thấy bình luận vừa gửi (watch tải thẻ đó); Tất cả, Bình luận thì tải lại tại chỗ.
+			for (const k of ['comments', 'all'] as Kind[]) {
+				const cur = loaded[k];
+				if (cur) cur.stale = true;
+			}
+			if (kind.value === 'history') await setKind('comments');
+			else await load(true);
 		} catch (err) {
 			toast.error(taskErrorInfo(err).message);
 		} finally {
@@ -481,7 +508,13 @@
 			<button type="button" class="font-medium underline" @click="load(true)">Thử lại</button>
 		</div>
 		<p v-else-if="!items.length" class="text-sm text-gray-500 dark:text-gray-400">
-			{{ kind === 'history' ? 'Chưa có thay đổi nào.' : 'Chưa có bình luận. Bạn là người đầu tiên trao đổi về việc này.' }}
+			{{
+				kind === 'history'
+					? 'Chưa có thay đổi nào.'
+					: kind === 'all'
+						? 'Chưa có hoạt động nào.'
+						: 'Chưa có bình luận. Bạn là người đầu tiên trao đổi về việc này.'
+			}}
 		</p>
 
 		<ol class="space-y-3" data-testid="task-activity">

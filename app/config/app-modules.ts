@@ -504,10 +504,11 @@ export const APP_MODULES: AppScreensDef[] = [
 		/**
 		 * TSK — Công việc và KPI, lô 1 (module bán riêng `TASKS`). Mọi mục là `personal` vì ai cũng giao
 		 * việc, tạo dự án (Q-07, Q-20): máy chủ quyết theo vai trên từng việc, không theo vai trò hệ
-		 * thống. "Công việc" có hai thẻ trên cùng (bridge tasks mục 22.2, 23/12/2026): Việc của tôi
-		 * (`/cong-viec`, phạm vi Tôi làm, Tôi giao, Tôi theo dõi, Tôi nghiệm thu, Phòng) và Dự án
-		 * (`/cong-viec/du-an`, mở một dự án là thấy việc của dự án ở thẻ Việc). Mục Dự án riêng trên thanh
-		 * bên đã bỏ: mục Công việc sáng cho mọi trang `/cong-viec/du-an/*` vì không còn mục nào sâu hơn khớp.
+		 * thống. "Công việc" có hai thẻ trên cùng (bridge tasks mục 22.2, 23/12/2026): Dự án
+		 * (`/cong-viec/du-an`, mở một dự án là thấy việc của dự án ở thẻ Việc) đứng trước, Việc của tôi
+		 * (`/cong-viec`, phạm vi Tôi làm, Tôi giao, Tôi theo dõi, Tôi nghiệm thu, Phòng) đứng sau. Mục Công
+		 * việc (và ô phân hệ) luôn mở danh sách mọi dự án, không tự mở lại dự án xem lần trước; mục sáng ở cả
+		 * Việc của tôi và trang việc nhờ `activePaths`. Mục Dự án riêng trên thanh bên đã bỏ.
 		 * Phạm vi Phòng chỉ hiện khi `GET /v1/tasks/scope` cho biết người xem làm trưởng phòng hoặc xem mọi việc.
 		 * Lô 2 thêm Việc định kỳ và Báo cáo công việc (`showWhen: 'taskReports'`).
 		 * Lô 3 thêm KPI: KPI của tôi (mọi người), Đánh giá nhân viên (`showWhen: 'kpiReviewer'`, huy hiệu
@@ -515,12 +516,13 @@ export const APP_MODULES: AppScreensDef[] = [
 		 * đặt KPI chỉ cho `kpi:manage` (ADMIN luôn có).
 		 */
 		code: 'tsk',
-		home: '/cong-viec',
+		home: '/cong-viec/du-an',
 		routes: ['/cong-viec', '/kpi', '/management/kpi'],
 		items: [
 			{
 				label: 'Công việc',
-				route: '/cong-viec',
+				route: '/cong-viec/du-an',
+				activePaths: ['/cong-viec'],
 				icon: 'M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
 				module: 'TASKS',
 				badgeKey: 'taskReviews',

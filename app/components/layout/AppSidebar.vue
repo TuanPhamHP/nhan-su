@@ -124,6 +124,7 @@
 		if (path === '/') return route.path === '/';
 		// Tổng quan chỉ sáng ở đúng nó, nếu không thì mọi trang /management/* đều làm nó sáng.
 		if (path === '/management') return route.path === '/management';
+		if (item.activePaths?.some(p => matchesPrefix(p))) return true;
 		if (route.path === path) {
 			if (item.matchQuery) {
 				return Object.entries(item.matchQuery).every(([k, v]) => route.query[k] === v);
@@ -137,6 +138,12 @@
 			}
 			return true;
 		}
+		return matchesPrefix(path);
+	}
+
+	/** Trang hiện tại là `path` hoặc trang con của nó, và không có mục nào khớp sâu hơn. */
+	function matchesPrefix(path: string) {
+		if (route.path === path) return true;
 		if (!route.path.startsWith(path + '/')) return false;
 		// Mục cha chỉ sáng khi không có mục con khớp sâu hơn (/management/assets vs
 		// /management/assets/vendors).

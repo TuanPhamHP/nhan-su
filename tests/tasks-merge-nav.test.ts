@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import {
-	legacyProjectRedirect,
-	myTasksLink,
-	parseTaskLastPlace,
-	projectTabOf,
-	taskLastPlaceKey,
-	taskRestoreTarget,
-} from '~/utils/task-nav';
+import { activityQueryValue, activityTabOf, clearLegacyTaskLastPlace, legacyProjectRedirect, projectTabOf } from '~/utils/task-nav';
 import { APP_MODULES } from '~/config/app-modules';
 
 /**
- * Gộp Dự án vào trang Công việc (bridge tasks mục 22.2, 23/12/2026): thanh bên một mục Công việc, hai thẻ Việc của tôi |
- * Dự án, thẻ Việc mặc định trong trang dự án, mở lại chỗ xem lần trước, đường dẫn cũ vẫn mở đúng chỗ.
+ * Gộp Dự án vào trang Công việc (bridge tasks mục 22.2, 23/12/2026): thanh bên một mục Công việc mở danh sách mọi dự án,
+ * hai thẻ Dự án | Việc của tôi, thẻ Việc mặc định trong trang dự án, không tự mở lại dự án xem lần trước, đường dẫn cũ
+ * vẫn mở đúng chỗ.
  */
-describe('Công việc gộp Dự án: thanh bên', () => {
-	it('phân hệ tsk chỉ còn mục Công việc cho /cong-viec, không còn mục Dự án riêng', () => {
-		const tsk = APP_MODULES.find(a => a.code === 'tsk');
-		const routes = tsk?.items.map(i => i.route) ?? [];
-		expect(routes).toContain('/cong-viec');
-		expect(routes).not.toContain('/cong-viec/du-an');
+describe('Công việc gộp Dự án: thanh bên và ô phân hệ', () => {
+	const tsk = APP_MODULES.find(a => a.code === 'tsk');
+
+	it('mục Công việc mở danh sách dự án, vẫn sáng ở Việc của tôi; không còn mục Dự án riêng', () => {
+		const item = tsk?.items.find(i => i.label === 'Công việc');
+		expect(item?.route).toBe('/cong-viec/du-an');
+		expect(item?.activePaths).toContain('/cong-viec');
+		expect(tsk?.items.some(i => i.label === 'Dự án')).toBe(false);
+	});
+
+	it('ô phân hệ Công việc và KPI cũng mở danh sách dự án', () => {
+		expect(tsk?.home).toBe('/cong-viec/du-an');
 	});
 });
 
@@ -57,39 +57,51 @@ describe('Công việc gộp Dự án: thẻ của trang dự án', () => {
 	});
 });
 
-describe('Công việc gộp Dự án: mở lại chỗ xem lần trước', () => {
-	it('khoá theo công ty rồi theo người: cùng id ở hai công ty là hai khoá', () => {
-		expect(taskLastPlaceKey('OGO', 1)).toBe('tasks-last-place:OGO:1');
-		expect(taskLastPlaceKey('STH', 1)).not.toBe(taskLastPlaceKey('OGO', 1));
-		expect(taskLastPlaceKey(null, 1)).toBe('tasks-last-place:-:1');
+describe('Thẻ Hoạt động trên đường dẫn (`activity`, bridge 22.1)', () => {
+	it('all, history giữ nguyên; thiếu, lạ hay comments là Bình luận', () => {
+		expect(activityTabOf('history')).toBe('history');
+		expect(activityTabOf('all')).toBe('all');
+		expect(activityTabOf(['history', 'all'])).toBe('history');
+		expect(activityTabOf(undefined)).toBe('comments');
+		expect(activityTabOf('comments')).toBe('comments');
+		expect(activityTabOf('xyz')).toBe('comments');
+	});
+	it('Bình luận là mặc định nên không ghi lên đường dẫn', () => {
+		expect(activityQueryValue('comments')).toBeUndefined();
+		expect(activityQueryValue('history')).toBe('history');
+		expect(activityQueryValue('all')).toBe('all');
+	});
+});
+
+describe('Công việc gộp Dự án: dọn khoá nhớ chỗ cũ của bản đầu', () => {
+	function fakeStore(keys: string[]) {
+		const data = new Map(keys.map(k => [k, '1']));
+		return {
+			get length() {
+				return data.size;
+			},
+			key: (i: number) => [...data.keys()][i] ?? null,
+			removeItem: (k: string) => void data.delete(k),
+			keys: () => [...data.keys()],
+		};
+	}
+
+	it('xoá mọi khoá tasks-last-place:*, giữ khoá khác', () => {
+		const store = fakeStore(['tasks-last-place:OGO:1', 'tasks-last-place:STH:1', 'tasks-filters:project:2', 'tour-seen']);
+		clearLegacyTaskLastPlace(store);
+		expect(store.keys()).toEqual(['tasks-filters:project:2', 'tour-seen']);
 	});
 
-	it('chưa nhớ gì, bản lưu hỏng: ở Việc của tôi, Tôi làm', () => {
-		expect(taskRestoreTarget(parseTaskLastPlace(null))).toBeNull();
-		expect(taskRestoreTarget(parseTaskLastPlace('{hỏng'))).toBeNull();
-		expect(taskRestoreTarget(parseTaskLastPlace('"chuỗi"'))).toBeNull();
-	});
-
-	it('lần cuối xem dự án: mở lại dự án; lần cuối ở Việc của tôi: mở lại đúng phạm vi', () => {
-		const project = parseTaskLastPlace(JSON.stringify({ last: 'project', my: { scope: 'review' }, project: 'cms' }));
-		expect(taskRestoreTarget(project)).toEqual({ path: '/cong-viec/du-an/CMS', query: {} });
-		const review = parseTaskLastPlace(JSON.stringify({ last: 'my', my: { scope: 'review' }, project: 'CMS' }));
-		expect(taskRestoreTarget(review)).toEqual({ path: '/cong-viec', query: { scope: 'review' } });
-		const dept = parseTaskLastPlace(JSON.stringify({ last: 'my', my: { scope: 'dept', dept: '7' } }));
-		expect(taskRestoreTarget(dept)).toEqual({ path: '/cong-viec', query: { scope: 'dept', dept: '7' } });
-		const mine = parseTaskLastPlace(JSON.stringify({ last: 'my', my: { scope: 'my' }, project: 'CMS' }));
-		expect(taskRestoreTarget(mine)).toBeNull();
-	});
-
-	it('giá trị lạ trong bản lưu bị bỏ: phạm vi lạ về Tôi làm, mã dự án lạ thì không mở dự án', () => {
-		const odd = parseTaskLastPlace(JSON.stringify({ last: 'project', my: { scope: 'project' }, project: '../../x' }));
-		expect(odd).toEqual({ last: 'my', my: { scope: 'my' } });
-		expect(taskRestoreTarget(odd)).toBeNull();
-	});
-
-	it('thẻ Việc của tôi luôn kèm scope để không bị mở lại dự án', () => {
-		expect(myTasksLink(null)).toEqual({ path: '/cong-viec', query: { scope: 'my' } });
-		const place = parseTaskLastPlace(JSON.stringify({ last: 'project', my: { scope: 'assigned' }, project: 'CMS' }));
-		expect(myTasksLink(place)).toEqual({ path: '/cong-viec', query: { scope: 'assigned' } });
+	it('kho bị chặn hay không có thì không lỗi', () => {
+		expect(() => clearLegacyTaskLastPlace(null)).not.toThrow();
+		expect(() =>
+			clearLegacyTaskLastPlace({
+				get length(): number {
+					throw new Error('SecurityError');
+				},
+				key: () => null,
+				removeItem: () => undefined,
+			}),
+		).not.toThrow();
 	});
 });

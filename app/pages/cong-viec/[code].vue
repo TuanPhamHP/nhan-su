@@ -21,15 +21,12 @@
 	function openTask(c: string) {
 		router.push(`/cong-viec/${c}`);
 	}
-
-	/** Vào thẳng Việc của tôi (luôn kèm `scope`); `/cong-viec` trần có thể mở lại dự án xem lần trước. */
-	const myTasksLink = useTaskLastPlace().myLink();
 </script>
 
 <template>
 	<div class="pb-24">
 		<div class="mb-3 flex items-center gap-2 text-sm">
-			<NuxtLink :to="myTasksLink" class="inline-flex items-center gap-1 text-gray-600 hover:text-brand-600 dark:text-gray-300">
+			<NuxtLink to="/cong-viec" class="inline-flex items-center gap-1 text-gray-600 hover:text-brand-600 dark:text-gray-300">
 				<Icon name="heroicons:arrow-left" class="h-4 w-4" />Việc của tôi
 			</NuxtLink>
 		</div>

@@ -28,6 +28,12 @@ export interface NavItem {
 	dataTour?: string;
 	matchQuery?: Record<string, string>;
 	/**
+	 * Đường dẫn khác cũng làm mục này sáng (kể cả trang con), ngoài `route`. VD mục Công việc mở `/cong-viec/du-an` nhưng
+	 * cũng sáng ở Việc của tôi `/cong-viec` và trang việc `/cong-viec/<số hiệu>`; mục khác khớp sâu hơn (Quy trình
+	 * `/cong-viec/quy-trinh`) vẫn thắng.
+	 */
+	activePaths?: string[];
+	/**
 	 * Nguồn số badge, chỉ hiện khi > 0. Khai bằng KHOÁ chứ không phải hàm closure: file
 	 * cấu hình là dữ liệu tĩnh, không với tay vào store được. Sidebar dịch khoá này sang
 	 * số thật (xem `badgeValue`).

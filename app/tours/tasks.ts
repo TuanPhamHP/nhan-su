@@ -15,19 +15,20 @@ export interface TasksMyTourContext {
 }
 
 /**
- * "Làm việc được giao" ở thẻ Việc của tôi. Sửa 23/12/2026 theo bố cục gộp: việc của dự án nằm ở thẻ Dự án, không còn ô
- * chọn dự án trên thanh phạm vi; bước đổi cách xem gộp vào bước bảng việc để giữ năm bước.
+ * "Làm việc được giao" ở thẻ Việc của tôi. Sửa 23/12/2026 theo bố cục gộp: thẻ Dự án đứng trước (mục Công việc ở thanh
+ * bên mở thẻ này), việc của dự án nằm trong từng dự án, không còn ô chọn dự án trên thanh phạm vi; bước đổi cách xem gộp
+ * vào bước bảng việc để giữ năm bước.
  */
 export function tasksMyTour(ctx: TasksMyTourContext): TourDefinition {
 	return {
 		id: 'tasks-my',
-		version: 4,
+		version: 5,
 		steps: [
 			{
 				id: 'tabs',
 				target: '[data-tour="task-top-tabs"]',
-				title: 'Việc của bạn và việc dự án',
-				body: '**Việc của tôi** là việc của riêng bạn. Việc của cả dự án nằm ở thẻ **Dự án**, mở dự án là thấy ngay.',
+				title: 'Dự án và việc của bạn',
+				body: 'Thẻ **Dự án** có mọi dự án, mở một dự án là thấy việc của dự án đó. Thẻ **Việc của tôi** là việc của riêng bạn.',
 				onEnter: () => ctx.showMine(),
 			},
 			{

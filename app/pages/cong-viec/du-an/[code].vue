@@ -23,16 +23,15 @@
 
 	/**
 	 * UI-04 Một dự án, thuộc thẻ Dự án của trang Công việc (bridge tasks mục 22.2, 23/12/2026). Thẻ **Việc** là thẻ mặc định:
-	 * Bảng việc, Danh sách, Tiến độ, Lịch của dự án, thanh lọc 22.3, Tạo việc, kéo thẻ, khung chi tiết việc (`task`). Sau
+	 * Bảng việc, Danh sách, Tiến độ, Lịch của dự án (hàng chế độ xem ghi "Bảng và danh sách | Tiến độ | Lịch" để không lặp chữ
+	 * "Việc" của thẻ), thanh lọc 22.3, Tạo việc, kéo thẻ, khung chi tiết việc (`task`, `activity`). Sau
 	 * đó là Giai đoạn, Việc chờ xếp và Đợt (khi dự án bật đợt), Tổng quan, Thành viên, Cài đặt (quản lý dự án). Đổi thẻ
 	 * không rời trang (`tab` trên đường dẫn, Việc không ghi; `tab=tasks` cũ hiểu là Việc). Bấm một giai đoạn ở thẻ Giai
 	 * đoạn thì sang thẻ Việc lọc sẵn giai đoạn đó (`taskGroup`).
 	 *
 	 * Trước 23/12/2026 thẻ Việc chuyển sang trang Công việc phạm vi dự án (`/cong-viec?scope=project&project=HQ`); đường
-	 * dẫn đó nay chuyển ngược về đây (middleware của `/cong-viec`), giữ thanh lọc.
-	 *
-	 * Mở được dự án thì nhớ làm chỗ xem lần trước (`useTaskLastPlace`): lần sau vào Công việc mở lại thẳng dự án này. Dự án
-	 * vừa được mở lại tự động mà không còn xem được (404, 403) thì bỏ nhớ và về Việc của tôi.
+	 * dẫn đó nay chuyển ngược về đây (middleware của `/cong-viec`), giữ thanh lọc. Web không nhớ dự án vừa xem: mục Công việc
+	 * ở thanh bên luôn mở danh sách mọi dự án.
 	 *
 	 * Trạng thái dự án: Đang chạy, Tạm dừng, Hoàn thành; đang chạy mà qua hạn chót thì hiện Quá hạn. Đường dẫn mang MÃ dự án
 	 * (`/cong-viec/du-an/HQ`); `GET /task-projects/:id` nhận cả mã, còn route con của dự án chỉ nhận id số nên trang dùng
@@ -54,7 +53,6 @@
 	const service = useTasksService();
 	const toast = useToast();
 	const panel = useTaskPanel();
-	const lastPlace = useTaskLastPlace();
 	const { canUse, canWrite } = useModuleAccess();
 	const readOnly = computed(() => !canWrite('TASKS'));
 	// Chỉ đọc mã khi đường dẫn còn là trang dự án: lúc chuyển sang `/cong-viec/CMS-12` (trang đầy đủ của một việc, cùng tên
@@ -66,23 +64,8 @@
 	const loading = computed(() => canUse('TASKS') && !project.value && !projectScope.notFound.value && !projectScope.error.value);
 	useHead({ title: () => `Dự án ${project.value?.code ?? codeParam.value.toUpperCase()}` });
 
-	/** Middleware của `/cong-viec` vừa mở lại dự án này tự động (chỗ xem lần trước). Hỏi một lần lúc vào trang. */
-	const restored = lastPlace.takeRestored(codeParam.value);
-
-	async function open(code: string) {
-		await projectScope.load(code);
-		const p = project.value;
-		if (p) {
-			lastPlace.rememberProject(p.code);
-			return;
-		}
-		const status = projectScope.errorStatus.value;
-		if (!projectScope.notFound.value && status !== 403) return;
-		lastPlace.forgetProject(code);
-		if (restored) {
-			toast.info(`Bạn không còn xem được dự án ${code.toUpperCase()}, đã mở Việc của tôi.`);
-			await router.replace(lastPlace.myLink());
-		}
+	function open(code: string) {
+		return projectScope.load(code);
 	}
 	onMounted(() => {
 		if (canUse('TASKS')) open(codeParam.value);
@@ -220,7 +203,6 @@
 			await service.deleteProject(p.id);
 			toast.success(`Đã xoá dự án mẫu ${p.code}`);
 			confirmDelete.value = false;
-			lastPlace.forgetProject(p.code);
 			router.push('/cong-viec/du-an');
 		} catch (err) {
 			const info = taskErrorInfo(err);
@@ -412,6 +394,7 @@
 				board-kind="shared"
 				:reorder="isContributor"
 				:filter-defaults="PROJECT_FILTER_DEFAULTS"
+				work-label="Bảng và danh sách"
 				:quick-create="quickCreate"
 				:show-project="false"
 				:realtime-project-id="project.id"
