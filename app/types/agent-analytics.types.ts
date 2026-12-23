@@ -222,7 +222,9 @@ export const PLAYBOOK_LABELS: Record<string, string> = {
 	// Công việc và KPI (module TASKS).
 	'task-my': 'Việc của tôi',
 	'task-assign': 'Giao việc',
-	'task-team': 'Việc của phòng, dự án',
+	'task-team': 'Việc của phòng, của một người',
+	'task-portfolio': 'Danh mục dự án',
+	'task-project-manage': 'Sức khoẻ dự án',
 	'kpi-my': 'KPI của tôi',
 	'kpi-review': 'Chấm, kết quả KPI',
 	capabilities: 'Hỏi trợ lý làm được gì',

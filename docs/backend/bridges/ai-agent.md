@@ -69,7 +69,7 @@ Connection: keep-alive
 X-Accel-Buffering: no
 ```
 
-### Sáu loại event
+### Các loại event
 
 Khung SSE chuẩn: `event: <tên>\ndata: <json>\n\n`.
 
@@ -214,11 +214,55 @@ thể có cả hai).
 `GET /v1/agent/conversations/:id/messages` thì mỗi tin nhắn có thể kèm:
 
 ```jsonc
-{ "id": 7, "role": "assistant", "text": "…", "charts": [ /* … */ ], "tables": [ /* … */ ] }
+{ "id": 7, "role": "assistant", "text": "…", "charts": [ /* … */ ], "tables": [ /* … */ ], "suggestions": [ /* … */ ] }
 ```
 
 Hai khoá này **vắng mặt** khi lượt đó không có gì đính kèm — không phải mảng rỗng. Client
 kiểm `message.tables?.length` chứ đừng kiểm `'tables' in message`.
+
+#### `suggestions` — nút gợi ý, thêm 09/12/2026
+
+```jsonc
+{
+  "type": "suggestions",
+  "tool": "violation_getMyMonthlyStatus",
+  "suggestions": [
+    { "label": "Tạo phiếu giải trình ngày 18/11", "message": "Tạo phiếu giải trình quên chấm công vào ngày 18/11/2026" },
+    { "label": "Tạo phiếu giải trình ngày 21/11", "message": "Tạo phiếu giải trình quên chấm công ra ngày 21/11/2026" }
+  ],
+  "conversationId": 12
+}
+```
+
+Nút hiện dưới câu trả lời. **Bấm nút = gửi `message` như một câu chat bình thường** (cùng
+`/chat/stream`, cùng `conversationId`): câu đó hiện trong khung chat như người dùng tự gõ, trợ lý
+đọc và mở form. Không có endpoint riêng cho nút, nên nút không thêm quyền gì và không bỏ qua form
+xác nhận. Lý do chọn cách này (user chốt): nhiều người chưa biết tạo đơn được trong chat, nhìn câu
+mẫu là học được cách tự gõ.
+
+| Field | Ghi chú |
+|---|---|
+| `label` | Chữ trên nút, ngắn. Hai nút cùng ngày thì có thêm loại: `Tạo phiếu giải trình ngày 18/11 (về sớm)` |
+| `message` | Câu gửi đi khi bấm. Gửi NGUYÊN VĂN, không sửa: câu được dựng để router và model hiểu ngay |
+| `tool` | Tool sinh ra nút |
+
+Cùng bất biến với `table`: **nút do server dựng từ dữ liệu thật, model không viết nút.**
+Hiện có ở `violation_getMyMonthlyStatus` và `attendance_listMyIrregularDays`: tối đa 4 nút, chỉ
+ngày chưa có phiếu đang chờ hoặc đã duyệt và còn hạn nộp. Một lượt có thể có nhiều event
+`suggestions` (hai tool cùng gợi ý); gộp lại và bỏ trùng theo `message`.
+
+**Quy tắc render:**
+
+- Hàng nút đặt dưới bảng, trước form. Tràn thì xuống dòng (`flex-wrap`), không cuộn ngang.
+- Đang gửi một câu (đang stream) thì khoá mọi nút, tránh bấm hai lần ra hai form.
+- Bấm xong thì ẩn hàng nút của tin nhắn đó, hoặc chỉ hiện nút ở tin nhắn trợ lý **mới nhất**:
+  nút ở tin cũ vẫn dùng được nhưng dễ làm người dùng tạo trùng phiếu.
+
+**Lưu cùng tin nhắn** như `tables`: `GET /v1/agent/conversations/:id/messages` trả thêm
+`suggestions` (cùng hình dạng, đã gộp và bỏ trùng). **Vắng mặt** khi lượt đó không có nút.
+
+> Flutter: parser mẫu ở mục "Flutter — SSE client" yield mọi event theo tên, nên app cũ chỉ cần
+> bỏ qua tên lạ trong `switch`. Chưa làm nút thì không vỡ gì; trợ lý vẫn nhắc câu mẫu bằng chữ.
 
 #### `done` — kết thúc, kèm số liệu
 
@@ -264,7 +308,7 @@ hỏi (trợ lý bị tắt, hết hạn mức, `conversationId` không tồn t�
 ```
 status(routing)
   → status(playbook)
-  → [status(tool) → [chart]?]*   ← 0..n lần; chart đi NGAY SAU tool sinh ra nó
+  → [status(tool) → [chart]? → [table]? → [suggestions]?]*   ← 0..n lần; đi NGAY SAU tool sinh ra chúng
   → [form]?                      ← 0..1 lần, chỉ khi model gọi tool ghi
   → delta*                       ← 0..n lần
   → done                         ← đúng 1 lần, luôn là event cuối
@@ -992,6 +1036,7 @@ chưa chấm. Chủ đề (`playbookId`) chỉ có ở lượt đã được ch�
 | `company-info` | Nghỉ lễ, thông báo, hợp đồng, ca làm; giới thiệu chung về công ty (lĩnh vực, giờ làm việc, quy định chung) từ mô tả người vận hành viết, thêm 17/11/2026 | mọi role |
 | `request-history` | Tra đơn từ đã tạo (của mình; ADMIN, HR xem được của người khác) — chỉ đọc | mọi role |
 | `request-history-denied` | Hỏi đơn của người khác mà không có thẩm quyền — server trả câu từ chối cố định | mọi role trừ `ADMIN` `HR` |
+| `request-pending` | Đơn chưa duyệt khi câu hỏi không nói rõ của ai: trả cả đơn mình gửi đang chờ lẫn đơn chờ mình duyệt — chỉ đọc, thêm 09/12/2026 | mọi role |
 | `navigation` | Chỉ đường tới màn hình web làm được một việc | mọi role |
 | `asset-my` | Tài sản tôi đang giữ, dịch vụ tôi phụ trách; chỉ nút Báo hỏng, Đã nhận trên web — chỉ đọc, thêm 16/11/2026 | mọi role |
 | `asset-lookup` | Tra tài sản: ai giữ gì, chi tiết, lịch sử sửa, sắp hết hạn, số ghế — chỉ đọc | `ADMIN` `HR` `DIRECTOR` `MANAGER` `CHIEF` |
@@ -1003,7 +1048,9 @@ chưa chấm. Chủ đề (`playbookId`) chỉ có ở lượt đã được ch�
 | `office-overview` | Tiến độ kỳ văn phòng phẩm, chi phí văn phòng phẩm theo phòng — chỉ đọc | `ADMIN` `HR` `DIRECTOR` `MANAGER` `CHIEF` (cần `office:supply:report`) |
 | `task-my` | Việc của tôi: lịch việc theo hạn, việc chờ tôi nghiệm thu, chi tiết một việc, tìm việc; chuyển trạng thái, đổi hạn (**có tool ghi** `L2_CHANGE`) — thêm 26/11/2026 | mọi role |
 | `task-assign` | Giao việc mới (**có tool ghi** `L1_CREATE`) | mọi role |
-| `task-team` | Việc của phòng, tiến độ dự án, báo cáo tiến độ — chỉ đọc, server quyết phạm vi (trưởng phòng, quản lý dự án, giám đốc) | mọi role |
+| `task-team` | Việc của phòng, việc của một người, báo cáo tiến độ theo người — chỉ đọc, server quyết phạm vi (từ 23/12/2026 câu về dự án sang hai playbook dưới) | mọi role |
+| `task-portfolio` | Danh mục dự án cho giám đốc: đang chạy, sắp chạy (30 ngày), tạm dừng, đã xong; tiến độ, rủi ro, dự án cần chú ý, bước tiếp đề xuất — chỉ đọc, thêm 23/12/2026 | mọi role (người không phải giám đốc, quản trị chỉ thấy dự án mình tham gia) |
+| `task-project-manage` | Sức khoẻ một dự án cho quản lý dự án: mốc, tốc độ theo tuần, dự báo ngày xong, khâu đang dồn, ai quá tải, giải pháp — chỉ đọc, thêm 23/12/2026 | mọi role (server quyết ai xem được dự án) |
 | `kpi-my` | KPI của tôi: phiếu, điểm, xếp loại; phản hồi phiếu (**có tool ghi** `L2_CHANGE`) | mọi role |
 | `kpi-review` | Phiếu KPI chờ tôi chấm (chấm trên web), kết quả KPI theo kỳ, cả năm — chỉ đọc | mọi role (server quyết phạm vi) |
 | `capabilities` | "Trợ lý làm được gì?" — trả lời về chính năng lực hệ thống, không gọi tool | mọi role |
@@ -1035,7 +1082,7 @@ hiện "Đang tra dữ liệu…".
 | Tool | Mức | Việc |
 |---|---|---|
 | `task_create` | `L1_CREATE` | Giao một việc mới (người hỏi là người giao, người nghiệm thu). Ô người làm là `select` dựng từ tên người dùng nói: một người thì chọn sẵn, nhiều người trùng tên thì để trống cho người dùng chọn |
-| `task_transition` | `L2_CHANGE` | Bắt đầu làm, báo xong, nghiệm thu (kèm sao 1–5), trả lại, đóng việc, mở lại, huỷ, về Chưa làm. Ô thao tác chỉ có thao tác người hỏi làm được. Panel `context` là việc hiện tại (có `Phiên bản`) |
+| `task_transition` | `L2_CHANGE` | Bắt đầu làm, báo xong, nghiệm thu (kèm sao 1–5), trả lại, đóng việc, mở lại, huỷ, về Chưa làm. Ô thao tác chỉ có thao tác người hỏi làm được. Panel `context` là việc hiện tại (có `Phiên bản`). Từ 23/12/2026 có thêm dạng **chuyển theo bước** của quy trình dự án ("chuyển CMS-71 sang Chờ test"): form có ô `select` tên `transitionId`, nhãn "Bước", giá trị là SỐ (id bước), thay cho ô `action`; ô Lý do, Chất lượng hiện theo `visibleWhen` trên `transitionId`. Render tổng quát như mọi form, gửi nguyên giá trị option |
 | `task_changeDue` | `L2_CHANGE` | Đổi hạn có lý do (người giao, quản lý dự án, trưởng phòng của người giao). Panel: hạn hiện tại, hạn ban đầu, số lần đã đổi |
 | `task_requestDue` | `L2_CHANGE` | Thêm 27/11/2026. Người làm xin dời hạn, người giao duyệt trên chuông hoặc trang việc. Panel: việc, hạn hiện tại, người duyệt |
 | `kpi_giveFeedback` | `L2_CHANGE` | Đồng ý hay chưa đồng ý với phiếu KPI của chính mình, kèm phản hồi. Panel: kỳ, bước, điểm, xếp loại, người chấm, nhận xét |
@@ -1077,6 +1124,52 @@ Client **không phải sửa gì**: không có endpoint hay loại sự kiện S
 `table` như các tool khác. Từ ngày này `leave_listTeam` chỉ nhận `employeeId` của người khác từ `ADMIN`
 và `HR`. Vai trò khác hỏi về đơn của một người cụ thể sẽ nhận câu trả lời từ chối dạng văn bản bình
 thường, không phải mã lỗi HTTP.
+
+### Tool đọc thêm ngày 09/12/2026 — đơn chưa duyệt, cả hai phía
+
+| Tool | Playbook | Việc | Quyền |
+|---|---|---|---|
+| `request_listPending` | `request-pending` | Đơn mình gửi còn chờ duyệt và đơn người khác gửi đang chờ mình duyệt, trong một lần gọi | mọi role |
+
+Câu như "tôi thấy còn 2 đơn chưa duyệt là đơn gì" trước đây chỉ tra đơn người hỏi gửi đi, nên người duyệt
+nhận câu "không có đơn nào" trong khi số trên menu đang báo 2. Giờ trợ lý trả cả hai phía. Bảng đi qua sự
+kiện `table` như cũ, có thêm cột "Nhóm" (`Chờ bạn duyệt` hoặc `Bạn gửi`) và "Số đơn". Client **không phải
+sửa gì**: không có endpoint, loại sự kiện SSE hay field mới.
+
+### Sửa ngày 09/12/2026 — hỏi những ngày cần giải trình
+
+`violation_getMyMonthlyStatus` nay trả thêm những ngày bị ghi thiếu giờ vào, thiếu giờ ra, đi muộn, về
+sớm mà chưa có phiếu giải trình. Trước đó câu "tháng 11 tôi có những ngày nào cần giải trình quên chấm
+công" nhận được "0 phiếu đã nộp" và trợ lý trả lời "không có ngày nào", trong khi người hỏi có hai ngày
+thiếu giờ vào chưa nộp phiếu. Câu "tôi quên chấm công những ngày nào" cũng không còn mở form tạo đơn bù
+công. Bảng tiêu đề "Giải trình chuyên cần — tháng M/YYYY" có thêm cột "Ghi nhận" và gồm cả dòng "Chưa
+nộp". Client **không phải sửa gì**.
+
+### Sửa ngày 09/12/2026 — thống kê đơn của chính mình
+
+Câu như "tháng 11 tôi xin đi muộn mấy lần", "tăng ca bao nhiêu giờ", "làm online mấy ngày", "nghỉ phép
+những ngày nào", "đi công tác những ngày nào" trước đây vào luồng TẠO đơn và nhận câu "không liệt kê
+được". Giờ chúng vào `request-history`. `request_listMine` trả thêm tổng do server tính (số đơn theo
+trạng thái, tổng ngày, phút đi muộn, giờ tăng ca), chỉ đi vào model, không đổi bảng. Cột "Nội dung" của
+bảng "Đơn từ của tôi" ghi số phút với đơn xin đi muộn, về sớm và số giờ với đơn tăng ca. Client **không
+phải sửa gì**.
+
+### Tool đọc thêm ngày 09/12/2026 — phép toàn công ty
+
+| Tool | Playbook | Việc | Quyền |
+|---|---|---|---|
+| `leave_getCompanySummary` | `leave-team-overview` | Quỹ phép toàn công ty theo loại phép, phép năm theo phòng ban, số ngày đã nghỉ trong năm hoặc tháng, người còn nhiều phép nhất | `ADMIN` `HR` |
+
+Câu "thống kê số ngày phép của công ty" trước đây nhận lời hỏi lại tên phòng ban. Giờ Quản trị hệ thống,
+Nhân sự nhận số liệu cả công ty, kèm bảng mới "Phép năm theo phòng ban — YYYY" qua sự kiện `table` (cột Phòng
+ban, Số người, Đã tích luỹ, Đã dùng, Còn lại, dòng cuối "Toàn công ty"). Vai trò khác hỏi số liệu toàn công ty
+nhận câu từ chối cố định như khi hỏi đơn của người khác.
+
+Cùng ngày, mọi số liệu tập thể trong chat (phép, đơn nghỉ cả phòng, báo cáo chấm công, tăng ca, báo cáo tháng của
+một nhân viên) chỉ còn mở cho phòng người hỏi quản lý, trừ Quản trị hệ thống và Nhân sự. Chỉ số tổng hợp toàn
+công ty chỉ hai vai trò này xem. Giám đốc cũng theo quy tắc này (user chốt). Trước đó Giám đốc và Quản lý chưa
+được gán phòng nhận được số liệu toàn công ty. Bị chặn thì trợ lý trả lời bằng câu chữ thường, không phải mã lỗi
+HTTP. API web không đổi quyền. Client **không phải sửa gì**.
 
 ### Tool đọc thêm ngày 20/11/2026 — gợi ý người liên hệ ở phòng ban khác
 
@@ -1178,6 +1271,19 @@ Phía client cần làm (bàn giao chi tiết: [`_fe-prompt-agent-tasks.md`](./_
 3. `message` của `POST /agent/actions/:id/confirm` dựng từ kết quả thật (số hiệu việc mới, trạng thái sau khi chuyển,
    hạn mới): hiện `message`, đừng hiện lại `form.successMessage`.
 4. Ô `select` có thể mang giá trị chuỗi dạng `"12:3"` (`taskRef`): gửi nguyên giá trị option, đừng ép sang số.
+
+**Thay đổi 23/12/2026 — Công việc theo ba vai (giám đốc, quản lý dự án, người làm):**
+
+| Tool (đọc) | Playbook | Việc | Quyền |
+|---|---|---|---|
+| `task_portfolioOverview` | `task-portfolio` | Danh mục dự án: tiến độ, hạn, rủi ro, ngày xong dự kiến, tín hiệu cần chú ý; bảng "Dự án đang chạy" (mỗi dự án một dòng) | ADMIN, DIRECTOR mọi dự án; người khác dự án mình xem được |
+| `task_projectHealth` | `task-project-manage`, `task-portfolio` | Sức khoẻ một dự án; bảng "Việc theo trạng thái, dự án …" | thành viên dự án, trưởng phòng của thành viên, giám đốc, ADMIN |
+| `task_myCollaboration` | `task-my` | Tôi đang chờ ai, ai đang chờ việc của tôi, ai giao, ai nghiệm thu, người cùng dự án; bảng "Việc chờ nhau" | mọi role |
+| `task_workflowGuide` | `task-my` | Quy trình của dự án hoặc của một việc, bước người hỏi bấm được ngay; bảng "Bước bạn bấm được với …" hoặc "Quy trình …" | người xem được việc, dự án đó |
+
+Client **không phải sửa gì** về giao thức: không endpoint, không sự kiện SSE mới, bảng đi qua sự kiện `table` như cũ. Cần:
+(1) nhãn cho hai `playbookId` mới (`task-portfolio`: "Danh mục dự án", `task-project-manage`: "Sức khoẻ dự án") và bốn tên tool
+mới; (2) form `task_transition` có thể mang ô `transitionId` (giá trị số) thay cho `action`, render tổng quát đã đủ.
 
 ⚠️ **Về số lượt giải trình — đừng hiển thị như hạn mức.** Ngưỡng 5 KHÔNG chặn nộp phiếu;
 nó chỉ quyết phiếu tiếp theo cần 1 hay 2 cấp duyệt. Response có `hasHardLimit: false` và
