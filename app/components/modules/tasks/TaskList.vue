@@ -625,9 +625,19 @@
 					<th class="w-10 px-2 py-2"><span class="sr-only">Thao tác</span></th>
 				</tr>
 			</thead>
-			<template v-for="g in groups" :key="g.key">
+			<template v-for="(g, gi) in groups" :key="g.key">
+				<!--
+					Dải ngăn giữa hai nhóm (sửa 24/12/2026): màu nền trang, cao 14px, để mỗi nhóm thành một khối riêng thay vì nối liền
+					chỉ cách đường kẻ mảnh. Đường kẻ trên, dưới dải cùng màu viền khung bảng nên mỗi nhóm trông như một thẻ. Nhóm đầu
+					không có dải; không nhóm thì không có dải.
+				-->
+				<tbody v-if="groupBy !== 'none' && gi > 0" aria-hidden="true" data-testid="task-group-gap">
+					<tr>
+						<td :colspan="cols" class="h-3.5 border-y border-gray-200 bg-gray-50 p-0 dark:border-gray-700 dark:bg-gray-950" />
+					</tr>
+				</tbody>
 				<tbody>
-					<tr v-if="groupBy !== 'none'" class="sticky top-0 z-10 bg-white dark:bg-gray-900">
+					<tr v-if="groupBy !== 'none'" class="sticky top-0 z-10 bg-gray-50 dark:bg-gray-800">
 						<th :colspan="cols" class="border-t border-gray-100 px-3 py-1.5 text-left dark:border-gray-800">
 							<button
 								type="button"
