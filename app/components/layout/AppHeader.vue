@@ -1,5 +1,6 @@
 <script setup lang="ts">
 	import NotificationPanel from '~/components/notifications/NotificationPanel.vue';
+	import { useChatStore } from '~/stores/chat';
 	import { isManagementRole } from '~/utils/role';
 	import type { CompanyOption } from '~/types/auth.types';
 
@@ -11,6 +12,22 @@
 	const { unreadCount, fetchUnreadCount } = useNotifications();
 	const uiStore = useUiStore();
 	const { previewRole } = storeToRefs(uiStore);
+
+	/**
+	 * Biểu tượng Nhắn tin cạnh chuông (UI-02): tin nhắn không vào chuông, nhân viên biết có tin qua số ở đây. Số lấy từ
+	 * `GET /v1/chat/unread-count`, rồi kênh `/chat` giữ cho đúng (tin mới cộng, đọc ở máy nào cũng đặt lại). Header có ở
+	 * mọi trang nên kênh mở ở đây.
+	 */
+	const chatStore = useChatStore();
+	const { unreadTotal: chatUnread } = storeToRefs(chatStore);
+	const { start: startChatRealtime } = useChatRealtime();
+	const chatActive = computed(() => route.path === '/nhan-tin' || route.path.startsWith('/nhan-tin/'));
+	const chatBadge = computed(() => (chatUnread.value > 99 ? '99+' : String(chatUnread.value)));
+
+	function startChat(): void {
+		startChatRealtime();
+		chatStore.fetchUnreadCount().catch(() => {});
+	}
 
 	const { visibleApps, currentApp } = useAppModules();
 
@@ -99,6 +116,13 @@
 	onMounted(() => {
 		document.addEventListener('click', closeAll);
 		fetchUnreadCount().catch(() => {});
+		startChat();
+	});
+
+	// Đăng nhập lại người khác trong cùng tab: Manager socket mới, store đã xoá, nên mở kênh và lấy số lại.
+	const { token } = useAuth();
+	watch(token, value => {
+		if (value) void nextTick(startChat);
 	});
 	onUnmounted(() => document.removeEventListener('click', closeAll));
 </script>
@@ -260,6 +284,33 @@
 
 		<!-- Right: actions -->
 		<div class="flex items-center gap-2">
+			<!-- Nhắn tin: số chưa đọc của tin nhắn, tách khỏi chuông thông báo -->
+			<NuxtLink
+				to="/nhan-tin"
+				data-testid="chat-button"
+				:class="[
+					'relative p-2 rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/10',
+					chatActive ? 'opacity-100 bg-black/5 dark:bg-white/10' : 'opacity-80 hover:opacity-100',
+				]"
+				:title="chatUnread > 0 ? `Nhắn tin, ${chatUnread} tin chưa đọc` : 'Nhắn tin'"
+				:aria-label="chatUnread > 0 ? `Nhắn tin, ${chatUnread} tin chưa đọc` : 'Nhắn tin'"
+			>
+				<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+					<path
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z"
+					/>
+				</svg>
+				<span
+					v-if="chatUnread > 0"
+					class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-4 h-4 px-1 flex items-center justify-center leading-none"
+					data-testid="chat-badge"
+				>
+					{{ chatBadge }}
+				</span>
+			</NuxtLink>
+
 			<!-- Notification bell -->
 			<div class="relative" data-notif-panel>
 				<button

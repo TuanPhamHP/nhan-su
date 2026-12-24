@@ -5,8 +5,13 @@
 	const route = useRoute();
 	const { canUse, canWrite } = useModuleAccess();
 
-	/** Đang ở ngay trang chat rồi thì nút nổi chỉ che mất ô nhập — ẩn đi. Công ty chưa mở trợ lý cũng ẩn. */
-	const hidden = computed(() => route.path.startsWith('/assistant') || !canUse('AI_AGENT'));
+	/**
+	 * Đang ở ngay trang chat rồi thì nút nổi chỉ che mất ô nhập — ẩn đi. Màn Nhắn tin cũng vậy: nút nằm đúng chỗ nút gửi
+	 * tin ở góc phải dưới. Công ty chưa mở trợ lý cũng ẩn.
+	 */
+	const hidden = computed(
+		() => route.path.startsWith('/assistant') || route.path.startsWith('/nhan-tin') || !canUse('AI_AGENT'),
+	);
 
 	/**
 	 * Chat nhanh chỉ có nghĩa khi hỏi được: module ở chế độ chỉ xem thì cửa sổ mới tinh không có

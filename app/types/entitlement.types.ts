@@ -15,7 +15,9 @@ export type ModuleCode =
 	| 'RECRUIT'
 	| 'OFFICE'
 	| 'TASKS'
-	| 'EXPENSE';
+	| 'EXPENSE'
+	/** Nhắn tin: lõi luôn bật, không bao giờ khoá hay chỉ xem (`docs/backend/bridges/chat.md` mục 1). */
+	| 'CHAT';
 
 export type ModuleState = 'ENABLED' | 'READ_ONLY' | 'DISABLED';
 
@@ -50,7 +52,7 @@ export interface AppTile {
 	/**
 	 * Ghép với `AppScreensDef.code`. Mã lạ thì web bỏ qua, không lỗi.
 	 *
-	 * Danh mục hiện có các ô: `chr`, `tal`, `pay`, `rec`, `ast`, `apv`, `adm`, `tsk`, `exp`, `eng`, `ana`, `sys`.
+	 * Danh mục hiện có các ô: `chr`, `tal`, `pay`, `rec`, `ast`, `apv`, `adm`, `tsk`, `msg`, `exp`, `eng`, `ana`, `sys`.
 	 */
 	code: string;
 	label: string;
