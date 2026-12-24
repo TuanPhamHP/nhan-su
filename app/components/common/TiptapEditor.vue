@@ -30,6 +30,11 @@
 			submitOnModEnter?: boolean;
 			/** Chữ cỡ nhỏ và ô thấp hơn, khớp với chữ khi đọc (ô sửa tại chỗ trong khung chi tiết). */
 			compact?: boolean;
+			/**
+			 * Kiểu chữ của mô tả việc (lớp `task-prose`, `assets/styles/task-prose.css`, bridge tasks mục 37.9): trình soạn trông
+			 * như khung xem mô tả. Chỉ ô mô tả việc bật; màn khác giữ kiểu cũ của trình soạn.
+			 */
+			taskProse?: boolean;
 		}>(),
 		{
 			placeholder: 'Nhập nội dung...',
@@ -39,6 +44,7 @@
 			autofocus: false,
 			submitOnModEnter: false,
 			compact: false,
+			taskProse: false,
 		},
 	);
 
@@ -142,7 +148,7 @@
 		},
 		editorProps: {
 			attributes: {
-				class: 'tt-prose',
+				class: props.taskProse ? 'tt-prose task-prose' : 'tt-prose',
 			},
 			handleKeyDown: (_view, event) => {
 				if (!props.submitOnModEnter || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return false;
@@ -484,7 +490,7 @@
 		<EditorContent
 			:editor="editor"
 			class="tiptap-content"
-			:class="{ 'tiptap-content-readonly': readonly, 'text-sm [&_.ProseMirror]:!min-h-[8rem]': compact }"
+			:class="{ 'tiptap-content-readonly': readonly, 'text-sm [&_.ProseMirror]:!min-h-[8rem]': compact, 'tiptap-task': taskProse }"
 		/>
 
 		<!-- Bubble menu — chỉ hiện khi image node được chọn (BubbleMenuPlugin toggle visibility) -->
@@ -651,42 +657,42 @@
 	.tiptap-content-readonly :deep(.ProseMirror) {
 		border-radius: 6px;
 	}
-	.tiptap-content :deep(h1) {
+	.tiptap-content:not(.tiptap-task) :deep(h1) {
 		font-size: 1.5rem;
 		font-weight: 700;
 		margin: 0.75rem 0 0.5rem;
 	}
-	.tiptap-content :deep(h2) {
+	.tiptap-content:not(.tiptap-task) :deep(h2) {
 		font-size: 1.25rem;
 		font-weight: 600;
 		margin: 0.625rem 0 0.5rem;
 	}
-	.tiptap-content :deep(h3) {
+	.tiptap-content:not(.tiptap-task) :deep(h3) {
 		font-size: 1.125rem;
 		font-weight: 600;
 		margin: 0.5rem 0 0.375rem;
 	}
-	.tiptap-content :deep(p) {
+	.tiptap-content:not(.tiptap-task) :deep(p) {
 		margin: 0.375rem 0;
 		line-height: 1.6;
 	}
-	.tiptap-content :deep(ul) {
+	.tiptap-content:not(.tiptap-task) :deep(ul) {
 		list-style: disc;
 		padding-left: 1.5rem;
 		margin: 0.5rem 0;
 	}
-	.tiptap-content :deep(ol) {
+	.tiptap-content:not(.tiptap-task) :deep(ol) {
 		list-style: decimal;
 		padding-left: 1.5rem;
 		margin: 0.5rem 0;
 	}
-	.tiptap-content :deep(blockquote) {
+	.tiptap-content:not(.tiptap-task) :deep(blockquote) {
 		border-left: 3px solid #e2e8f0;
 		padding-left: 1rem;
 		color: #64748b;
 		margin: 0.5rem 0;
 	}
-	.tiptap-content :deep(a) {
+	.tiptap-content:not(.tiptap-task) :deep(a) {
 		color: #1e40af;
 		text-decoration: underline;
 	}

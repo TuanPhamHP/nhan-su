@@ -236,9 +236,12 @@
 	/** Mô tả do trợ lý soạn có đuôi `⟦Trợ lý AI⟧ …`: cắt khi hiện, thay bằng nhãn (dữ liệu giữ nguyên, sửa mô tả vẫn thấy đủ). */
 	const descMark = computed(() => splitAgentMark(task.value?.description));
 	const descHtml = computed(() => sanitizeTaskDescription(descMark.value.text));
-	/** Link trong mô tả có màu, gạch chân như bình luận (bridge 37.4); link dài xuống dòng được, không tràn ngang trên điện thoại. */
+	/**
+	 * Kiểu chữ dễ đọc như Jira (lớp `task-prose`, bridge 37.9: đoạn, tiêu đề, danh sách, code) dùng chung với trình soạn mô tả.
+	 * Link có màu, gạch chân như bình luận (bridge 37.4); link dài xuống dòng được, không tràn ngang trên điện thoại.
+	 */
 	const DESC_HTML_CLASS =
-		'tt-prose break-words text-sm text-gray-800 dark:text-gray-200 [&_a]:text-brand-600 [&_a]:underline [&_a]:[overflow-wrap:anywhere] hover:[&_a]:text-brand-700 dark:[&_a]:text-brand-400 dark:hover:[&_a]:text-brand-300';
+		'tt-prose task-prose break-words text-gray-800 dark:text-gray-200 [&_a]:text-brand-600 [&_a]:underline [&_a]:[overflow-wrap:anywhere] hover:[&_a]:text-brand-700 dark:[&_a]:text-brand-400 dark:hover:[&_a]:text-brand-300';
 
 	async function onPriority(value: string) {
 		const t = task.value;
@@ -1027,6 +1030,7 @@
 									placeholder="Mô tả việc cần làm, kết quả mong đợi"
 									no-headings
 									compact
+									task-prose
 									autofocus
 									submit-on-mod-enter
 									@submit="saveDesc"

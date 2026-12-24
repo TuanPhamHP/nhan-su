@@ -1819,6 +1819,35 @@ Không bắt buộc đổi. Muốn hiện thông tin Jira trong lịch sử thì
    bấm tên giai đoạn sang thẻ Việc lọc đúng giai đoạn; mở đường dẫn `?task=<mã>` (thông báo) vào thẻ Việc kèm khung chi tiết.
 6. Người xem, module chỉ xem: Lịch sử, File & link đọc được, không có nút ghi; màn 390 px không tràn ngang.
 
+### 37.8 Ô tick thành Danh sách kiểm tra, tiêu đề của mô tả (24/12/2026)
+
+User so mô tả CMS-70 trên Jira với HRM: Jira có ô tick bấm được, tiêu đề đoạn to, chữ thoáng; HRM là ký tự ☐ và chữ dồn. Chốt:
+
+- **Ô tick** trong mô tả Jira (danh sách việc cần làm: ADF `taskList`, markdown bản xuất `- [ ]`, `- [x]`) chuyển thành **Danh sách
+  kiểm tra** của việc (`checklist` của `TaskDetailDto`, mục `TaskChecklistItemDto`), đúng thứ tự; danh sách lồng làm phẳng; mục đã
+  tick trên Jira thì `isDone: true` (Jira không cho biết ai tick, lúc nào: ghi người làm và lúc issue cập nhật lần cuối). Mô tả
+  bỏ các dòng đó, giữ tiêu đề đoạn ("Tiêu chí riêng"). Quá 100 mục thì không tách, giữ nguyên trong mô tả (cảnh báo ở bản đối
+  chiếu); mục dài quá 300 ký tự thì cắt. Bình luận không đổi (ô tick trong bình luận vẫn là ☐, ☑).
+- **Tiêu đề** trong mô tả nhập thành thẻ `<h2>` (cấp 1, 2), `<h3>` (cấp 3), `<h4>` (cấp 4 trở xuống) thay cho dòng chữ đậm. Bình
+  luận vẫn dòng chữ đậm (bộ lọc bình luận không nhận thẻ tiêu đề). Đoạn "Tài liệu" (37.3) nhận cả tiêu đề dạng thẻ.
+- `TaskJiraImportDto.result.checklist` (không bắt buộc): số mục Danh sách kiểm tra tạo lúc nhập.
+
+Chỉ áp cho lần nhập từ nay; việc đã nhập muốn có thì "Xoá để nhập lại" (35.8).
+
+### 37.9 Web: mô tả dễ đọc như Jira (24/12/2026)
+
+Khung xem mô tả việc (mọi việc, không riêng việc nhập) định dạng gần Jira: chữ dòng cao hơn, đoạn cách nhau, `h2`/`h3`/`h4` to dần
+theo cấp và có khoảng trên dưới, danh sách có dấu đầu dòng hay số và thụt lề, mục danh sách cách nhau vừa phải, `code` có nền,
+trích dẫn có viền trái. Trình soạn mô tả hiện cùng kiểu với khung xem. Việc đã nhập theo cách cũ (tiêu đề là dòng đậm, ô tick là ☐)
+cũng thoáng hơn nhờ khoảng cách đoạn và dấu đầu dòng.
+
+Kịch bản phải thử trên web:
+
+1. Việc nhập mới có ô tick: Danh sách kiểm tra đủ mục, đúng trạng thái, tick, bỏ tick được; mô tả không còn ☐, còn tiêu đề đoạn.
+2. Mô tả có `h2`, `h3`, `h4`, đoạn, danh sách lồng, `code`, link: dễ đọc như Jira (ảnh đặt cạnh ảnh Jira CMS-70 user gửi); bản tối.
+3. Mô tả do người dùng gõ trên HRM (không tiêu đề) và việc nhập cũ vẫn hiện đúng, không vỡ; sửa mô tả rồi lưu không mất tiêu đề.
+4. Khung chi tiết hẹp (ngăn bên phải) và trang đầy đủ một việc; màn 390 px không tràn ngang.
+
 ---
 
 ## 38. Lọc chọn nhiều, nhớ kiểu xem, thẻ trang dự án (23/12/2026)

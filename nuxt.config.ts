@@ -74,7 +74,7 @@ export default defineNuxtConfig({
 	},
 	devtools: { enabled: true },
 	modules: ['@nuxtjs/tailwindcss', '@pinia/nuxt', '@vee-validate/nuxt', '@nuxt/icon'],
-	css: ['~/assets/styles/globals.scss', '~/assets/styles/announcement.css', 'leaflet/dist/leaflet.css'],
+	css: ['~/assets/styles/globals.scss', '~/assets/styles/announcement.css', '~/assets/styles/task-prose.css', 'leaflet/dist/leaflet.css'],
 	vite: {
 		plugins: [svgLoader({ defaultImport: 'component' })],
 		server: {
