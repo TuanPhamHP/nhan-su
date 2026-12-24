@@ -355,7 +355,7 @@
 					<div>
 						<span class="block text-sm font-medium text-gray-700 dark:text-gray-300">Mô tả</span>
 						<div class="mt-1">
-							<CommonTiptapEditor v-model="description" placeholder="Việc cần làm, kết quả mong đợi" no-headings />
+							<CommonTiptapEditor v-model="description" placeholder="Việc cần làm, kết quả mong đợi" no-headings task-prose />
 						</div>
 					</div>
 
