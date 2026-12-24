@@ -1,50 +1,92 @@
 <script setup lang="ts">
-	import ChatComposer from '~/components/modules/chat/ChatComposer.vue';
+	import ChatConfirmDialog from '~/components/modules/chat/ChatConfirmDialog.vue';
+	import ChatImageViewer from '~/components/modules/chat/ChatImageViewer.vue';
+	import ChatInfoPanel from '~/components/modules/chat/ChatInfoPanel.vue';
+	import ChatMessageComposer from '~/components/modules/chat/ChatMessageComposer.vue';
 	import ChatMessageGroup from '~/components/modules/chat/ChatMessageGroup.vue';
+	import ChatMessageMenu, { type ChatMessageAction } from '~/components/modules/chat/ChatMessageMenu.vue';
+	import type { PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
+	import { useChatService } from '~/services';
 	import { useChatStore } from '~/stores/chat';
 	import { useDirectoryStore } from '~/stores/directory';
+	import type { ChatAttachment, ChatGalleryItem, ChatMessageView, ChatReactionKey } from '~/types/chat.types';
+	import { messageActions, type ChatConversationContext } from '~/utils/chat-permissions.utils';
 	import {
-		CHAT_BODY_MAX,
-		canSendBody,
 		chatShortName,
 		conversationAvatar,
 		conversationTitle,
 		groupMessages,
+		myReaction,
 		readOnlyNotice,
+		seenInfo,
+		stripMentionTokens,
 		typingLabel,
 	} from '~/utils/chat.utils';
 
 	/**
 	 * Khung một cuộc trò chuyện (UI-01, bên phải màn Nhắn tin; màn hẹp thì chiếm cả màn hình, có nút quay lại).
 	 *
-	 * Mở cuộc thì tải chi tiết và 50 tin mới nhất; cuộn lên tải tin cũ mà không nhảy vị trí; đang thấy tin cuối thì báo đã
-	 * đọc (store tự giới hạn 2 giây một lần). Tin mới qua socket do store gộp, khung chỉ lo cuộn và hiện.
+	 * Mở cuộc thì tải chi tiết, 50 tin mới nhất và tin ghim; cuộn lên tải tin cũ mà không nhảy vị trí; đang thấy tin cuối thì
+	 * báo đã đọc (store tự giới hạn 2 giây một lần). Tin mới qua socket do store gộp, khung chỉ lo cuộn và hiện.
+	 *
+	 * Lô 1B: menu của tin (rê chuột, chuột phải, nhấn giữ), trả lời, sửa, thu hồi, cảm xúc, ghim; ảnh, file (kéo thả vào
+	 * khung, dán, nút đính kèm); khung tin ghim trên cùng; mở tới một tin (`aroundSeq`) rồi tô sáng; khung thông tin bên phải
+	 * (màn hẹp phủ cả khung).
 	 */
 	const props = defineProps<{ conversationId: number }>();
 
 	const emit = defineEmits<{ back: [] }>();
 
 	const store = useChatStore();
-	const { activeDetail, activeConversation, messages, hasOlder, loadingMessages, loadingOlder, typing } = storeToRefs(store);
+	const {
+		activeDetail,
+		activeConversation,
+		messages,
+		hasOlder,
+		hasNewer,
+		loadingMessages,
+		loadingOlder,
+		loadingNewer,
+		typing,
+		pins,
+		highlightSeq,
+		removedNotice,
+	} = storeToRefs(store);
 	const { user } = useAuth();
 	const directory = useDirectoryStore();
 	const { employees } = storeToRefs(directory);
 	const toast = useToast();
+	const router = useRouter();
 	const { emitTyping } = useChatRealtime();
 
-	const draft = ref('');
 	const loadError = ref<string | null>(null);
-	const composer = ref<InstanceType<typeof ChatComposer> | null>(null);
+	const composer = ref<InstanceType<typeof ChatMessageComposer> | null>(null);
+	const replyTo = ref<ChatMessageView | null>(null);
+	const editing = ref<ChatMessageView | null>(null);
+	const narrow = useNarrowScreen();
+	/** Menu của một tin đang mở (một menu cho cả khung). */
+	const menu = ref<{ message: ChatMessageView; anchor: DOMRect; mode: 'menu' | 'react' } | null>(null);
+	const infoOpen = ref(false);
+	const infoSearch = ref(false);
 
 	const myId = computed(() => user.value?.id ?? null);
 	const items = computed(() => groupMessages(messages.value, myId.value));
 	const isGroup = computed(() => (activeConversation.value ?? activeDetail.value)?.type === 'GROUP');
 
+	const ctx = computed<ChatConversationContext>(() => ({
+		myId: myId.value,
+		type: activeDetail.value?.type ?? activeConversation.value?.type ?? 'DIRECT',
+		myRole: activeDetail.value?.myRole ?? activeConversation.value?.myRole ?? 'MEMBER',
+		readOnly: !!activeConversation.value?.readOnly || !!activeDetail.value?.dissolvedAt,
+	}));
+
 	const { scroller, forceScroll, nearBottom, onScroll, showScrollDown, scrollToBottom, onComposerFocus, prependKeepingPosition } =
 		useChatAutoScroll(
 			() => {
+				// Tin cuối cao thêm (cảm xúc, sửa, thu hồi, dòng "Đã xem") cũng tính là nội dung mới: đang ở đáy thì kéo theo.
 				const last = messages.value[messages.value.length - 1];
-				return `${messages.value.length}|${last?.id ?? ''}|${last?.localState ?? ''}`;
+				const reads = activeDetail.value?.members.map(m => m.lastReadSeq).join(',') ?? '';
+				return `${messages.value.length}|${last?.id ?? ''}|${last?.localState ?? ''}|${last?.reactions?.length ?? 0}|${last?.editedAt ?? ''}|${last?.recalled ?? ''}|${reads}`;
 			},
 			() => messages.value.length > 0,
 		);
@@ -57,6 +99,15 @@
 		return map;
 	});
 
+	/** Tên theo id: rê vào cảm xúc thấy ai đã thả. */
+	const nameById = computed(() => {
+		const map = new Map<number, string>();
+		for (const e of employees.value) map.set(e.id, e.fullName);
+		for (const m of activeDetail.value?.members ?? []) map.set(m.employee.id, m.employee.fullName);
+		if (user.value) map.set(user.value.id, 'Bạn');
+		return map;
+	});
+
 	const title = computed(() => {
 		const c = activeConversation.value;
 		if (c) return conversationTitle(c);
@@ -64,6 +115,10 @@
 		if (!d) return '';
 		return d.title ?? d.members.find(m => m.employee.id !== myId.value)?.employee.fullName ?? 'Cuộc trò chuyện';
 	});
+
+	const headerAvatar = computed(() =>
+		activeConversation.value ? conversationAvatar(activeConversation.value) : (activeDetail.value?.avatarUrl ?? null),
+	);
 
 	const subtitle = computed(() => {
 		const c = activeConversation.value;
@@ -74,7 +129,6 @@
 	});
 
 	const readOnly = computed(() => !!activeConversation.value?.readOnly);
-	const canSend = computed(() => !readOnly.value && canSendBody(draft.value));
 
 	const typingText = computed(() => {
 		void typing.value;
@@ -87,18 +141,34 @@
 		return typingLabel(names);
 	});
 
+	/** "Đã xem" dưới tin cuối nếu đó là tin của mình (tin hệ thống phía sau không tính). */
+	const seenFor = computed(() => {
+		if (hasNewer.value) return null;
+		const last = [...messages.value].reverse().find(m => m.kind !== 'SYSTEM');
+		if (!last || last.localState || last.sender?.id !== myId.value) return null;
+		return { id: last.id, info: seenInfo(activeDetail.value, last.seq, myId.value) };
+	});
+
+	function groupSeen(groupMessagesList: ChatMessageView[]) {
+		const s = seenFor.value;
+		if (!s) return null;
+		return groupMessagesList.some(m => m.id === s.id) ? s.info : null;
+	}
+
 	function visible(): boolean {
 		return document.visibilityState === 'visible';
 	}
 
 	/** Đang thấy tin cuối (ở sát đáy, tab đang mở) thì báo đã đọc. */
 	function readIfSeen(): void {
-		if (visible() && nearBottom()) store.markActiveRead();
+		if (visible() && nearBottom() && !hasNewer.value) store.markActiveRead();
 	}
 
 	async function open(id: number): Promise<void> {
 		loadError.value = null;
-		draft.value = '';
+		replyTo.value = null;
+		editing.value = null;
+		menu.value = null;
 		forceScroll.value = true;
 		try {
 			await store.openConversation(id);
@@ -125,11 +195,29 @@
 		() => void nextTick(readIfSeen),
 	);
 
+	// Bị mời ra (hay rời từ máy khác) trong lúc đang mở: đóng khung, báo, về danh sách.
+	watch(removedNotice, id => {
+		if (id == null || id !== props.conversationId) return;
+		toast.info('Bạn không còn ở nhóm này.');
+		infoOpen.value = false;
+		void router.push('/nhan-tin');
+	});
+
 	async function onScrollMessages(): Promise<void> {
 		onScroll();
 		const el = scroller.value;
 		if (!el) return;
-		if (nearBottom()) readIfSeen();
+		if (nearBottom()) {
+			readIfSeen();
+			// Vừa mở tới một tin: khung còn đang cuộn tới đó, chưa tải tin mới hơn kẻo kéo khung xuống đáy.
+			if (hasNewer.value && !loadingNewer.value && !jumping) {
+				try {
+					await store.loadNewer();
+				} catch (err) {
+					toast.error(err instanceof Error ? err.message : 'Chưa tải được tin mới hơn.');
+				}
+			}
+		}
 		if (el.scrollTop < 120 && hasOlder.value && !loadingOlder.value) {
 			try {
 				await prependKeepingPosition(() => store.loadOlder());
@@ -137,6 +225,19 @@
 				toast.error(err instanceof Error ? err.message : 'Chưa tải được tin cũ.');
 			}
 		}
+	}
+
+	async function toLatest(): Promise<void> {
+		if (hasNewer.value) {
+			try {
+				await store.jumpToLatest();
+			} catch (err) {
+				toast.error(err instanceof Error ? err.message : 'Chưa tải được tin mới nhất.');
+				return;
+			}
+			await nextTick();
+		}
+		scrollToBottom();
 	}
 
 	function onVisibility(): void {
@@ -150,23 +251,33 @@
 	onBeforeUnmount(() => {
 		document.removeEventListener('visibilitychange', onVisibility);
 		window.removeEventListener('focus', onVisibility);
+		if (highlightTimer) clearTimeout(highlightTimer);
+		if (jumpTimer) clearTimeout(jumpTimer);
 		store.closeConversation(props.conversationId);
 	});
 
-	function onDraft(value: string): void {
-		draft.value = value;
-		if (value.trim()) emitTyping(props.conversationId);
-	}
+	// ─── Gửi, sửa, gửi lại ──────────────────────────────────────────────────
 
-	async function send(): Promise<void> {
-		if (!canSend.value) return;
-		const text = draft.value;
-		draft.value = '';
+	async function send(payload: { body: string; attachments: ChatAttachment[]; mentionIds: number[] }): Promise<void> {
+		if (readOnly.value) return;
+		const reply = replyTo.value;
+		replyTo.value = null;
 		forceScroll.value = true;
 		try {
-			await store.send(text);
+			await store.send({ ...payload, replyTo: reply });
 		} catch {
 			// Bong bóng tự hiện lỗi kèm nút Gửi lại; không toast thêm.
+		}
+	}
+
+	async function saveEdit(payload: { body: string }): Promise<void> {
+		const target = editing.value;
+		if (!target) return;
+		try {
+			await store.editMessage(target.id, payload.body);
+			editing.value = null;
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Chưa sửa được tin.');
 		}
 	}
 
@@ -178,141 +289,463 @@
 			// Như `send`.
 		}
 	}
+
+	// ─── Menu của tin ───────────────────────────────────────────────────────
+
+	const menuActions = computed(() => (menu.value ? messageActions(menu.value.message, ctx.value) : null));
+
+	function onMenu(message: ChatMessageView, anchor: DOMRect, mode: 'menu' | 'react'): void {
+		menu.value = { message, anchor, mode };
+	}
+
+	async function react(message: ChatMessageView, key: ChatReactionKey | null): Promise<void> {
+		menu.value = null;
+		try {
+			await store.react(message.id, key);
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Chưa thả được cảm xúc.');
+		}
+	}
+
+	const recallTarget = ref<ChatMessageView | null>(null);
+	const recallBusy = ref(false);
+
+	async function onAction(action: ChatMessageAction): Promise<void> {
+		const m = menu.value?.message;
+		menu.value = null;
+		if (!m) return;
+		if (action === 'reply') {
+			editing.value = null;
+			replyTo.value = m;
+			composer.value?.focus();
+		} else if (action === 'copy') {
+			try {
+				await navigator.clipboard.writeText(stripMentionTokens(m.body ?? ''));
+				toast.success('Đã sao chép tin nhắn.');
+			} catch {
+				toast.error('Trình duyệt chưa cho sao chép. Bạn chọn chữ rồi sao chép bằng tay nhé.');
+			}
+		} else if (action === 'edit') {
+			replyTo.value = null;
+			editing.value = m;
+		} else if (action === 'recall') {
+			recallTarget.value = m;
+		} else if (action === 'pin' || action === 'unpin') {
+			try {
+				if (action === 'pin') await store.pinMessage(m.id);
+				else await store.unpinMessage(m.id);
+				toast.success(action === 'pin' ? 'Đã ghim tin nhắn.' : 'Đã bỏ ghim tin nhắn.');
+			} catch (err) {
+				toast.error(err instanceof Error ? err.message : 'Chưa ghim được tin.');
+			}
+		}
+	}
+
+	async function confirmRecall(): Promise<void> {
+		const m = recallTarget.value;
+		if (!m) return;
+		recallBusy.value = true;
+		try {
+			await store.recallMessage(m.id);
+			if (editing.value?.id === m.id) editing.value = null;
+			if (replyTo.value?.id === m.id) replyTo.value = null;
+			recallTarget.value = null;
+		} catch (err) {
+			recallTarget.value = null;
+			toast.error(err instanceof Error ? err.message : 'Chưa thu hồi được tin.');
+		} finally {
+			recallBusy.value = false;
+		}
+	}
+
+	// ─── Mở tới một tin, tô sáng ────────────────────────────────────────────
+
+	let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+	let jumping = false;
+	let jumpTimer: ReturnType<typeof setTimeout> | null = null;
+
+	async function jump(seq: number): Promise<void> {
+		if (narrow.value) infoOpen.value = false;
+		jumping = true;
+		if (jumpTimer) clearTimeout(jumpTimer);
+		try {
+			const found = await store.jumpTo(seq);
+			if (!found) {
+				jumping = false;
+				toast.info('Tin nhắn này không còn.');
+				return;
+			}
+		} catch (err) {
+			jumping = false;
+			toast.error(err instanceof Error ? err.message : 'Chưa mở được tin nhắn.');
+			return;
+		}
+		await nextTick();
+		await nextTick();
+		const el = scroller.value?.querySelector<HTMLElement>(`[data-chat-message][data-chat-seq="${seq}"]`);
+		el?.scrollIntoView({ block: 'center' });
+		jumpTimer = setTimeout(() => (jumping = false), 800);
+		if (highlightTimer) clearTimeout(highlightTimer);
+		highlightTimer = setTimeout(() => store.clearHighlight(), 2500);
+	}
+
+	// ─── Ảnh, file ──────────────────────────────────────────────────────────
+
+	const viewer = ref<{ images: ChatAttachment[]; startId: number } | null>(null);
+
+	async function openAttachment(message: ChatMessageView, a: ChatAttachment): Promise<void> {
+		if (message.localState) return;
+		if (a.kind === 'IMAGE') {
+			viewer.value = { images: (message.attachments ?? []).filter(x => x.kind === 'IMAGE'), startId: a.id };
+			return;
+		}
+		// Mở cửa sổ trước khi chờ mạng, kẻo trình duyệt chặn cửa sổ bật lên. PDF mở xem được, file khác thì tải về.
+		const win = window.open('', '_blank');
+		// Tab mới không giữ tham chiếu ngược về trang chat (mở trống trước để trình duyệt không chặn cửa sổ bật lên).
+		if (win) win.opener = null;
+		try {
+			const { url } = await useChatService().attachmentUrl(a.id);
+			if (win) win.location.href = url;
+			else window.location.href = url;
+		} catch (err) {
+			win?.close();
+			toast.error(err instanceof Error ? err.message : 'Chưa mở được file.');
+		}
+	}
+
+	function openGallery(item: ChatGalleryItem, images: ChatGalleryItem[]): void {
+		viewer.value = { images, startId: item.id };
+	}
+
+	// Kéo thả file vào cả khung cuộc.
+	const dragging = ref(false);
+	let dragDepth = 0;
+
+	function hasFiles(e: DragEvent): boolean {
+		return Array.from(e.dataTransfer?.types ?? []).includes('Files');
+	}
+	function onDragEnter(e: DragEvent): void {
+		if (readOnly.value || !hasFiles(e)) return;
+		dragDepth += 1;
+		dragging.value = true;
+	}
+	function onDragLeave(): void {
+		dragDepth = Math.max(0, dragDepth - 1);
+		if (!dragDepth) dragging.value = false;
+	}
+	function onDrop(e: DragEvent): void {
+		dragDepth = 0;
+		dragging.value = false;
+		if (readOnly.value) return;
+		composer.value?.addFiles(e.dataTransfer?.files ?? null);
+	}
+
+	// ─── Khung tin ghim, khung thông tin ────────────────────────────────────
+
+	const pinsOpen = ref(false);
+	const latestPin = computed(() => pins.value[0] ?? null);
+
+	function openInfo(search = false): void {
+		infoSearch.value = search;
+		infoOpen.value = true;
+		void directory.load().catch(() => undefined);
+	}
+
+	/** Đồng nghiệp đang làm trong danh bạ (bỏ chính mình), để thêm vào nhóm. */
+	const people = computed<PickablePerson[]>(() =>
+		employees.value
+			.filter(e => e.id !== myId.value && e.status !== 'INACTIVE')
+			.map(e => ({ id: e.id, fullName: e.fullName, hint: e.department?.name ?? e.employeeCode })),
+	);
+
+	function onLeft(): void {
+		infoOpen.value = false;
+		void router.push('/nhan-tin');
+	}
+
+	watch(
+		() => props.conversationId,
+		() => {
+			pinsOpen.value = false;
+			viewer.value = null;
+			recallTarget.value = null;
+		},
+	);
 </script>
 
 <template>
-	<section class="flex min-h-0 min-w-0 flex-1 flex-col bg-gray-50 dark:bg-gray-900/30" aria-label="Cuộc trò chuyện">
-		<header
-			class="flex items-center gap-3 border-b border-gray-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-800"
+	<div class="relative flex min-h-0 min-w-0 flex-1">
+		<section
+			class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-gray-50 dark:bg-gray-900/30"
+			aria-label="Cuộc trò chuyện"
+			@dragenter.prevent="onDragEnter"
+			@dragover.prevent
+			@dragleave.prevent="onDragLeave"
+			@drop.prevent="onDrop"
 		>
-			<button
-				type="button"
-				class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 md:hidden dark:text-gray-400 dark:hover:bg-gray-700"
-				aria-label="Quay lại danh sách"
-				title="Quay lại"
-				@click="emit('back')"
-			>
-				<Icon name="heroicons:arrow-left" class="h-5 w-5" />
-			</button>
-			<template v-if="activeConversation || activeDetail">
-				<div
-					v-if="isGroup && !(activeConversation && conversationAvatar(activeConversation))"
-					class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-nav-active-bg)] text-[var(--color-nav-active-text)] dark:bg-gray-700 dark:text-gray-200"
-				>
-					<Icon name="heroicons:user-group" class="h-5 w-5" />
-				</div>
-				<CommonAppAvatar
-					v-else
-					:src="activeConversation ? conversationAvatar(activeConversation) : null"
-					:name="title"
-					size="sm"
-				/>
-				<div class="min-w-0">
-					<h2 class="truncate text-sm font-semibold text-gray-900 dark:text-gray-50">{{ title }}</h2>
-					<p class="truncate text-[11px] text-gray-500 dark:text-gray-400">{{ subtitle }}</p>
-				</div>
-			</template>
-		</header>
-
-		<div class="relative flex min-h-0 flex-1 flex-col">
-			<div
-				ref="scroller"
-				class="flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4"
-				data-chat-scroller
-				@scroll.passive="onScrollMessages"
-			>
-				<div v-if="loadingMessages && !messages.length" class="flex h-full items-center justify-center gap-2 text-sm text-gray-400">
-					<Icon name="heroicons:arrow-path" class="h-4 w-4 animate-spin" />
-					Đang tải tin nhắn…
-				</div>
-				<div v-else-if="loadError" class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-					<p class="text-sm text-gray-600 dark:text-gray-300">{{ loadError }}</p>
-					<CommonAppButton size="sm" variant="outline" @click="open(conversationId)">Thử lại</CommonAppButton>
-				</div>
-				<p v-else-if="!messages.length" class="flex h-full items-center justify-center px-6 text-center text-sm text-gray-500">
-					Chưa có tin nhắn nào. Bạn gửi lời chào đầu tiên nhé.
-				</p>
-
-				<div v-else class="flex w-full flex-col gap-3">
-					<template v-for="item in items" :key="item.key">
-						<div v-if="item.type === 'day'" class="flex justify-center">
-							<span class="rounded-full bg-gray-200/70 px-3 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-gray-700/60 dark:text-gray-300">
-								{{ item.label }}
-							</span>
-						</div>
-						<p
-							v-else-if="item.type === 'system'"
-							class="mx-auto max-w-[90%] text-center text-[12px] text-gray-500 dark:text-gray-400"
-							:data-chat-seq="item.message.seq"
-						>
-							{{ item.message.preview }}
-						</p>
-						<ChatMessageGroup
-							v-else
-							:messages="item.messages"
-							:mine="item.mine"
-							:sender-name="item.senderName"
-							:avatar-url="avatarById.get(item.senderId) ?? null"
-							:show-name="isGroup"
-							@retry="retry"
-							@discard="store.discard"
-						/>
-					</template>
-				</div>
-			</div>
-
-			<!-- Nổi trên khung, không chèn vào luồng tin: chèn vào sẽ đẩy tin đang đọc xuống rồi kéo lên khi tải xong. -->
-			<div
-				v-if="loadingOlder"
-				class="pointer-events-none absolute top-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs text-gray-500 shadow dark:bg-gray-800 dark:text-gray-300"
-			>
-				<Icon name="heroicons:arrow-path" class="h-3.5 w-3.5 animate-spin" />
-				Đang tải tin cũ…
-			</div>
-
-			<Transition
-				enter-active-class="transition duration-150"
-				enter-from-class="opacity-0 translate-y-1"
-				leave-active-class="transition duration-150"
-				leave-to-class="opacity-0 translate-y-1"
+			<header
+				class="flex items-center gap-3 border-b border-gray-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-800"
 			>
 				<button
-					v-if="showScrollDown"
 					type="button"
-					title="Xuống tin mới nhất"
-					aria-label="Cuộn xuống tin nhắn mới nhất"
-					class="absolute bottom-3 left-1/2 z-10 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-md transition hover:text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:text-gray-50"
-					@click="scrollToBottom()"
+					class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 md:hidden dark:text-gray-400 dark:hover:bg-gray-700"
+					aria-label="Quay lại danh sách"
+					title="Quay lại"
+					@click="emit('back')"
 				>
-					<Icon name="heroicons:arrow-down" class="h-4 w-4" />
+					<Icon name="heroicons:arrow-left" class="h-5 w-5" />
 				</button>
-			</Transition>
-		</div>
+				<template v-if="activeConversation || activeDetail">
+					<div
+						v-if="isGroup && !headerAvatar"
+						class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-nav-active-bg)] text-[var(--color-nav-active-text)] dark:bg-gray-700 dark:text-gray-200"
+					>
+						<Icon name="heroicons:user-group" class="h-5 w-5" />
+					</div>
+					<CommonAppAvatar v-else :src="headerAvatar" :name="title" size="sm" />
+					<div class="min-w-0 flex-1">
+						<h2 class="truncate text-sm font-semibold text-gray-900 dark:text-gray-50" data-chat-pane-title>{{ title }}</h2>
+						<p class="truncate text-[11px] text-gray-500 dark:text-gray-400">{{ subtitle }}</p>
+					</div>
+					<button
+						type="button"
+						class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
+						title="Tìm tin nhắn"
+						aria-label="Tìm tin nhắn trong cuộc"
+						data-chat-open-search
+						@click="openInfo(true)"
+					>
+						<Icon name="heroicons:magnifying-glass" class="h-5 w-5" />
+					</button>
+					<button
+						type="button"
+						:class="[
+							'rounded-lg p-1.5 transition hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-gray-700',
+							infoOpen ? 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400',
+						]"
+						title="Thông tin cuộc trò chuyện"
+						aria-label="Thông tin cuộc trò chuyện"
+						:aria-expanded="infoOpen"
+						data-chat-open-info
+						@click="infoOpen ? (infoOpen = false) : openInfo(false)"
+					>
+						<Icon name="heroicons:information-circle" class="h-5 w-5" />
+					</button>
+				</template>
+			</header>
 
-		<p class="h-5 truncate px-4 text-[11px] italic text-gray-500 dark:text-gray-400" aria-live="polite" data-chat-typing>
-			{{ typingText }}
-		</p>
+			<!-- Tin ghim mới nhất; bấm mở danh sách. -->
+			<div v-if="latestPin" class="relative z-20 border-b border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800" data-chat-pinned-bar>
+				<button
+					type="button"
+					class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-gray-50 dark:hover:bg-gray-700/40"
+					:aria-expanded="pinsOpen"
+					@click="pinsOpen = !pinsOpen"
+				>
+					<Icon name="mdi:pin-outline" class="h-4 w-4 shrink-0 text-[var(--color-accent)]" />
+					<span class="min-w-0 flex-1">
+						<span class="block text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+							Tin đã ghim<template v-if="pins.length > 1"> ({{ pins.length }})</template>
+						</span>
+						<span class="block truncate text-xs text-gray-700 dark:text-gray-200" data-chat-pinned-latest>
+							{{ latestPin.sender?.fullName ? `${chatShortName(latestPin.sender.fullName)}: ` : '' }}{{ stripMentionTokens(latestPin.body ?? latestPin.preview) }}
+						</span>
+					</span>
+					<Icon :name="pinsOpen ? 'heroicons:chevron-up' : 'heroicons:chevron-down'" class="h-4 w-4 shrink-0 text-gray-400" />
+				</button>
+				<div
+					v-if="pinsOpen"
+					class="absolute inset-x-0 top-full max-h-72 overflow-y-auto border-b border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-800"
+					data-chat-pins-list
+				>
+					<button
+						v-for="p in pins"
+						:key="p.id"
+						type="button"
+						class="flex w-full items-center gap-2 px-4 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-700/40"
+						:data-chat-pin-item="p.seq"
+						@click="
+							pinsOpen = false;
+							jump(p.seq);
+						"
+					>
+						<span class="min-w-0 flex-1">
+							<span class="block truncate text-xs font-semibold text-gray-700 dark:text-gray-200">{{ p.sender?.fullName }}</span>
+							<span class="block truncate text-sm text-gray-600 dark:text-gray-300">{{ stripMentionTokens(p.body ?? p.preview) }}</span>
+						</span>
+					</button>
+				</div>
+			</div>
 
-		<div
-			v-if="readOnly && activeConversation"
-			class="flex items-center justify-center gap-2 border-t border-gray-200 bg-white px-4 py-4 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
-			data-chat-readonly
-		>
-			<Icon name="heroicons:lock-closed" class="h-4 w-4 shrink-0" />
-			{{ readOnlyNotice(activeConversation) }}
-		</div>
-		<ChatComposer
-			v-else
-			ref="composer"
-			:model-value="draft"
-			:can-send="canSend"
-			:maxlength="CHAT_BODY_MAX"
-			:disabled="!activeConversation"
-			placeholder="Nhập tin nhắn…"
-			send-title="Gửi tin"
-			@update:model-value="onDraft"
-			@send="send"
-			@focus="onComposerFocus"
+			<div class="relative flex min-h-0 flex-1 flex-col">
+				<div
+					ref="scroller"
+					class="flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4"
+					data-chat-scroller
+					@scroll.passive="onScrollMessages"
+				>
+					<div v-if="loadingMessages && !messages.length" class="flex h-full items-center justify-center gap-2 text-sm text-gray-400">
+						<Icon name="heroicons:arrow-path" class="h-4 w-4 animate-spin" />
+						Đang tải tin nhắn…
+					</div>
+					<div v-else-if="loadError" class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+						<p class="text-sm text-gray-600 dark:text-gray-300">{{ loadError }}</p>
+						<CommonAppButton size="sm" variant="outline" @click="open(conversationId)">Thử lại</CommonAppButton>
+					</div>
+					<p v-else-if="!messages.length" class="flex h-full items-center justify-center px-6 text-center text-sm text-gray-500">
+						Chưa có tin nhắn nào. Bạn gửi lời chào đầu tiên nhé.
+					</p>
+
+					<div v-else class="flex w-full flex-col gap-3">
+						<template v-for="item in items" :key="item.key">
+							<div v-if="item.type === 'day'" class="flex justify-center">
+								<span class="rounded-full bg-gray-200/70 px-3 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-gray-700/60 dark:text-gray-300">
+									{{ item.label }}
+								</span>
+							</div>
+							<p
+								v-else-if="item.type === 'system'"
+								:class="[
+									'mx-auto max-w-[90%] rounded-full px-2 text-center text-[12px] text-gray-500 transition-colors dark:text-gray-400',
+									highlightSeq === item.message.seq ? 'bg-amber-100 dark:bg-amber-500/20' : '',
+								]"
+								:data-chat-seq="item.message.seq"
+								data-chat-message
+								data-chat-system
+							>
+								{{ item.message.preview }}
+							</p>
+							<ChatMessageGroup
+								v-else
+								:messages="item.messages"
+								:mine="item.mine"
+								:sender-name="item.senderName"
+								:avatar-url="avatarById.get(item.senderId) ?? null"
+								:show-name="isGroup"
+								:my-id="myId"
+								:ctx="ctx"
+								:names="nameById"
+								:highlight-seq="highlightSeq"
+								:seen="groupSeen(item.messages)"
+								@retry="retry"
+								@discard="store.discard"
+								@menu="onMenu"
+								@reply="m => { editing = null; replyTo = m; }"
+								@react="react"
+								@open="openAttachment"
+								@jump="jump"
+							/>
+						</template>
+						<div v-if="loadingNewer" class="flex justify-center py-2 text-xs text-gray-400">
+							<Icon name="heroicons:arrow-path" class="h-4 w-4 animate-spin" />
+						</div>
+					</div>
+				</div>
+
+				<!-- Nổi trên khung, không chèn vào luồng tin: chèn vào sẽ đẩy tin đang đọc xuống rồi kéo lên khi tải xong. -->
+				<div
+					v-if="loadingOlder"
+					class="pointer-events-none absolute top-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs text-gray-500 shadow dark:bg-gray-800 dark:text-gray-300"
+				>
+					<Icon name="heroicons:arrow-path" class="h-3.5 w-3.5 animate-spin" />
+					Đang tải tin cũ…
+				</div>
+
+				<Transition
+					enter-active-class="transition duration-150"
+					enter-from-class="opacity-0 translate-y-1"
+					leave-active-class="transition duration-150"
+					leave-to-class="opacity-0 translate-y-1"
+				>
+					<button
+						v-if="showScrollDown || hasNewer"
+						type="button"
+						title="Xuống tin mới nhất"
+						aria-label="Cuộn xuống tin nhắn mới nhất"
+						class="absolute bottom-3 left-1/2 z-10 flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-md transition hover:text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:text-gray-50"
+						data-chat-scroll-down
+						@click="toLatest"
+					>
+						<Icon name="heroicons:arrow-down" class="h-4 w-4" />
+					</button>
+				</Transition>
+
+				<div
+					v-if="dragging"
+					class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--color-accent)] bg-white/80 text-sm font-medium text-gray-700 dark:bg-gray-900/80 dark:text-gray-100"
+				>
+					Thả ảnh, file vào đây để gửi
+				</div>
+			</div>
+
+			<p class="h-5 truncate px-4 text-[11px] italic text-gray-500 dark:text-gray-400" aria-live="polite" data-chat-typing>
+				{{ typingText }}
+			</p>
+
+			<div
+				v-if="readOnly && activeConversation"
+				class="flex items-center justify-center gap-2 border-t border-gray-200 bg-white px-4 py-4 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+				data-chat-readonly
+			>
+				<Icon name="heroicons:lock-closed" class="h-4 w-4 shrink-0" />
+				{{ readOnlyNotice(activeConversation) }}
+			</div>
+			<ChatMessageComposer
+				v-else
+				ref="composer"
+				:conversation-id="conversationId"
+				:is-group="isGroup"
+				:disabled="!activeConversation"
+				:reply-to="replyTo"
+				:editing="editing"
+				@send="send"
+				@save-edit="saveEdit"
+				@cancel-reply="replyTo = null"
+				@cancel-edit="editing = null"
+				@typing="emitTyping(conversationId)"
+				@focus="onComposerFocus"
+			/>
+		</section>
+
+		<!-- Khung thông tin: cột phải ở màn rộng, phủ cả khung cuộc ở màn hẹp. -->
+		<ChatInfoPanel
+			v-if="infoOpen"
+			class="absolute inset-0 z-30 lg:static lg:z-auto lg:w-80 lg:shrink-0 lg:border-l"
+			:conversation="activeConversation"
+			:detail="activeDetail"
+			:pins="pins"
+			:my-id="myId"
+			:people="people"
+			:start-in-search="infoSearch"
+			@close="infoOpen = false"
+			@jump="jump"
+			@open-gallery="openGallery"
+			@left="onLeft"
 		/>
-	</section>
+
+		<ChatMessageMenu
+			v-if="menu && menuActions"
+			:anchor="menu.anchor"
+			:mode="menu.mode"
+			:actions="menuActions"
+			:my-reaction="myReaction(menu.message.reactions, myId)"
+			:sheet="!!narrow"
+			@close="menu = null"
+			@react="key => menu && react(menu.message, key)"
+			@action="onAction"
+		/>
+
+		<ChatConfirmDialog
+			v-if="recallTarget"
+			title="Thu hồi tin nhắn?"
+			message="Mọi người sẽ thấy dòng Tin nhắn đã được thu hồi. Ảnh, file kèm theo không mở được nữa."
+			confirm-label="Thu hồi"
+			danger
+			:busy="recallBusy"
+			@cancel="recallTarget = null"
+			@confirm="confirmRecall"
+		/>
+
+		<ChatImageViewer v-if="viewer" :images="viewer.images" :start-id="viewer.startId" @close="viewer = null" />
+	</div>
 </template>

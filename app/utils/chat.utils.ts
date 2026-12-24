@@ -1,14 +1,20 @@
 import { formatVnWeekdayDate, vnCalendarDaysBetween } from '~/utils/date';
 import type {
+	ChatAttachment,
+	ChatConversationDetail,
 	ChatConversationItem,
 	ChatMessage,
 	ChatMessageCreatedEvent,
 	ChatMessageView,
+	ChatPerson,
+	ChatReaction,
+	ChatReactionKey,
 } from '~/types/chat.types';
 
 /**
  * Hàm thuần của module Nhắn tin (`docs/backend/bridges/chat.md`): chữ hiện trên danh sách và khung cuộc, ghép tin theo
- * người gửi, gộp tin từ socket vào danh sách. Không gọi API, không đụng store, có test ở `tests/chat-lot-1a.test.ts`.
+ * người gửi, gộp tin từ socket vào danh sách. Không gọi API, không đụng store, có test ở `tests/chat-lot-1a.test.ts` và
+ * `tests/chat-lot-1b.test.ts`.
  */
 
 /** Một tin tối đa 4000 ký tự sau khi cắt khoảng trắng hai đầu (bridge mục 2.5). */
@@ -71,12 +77,24 @@ export function stripMentionTokens(body: string): string {
 	return body.replace(/@\[([^\]]+)\]\(\d+\)/g, '@$1');
 }
 
-/** Chữ trong bong bóng. Tin chưa biết hiện (lô sau) thì dùng `preview` máy chủ dựng sẵn. */
-export function messageText(m: Pick<ChatMessage, 'kind' | 'body' | 'preview' | 'recalled' | 'erased'>): string {
+/**
+ * Chữ trong bong bóng. Tin chỉ có ảnh, file thì không có chữ (bong bóng chỉ vẽ ảnh, file). Tin chưa biết hiện (lô sau)
+ * thì dùng `preview` máy chủ dựng sẵn.
+ */
+export function messageText(
+	m: Pick<ChatMessage, 'kind' | 'body' | 'preview' | 'recalled' | 'erased'> & { attachments?: ChatAttachment[] },
+): string {
 	if (m.recalled) return 'Tin nhắn đã được thu hồi';
 	if (m.erased) return 'Tin nhắn đã bị xoá';
 	if (m.kind === 'TEXT' && m.body != null) return stripMentionTokens(m.body);
+	if (m.kind === 'TEXT' && m.attachments?.length) return '';
 	return m.preview;
+}
+
+/** Khung trích của tin trả lời: "Tin nhắn không còn" khi tin gốc đã thu hồi, đã xoá, hay nằm trước phần mình được xem. */
+export function replyQuote(r: NonNullable<ChatMessage['replyTo']>): { name: string; text: string } {
+	if (r.unavailable) return { name: '', text: 'Tin nhắn không còn' };
+	return { name: r.senderName ?? '', text: stripMentionTokens(r.preview ?? '') };
 }
 
 /** Ô soạn có gửi được không: 1–4000 ký tự sau khi cắt hai đầu. */
@@ -174,10 +192,46 @@ export function mergeMessages(list: ChatMessageView[], incoming: ChatMessage[]):
 	}
 	for (const m of incoming) {
 		const prev = byId.get(m.id);
-		byId.set(m.id, prev?.clientMessageId ? { ...m, clientMessageId: prev.clientMessageId } : { ...m });
+		const next: ChatMessageView = keepAttachmentUrls(prev, { ...m });
+		if (prev?.clientMessageId && !next.clientMessageId) next.clientMessageId = prev.clientMessageId;
+		byId.set(m.id, next);
 	}
 	const server = [...byId.values()].sort((a, b) => a.seq - b.seq);
 	return [...server, ...local];
+}
+
+/**
+ * Bản tin mới (socket `message.updated`, `message.created`) không mang link ảnh: giữ link ảnh thu nhỏ đã có của cùng file,
+ * để ảnh không chớp mất trong lúc chờ `GET /attachments/urls`.
+ */
+export function keepAttachmentUrls<T extends ChatMessage>(prev: ChatMessage | undefined, next: T): T {
+	const before = prev?.attachments;
+	if (!before?.length || !next.attachments?.length) return next;
+	const urls = new Map(before.map(a => [a.id, a.thumbnailUrl]));
+	return {
+		...next,
+		attachments: next.attachments.map(a => (a.thumbnailUrl ? a : { ...a, thumbnailUrl: urls.get(a.id) ?? null })),
+	};
+}
+
+/** Id các ảnh chưa có link thu nhỏ trong những tin này (tin vừa đến qua socket), để gọi `attachments/urls` một lần. */
+export function imagesMissingUrl(messages: ChatMessage[]): number[] {
+	const ids: number[] = [];
+	for (const m of messages) {
+		for (const a of m.attachments ?? []) if (a.kind === 'IMAGE' && !a.thumbnailUrl) ids.push(a.id);
+	}
+	return ids;
+}
+
+/** Gắn link ảnh thu nhỏ vừa ký vào các tin đang hiện. Tin không có ảnh nào trong `urls` giữ nguyên đối tượng. */
+export function applyThumbnailUrls(list: ChatMessageView[], urls: Record<string, string>): ChatMessageView[] {
+	return list.map(m => {
+		if (!m.attachments?.some(a => urls[String(a.id)])) return m;
+		return {
+			...m,
+			attachments: m.attachments.map(a => (urls[String(a.id)] ? { ...a, thumbnailUrl: urls[String(a.id)] ?? null } : a)),
+		};
+	});
 }
 
 /** Tin tạm `clientMessageId` đã lên máy chủ: bỏ bong bóng tạm, gộp tin thật (có thể đã đến trước qua socket). */
@@ -186,8 +240,16 @@ export function resolveLocalMessage(
 	clientMessageId: string,
 	saved: ChatMessage,
 ): ChatMessageView[] {
+	const localCopy = list.find(m => isLocal(m) && m.clientMessageId === clientMessageId);
 	const rest = list.filter(m => !(isLocal(m) && m.clientMessageId === clientMessageId));
-	return mergeMessages(rest, [{ ...saved, clientMessageId } as ChatMessageView]);
+	// Ảnh vừa gửi: chưa có link ký (tin về qua socket) thì tạm dùng ảnh xem trước tại máy của tin tạm.
+	const real = keepAttachmentUrls(localCopy, { ...saved, clientMessageId } as ChatMessageView);
+	return mergeMessages(rest, [real]);
+}
+
+/** Tin của mình về qua socket mang `clientMessageId` của một tin tạm đang hiện (đang gửi, hay gửi lỗi mà máy chủ đã ghi). */
+export function hasLocalCopy(list: ChatMessageView[], clientMessageId: string | null | undefined): boolean {
+	return !!clientMessageId && list.some(m => isLocal(m) && m.clientMessageId === clientMessageId);
 }
 
 /** Một khối để vẽ khung cuộc: vạch ngày, tin hệ thống ở giữa, hay nhóm bong bóng liền nhau của một người. */
@@ -249,14 +311,38 @@ export function groupMessages(messages: ChatMessageView[], myId: number | null, 
 
 // ─── Danh sách cuộc ─────────────────────────────────────────────────────────
 
-/** Thời điểm để xếp: tin cuối; dòng tạm chưa có tin (vừa mở trò chuyện riêng) đứng đầu. */
+/** Thời điểm để xếp: tin cuối; dòng tạm chưa có tin (vừa mở trò chuyện riêng) đứng đầu nhóm của nó. */
 function sortKey(c: ChatConversationItem): number {
 	return c.lastMessage ? new Date(c.lastMessage.createdAt).getTime() : Number.MAX_SAFE_INTEGER;
 }
 
-/** Xếp như máy chủ: tin mới nhất lên đầu. */
+/**
+ * Xếp như máy chủ (bridge mục 2.1): cuộc đã ghim lên đầu, rồi tin mới nhất trước. Trong nhóm cuộc ghim cũng xếp theo tin
+ * mới nhất, nên có tin mới ở cuộc khác thì cuộc ghim vẫn đứng đầu.
+ */
 export function sortConversations(list: ChatConversationItem[]): ChatConversationItem[] {
-	return [...list].sort((a, b) => sortKey(b) - sortKey(a) || b.id - a.id);
+	return [...list].sort(
+		(a, b) => Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || sortKey(b) - sortKey(a) || b.id - a.id,
+	);
+}
+
+/** Đang tắt thông báo (`mutedUntil` còn ở tương lai). */
+export function isMuted(c: Pick<ChatConversationItem, 'mutedUntil'>, now: Date = new Date()): boolean {
+	return !!c.mutedUntil && new Date(c.mutedUntil).getTime() > now.getTime();
+}
+
+/** Máy chủ ghi "đến khi bật lại" là năm 9999. */
+function mutedForever(mutedUntil: string): boolean {
+	return new Date(mutedUntil).getUTCFullYear() >= 9999;
+}
+
+/** Dòng nhỏ trong khung thông tin: "Đã tắt thông báo đến khi bật lại", "Đã tắt thông báo tới 15:30", "… tới 15:30 ngày 25/12". */
+export function muteStatusLabel(mutedUntil: string | null, now: Date = new Date()): string {
+	if (!mutedUntil || !isMuted({ mutedUntil }, now)) return '';
+	if (mutedForever(mutedUntil)) return 'Đã tắt thông báo đến khi bật lại';
+	const days = vnCalendarDaysBetween(now.toISOString(), mutedUntil);
+	const clock = formatChatClock(mutedUntil);
+	return days <= 0 ? `Đã tắt thông báo tới ${clock}` : `Đã tắt thông báo tới ${clock} ngày ${VN_DAY_MONTH.format(new Date(mutedUntil))}`;
 }
 
 /** Thay các dòng vừa tải lại (`?ids=`, `?updatedSince=`) vào danh sách, thêm dòng chưa có, rồi xếp lại. */
@@ -275,13 +361,29 @@ export interface IncomingMessageResult {
 }
 
 /**
- * Tin mới qua socket `message.created`: cập nhật tin cuối, đưa cuộc lên đầu. Tin của người khác ở cuộc đang không mở
- * thì chưa đọc + 1. Cùng tin đến hai lần (socket và đồng bộ khi nối lại) thì lần sau không cộng nữa nhờ so `seq`.
+ * Tin của người khác ở cuộc đang không mở có cộng vào tổng trên biểu tượng không: cuộc đang tắt thông báo chỉ cộng tin
+ * nhắc tên mình (bridge mục 2.6, 3).
+ */
+export function countsTowardBadge(
+	c: Pick<ChatConversationItem, 'mutedUntil'>,
+	m: Pick<ChatMessage, 'mentionIds'>,
+	myId: number | null,
+	now: Date = new Date(),
+): boolean {
+	if (!isMuted(c, now)) return true;
+	return myId != null && m.mentionIds.includes(myId);
+}
+
+/**
+ * Tin mới qua socket `message.created`: cập nhật tin cuối, đưa cuộc lên đầu (sau cuộc ghim). Tin của người khác ở cuộc
+ * đang không mở thì chưa đọc của dòng + 1; tổng trên biểu tượng + 1 trừ khi cuộc đang tắt thông báo mà tin không nhắc
+ * mình. Tin nhắc mình thì dòng có dấu `@`. Cùng tin đến hai lần (socket và đồng bộ khi nối lại) thì lần sau không cộng
+ * nữa nhờ so `seq`.
  */
 export function applyIncomingMessage(
 	list: ChatConversationItem[],
 	event: ChatMessageCreatedEvent,
-	ctx: { myId: number | null; openId: number | null },
+	ctx: { myId: number | null; openId: number | null; now?: Date },
 ): IncomingMessageResult {
 	const idx = list.findIndex(c => c.id === event.conversationId);
 	if (idx < 0) return { list, missing: true, unreadDelta: 0 };
@@ -291,11 +393,13 @@ export function applyIncomingMessage(
 
 	const mine = ctx.myId != null && m.sender?.id === ctx.myId;
 	const counts = !mine && m.kind !== 'SYSTEM' && ctx.openId !== c.id;
+	const mentioned = counts && ctx.myId != null && (m.mentionIds ?? []).includes(ctx.myId);
 	const next: ChatConversationItem = {
 		...c,
 		lastSeq: Math.max(c.lastSeq, m.seq),
 		lastReadSeq: mine ? Math.max(c.lastReadSeq, m.seq) : c.lastReadSeq,
 		unreadCount: counts ? Math.min(c.unreadCount + 1, 100) : c.unreadCount,
+		mentionedMe: c.mentionedMe || mentioned,
 		lastMessage: {
 			id: m.id,
 			seq: m.seq,
@@ -307,14 +411,204 @@ export function applyIncomingMessage(
 		},
 	};
 	const rest = list.filter((_, i) => i !== idx);
-	return { list: sortConversations([next, ...rest]), missing: false, unreadDelta: counts ? 1 : 0 };
+	const badge = counts && countsTowardBadge(c, { mentionIds: m.mentionIds ?? [] }, ctx.myId, ctx.now);
+	return { list: sortConversations([next, ...rest]), missing: false, unreadDelta: badge ? 1 : 0 };
 }
 
-/** Đã đọc cuộc `id` tới `seq`: số chưa đọc của dòng về 0 khi đã đọc hết. */
-export function markConversationRead(list: ChatConversationItem[], id: number, seq: number): ChatConversationItem[] {
+/** Socket `message.updated`: tin đó là tin cuối của cuộc thì đổi dòng tin cuối (sửa, thu hồi). */
+export function applyUpdatedMessage(list: ChatConversationItem[], event: ChatMessageCreatedEvent): ChatConversationItem[] {
+	const m = event.message;
 	return list.map(c =>
-		c.id === id
-			? { ...c, lastReadSeq: Math.max(c.lastReadSeq, seq), unreadCount: seq >= c.lastSeq ? 0 : c.unreadCount }
+		c.id === event.conversationId && c.lastMessage?.id === m.id
+			? { ...c, lastMessage: { ...c.lastMessage, preview: m.preview, kind: m.kind } }
 			: c,
 	);
+}
+
+/** Cài đặt riêng vừa đổi (`PATCH /settings`): thay hai trường rồi xếp lại, vì ghim làm đổi chỗ. */
+export function applyConversationSettings(
+	list: ChatConversationItem[],
+	id: number,
+	settings: { mutedUntil: string | null; pinnedAt: string | null },
+): ChatConversationItem[] {
+	return sortConversations(list.map(c => (c.id === id ? { ...c, ...settings } : c)));
+}
+
+/** Đã đọc cuộc `id` tới `seq`: số chưa đọc của dòng về 0 khi đã đọc hết, dấu `@` cũng tắt. */
+export function markConversationRead(list: ChatConversationItem[], id: number, seq: number): ChatConversationItem[] {
+	return list.map(c => {
+		if (c.id !== id) return c;
+		const all = seq >= c.lastSeq;
+		return {
+			...c,
+			lastReadSeq: Math.max(c.lastReadSeq, seq),
+			unreadCount: all ? 0 : c.unreadCount,
+			mentionedMe: all ? false : c.mentionedMe,
+		};
+	});
+}
+
+// ─── Tin ghim (lô 1B) ────────────────────────────────────────────────────────
+
+/** Một tin vừa đổi (`message.updated`, kết quả của ghim, thu hồi): cập nhật danh sách tin ghim, ghim mới nhất trước. */
+export function applyPinChange(pins: ChatMessage[], m: ChatMessage): ChatMessage[] {
+	const rest = pins.filter(p => p.id !== m.id);
+	if (!m.pinnedAt || m.recalled || m.erased) return rest;
+	return [m, ...rest].sort((a, b) => new Date(b.pinnedAt ?? 0).getTime() - new Date(a.pinnedAt ?? 0).getTime());
+}
+
+/** Tin gốc vừa sửa hay thu hồi: khung trích của các tin trả lời nó đổi theo ("Tin nhắn không còn" khi đã thu hồi). */
+export function applyQuotedChange(list: ChatMessageView[], m: ChatMessage): ChatMessageView[] {
+	if (!list.some(x => x.replyTo?.id === m.id)) return list;
+	const gone = m.recalled || m.erased;
+	return list.map(x => {
+		if (x.replyTo?.id !== m.id) return x;
+		// Mình không được xem tin gốc (vào nhóm sau) thì giữ nguyên "Tin nhắn không còn".
+		if (x.replyTo.unavailable) return x;
+		return {
+			...x,
+			replyTo: gone
+				? { ...x.replyTo, senderName: null, preview: null, unavailable: true }
+				: { ...x.replyTo, preview: m.preview.slice(0, 80) },
+		};
+	});
+}
+
+// ─── Cảm xúc (lô 1B) ─────────────────────────────────────────────────────────
+
+/** Thứ tự 5 khoá như bảng tin. */
+export const CHAT_REACTION_KEYS: ChatReactionKey[] = ['heart', 'thumbsup', 'haha', 'sad', 'wow'];
+
+/** Cảm xúc mình đã thả ở tin này, `null` khi chưa thả. */
+export function myReaction(reactions: ChatReaction[] | undefined, myId: number | null): ChatReactionKey | null {
+	if (myId == null) return null;
+	return reactions?.find(r => r.employeeIds.includes(myId))?.key ?? null;
+}
+
+export interface ChatReactionChip {
+	key: ChatReactionKey;
+	count: number;
+	mine: boolean;
+	employeeIds: number[];
+}
+
+/** Hàng cảm xúc dưới bong bóng: bỏ khoá không còn ai, xếp theo thứ tự của bảng tin, đánh dấu khoá của mình để tô. */
+export function reactionChips(reactions: ChatReaction[] | undefined, myId: number | null): ChatReactionChip[] {
+	return CHAT_REACTION_KEYS.flatMap(key => {
+		const r = reactions?.find(x => x.key === key);
+		if (!r || !r.employeeIds.length) return [];
+		return [{ key, count: r.employeeIds.length, mine: myId != null && r.employeeIds.includes(myId), employeeIds: r.employeeIds }];
+	});
+}
+
+/**
+ * Đổi cảm xúc của mình tại máy trước khi máy chủ trả (hiện ngay): bỏ id mình khỏi mọi khoá, rồi thêm vào khoá mới (cuối
+ * danh sách, đúng thứ tự thả). `key` null là gỡ.
+ */
+export function applyMyReaction(
+	reactions: ChatReaction[] | undefined,
+	myId: number,
+	key: ChatReactionKey | null,
+): ChatReaction[] {
+	const out: ChatReaction[] = [];
+	for (const r of reactions ?? []) {
+		const ids = r.employeeIds.filter(id => id !== myId);
+		if (r.key === key) ids.push(myId);
+		if (ids.length) out.push({ key: r.key, count: ids.length, employeeIds: ids });
+	}
+	if (key && !out.some(r => r.key === key)) out.push({ key, count: 1, employeeIds: [myId] });
+	return out;
+}
+
+// ─── Ảnh, file (lô 1B) ───────────────────────────────────────────────────────
+
+/** Mỗi file tối đa 20 MB, mỗi tin tối đa 10 file (bridge mục 2.8). */
+export const CHAT_FILE_MAX_BYTES = 20 * 1024 * 1024;
+export const CHAT_FILES_PER_MESSAGE = 10;
+/** Máy chủ nhận diện theo nội dung file; danh sách này chỉ để lọc sẵn trong hộp chọn file và báo sớm. */
+export const CHAT_FILE_ACCEPT = '.pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip';
+const ACCEPT_EXTS = CHAT_FILE_ACCEPT.split(',');
+
+/** "81 KB", "1,2 MB". */
+export function formatChatFileSize(bytes: number): string {
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+	return `${(bytes / 1024 / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} MB`;
+}
+
+/**
+ * Kiểm sớm một file trước khi tải lên: quá 20 MB, hay đuôi không gửi được (video, chương trình…). Câu lỗi nêu tên file.
+ * File đổi đuôi (`.exe` thành `.pdf`) lọt qua đây nhưng máy chủ kiểm theo nội dung và trả `CHAT_ATTACHMENT_INVALID`.
+ */
+export function checkChatFile(file: { name: string; size: number }): string | null {
+	const name = file.name.toLowerCase();
+	if (!ACCEPT_EXTS.some(ext => name.endsWith(ext))) {
+		return `"${file.name}" không gửi được. Chỉ gửi được ảnh, PDF, Word, Excel, PowerPoint và ZIP.`;
+	}
+	if (file.size > CHAT_FILE_MAX_BYTES) {
+		return `"${file.name}" nặng ${formatChatFileSize(file.size)}, vượt mức 20 MB mỗi file.`;
+	}
+	return null;
+}
+
+/**
+ * Cỡ khung ảnh thu nhỏ trong bong bóng, giữ đúng tỉ lệ `width`×`height` để giữ chỗ trước khi ảnh tải xong (khung không
+ * nhảy). Ảnh quá dài hay quá dẹt thì kẹp lại trong khoảng `min`..`max`; chưa biết cỡ thì khung vuông.
+ */
+export function thumbnailBox(
+	width: number | null,
+	height: number | null,
+	opts: { max: number; min?: number },
+): { width: number; height: number } {
+	const max = opts.max;
+	const min = opts.min ?? Math.round(max / 3);
+	if (!width || !height || width <= 0 || height <= 0) return { width: max, height: max };
+	const scale = Math.min(max / width, max / height, 1);
+	let w = width * scale;
+	let h = height * scale;
+	if (w < min) {
+		h = Math.min(max, h * (min / w));
+		w = min;
+	}
+	if (h < min) {
+		w = Math.min(max, w * (min / h));
+		h = min;
+	}
+	return { width: Math.round(w), height: Math.round(h) };
+}
+
+/** Dòng tin cuối của tin tạm chỉ có file, như máy chủ dựng: "[Hình ảnh]", "[3 hình ảnh]", "[Tệp] bao-gia.pdf". */
+export function attachmentsPreview(attachments: Pick<ChatAttachment, 'kind' | 'fileName'>[]): string {
+	if (!attachments.length) return '';
+	const images = attachments.filter(a => a.kind === 'IMAGE');
+	if (images.length === attachments.length) return images.length === 1 ? '[Hình ảnh]' : `[${images.length} hình ảnh]`;
+	const file = attachments.find(a => a.kind === 'FILE');
+	return attachments.length === 1 && file ? `[Tệp] ${file.fileName}` : `[${attachments.length} tệp]`;
+}
+
+// ─── Đã xem (F-13) ──────────────────────────────────────────────────────────
+
+/** Nhóm tới chừng này người thì hiện ảnh nhỏ người đã xem; lớn hơn chỉ hiện số. */
+export const CHAT_SEEN_AVATAR_MAX = 20;
+
+export type ChatSeenInfo =
+	| { kind: 'direct' }
+	| { kind: 'avatars'; people: ChatPerson[] }
+	| { kind: 'count'; count: number };
+
+/**
+ * "Đã xem" dưới tin cuối của mình (tin `seq`). Trò chuyện riêng: người kia đã đọc tới đó. Nhóm tới 20 người: ảnh nhỏ những
+ * người đã đọc tới đó. Nhóm lớn hơn: "Đã xem: n". Chưa ai xem thì `null`.
+ */
+export function seenInfo(
+	detail: Pick<ChatConversationDetail, 'type' | 'members'> | null,
+	seq: number,
+	myId: number | null,
+): ChatSeenInfo | null {
+	if (!detail) return null;
+	const readers = detail.members.filter(m => m.employee.id !== myId && m.lastReadSeq >= seq);
+	if (!readers.length) return null;
+	if (detail.type === 'DIRECT') return { kind: 'direct' };
+	if (detail.members.length <= CHAT_SEEN_AVATAR_MAX) return { kind: 'avatars', people: readers.map(r => r.employee) };
+	return { kind: 'count', count: readers.length };
 }

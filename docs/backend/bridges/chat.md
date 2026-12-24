@@ -1,10 +1,18 @@
-# Bridge: Nhắn tin nội bộ (module `CHAT`), lô 1A
+# Bridge: Nhắn tin nội bộ (module `CHAT`), lô 1A, 1B
 
 Cho web `nhan-su` (và mobile ở C-15, sau khi web test đủ đợt 1). Thiết kế: `docs/modules/20-chat.md`. Phiếu:
 `docs/templates/chat/nhan-tin-noi-bo.md`. Cập nhật 24/12/2026.
 
-Lô 1A có: trò chuyện riêng, tạo nhóm, gửi tin chữ, danh sách cuộc, đã đọc, số chưa đọc, kênh `/chat`, push web. Ảnh,
-file, trả lời, nhắc tên, cảm xúc, sửa, thu hồi, quản lý nhóm, ghim, tắt thông báo là lô 1B; giao việc trong chat là lô 1C.
+- **Lô 1A:** trò chuyện riêng, tạo nhóm, gửi tin chữ, danh sách cuộc, đã đọc, số chưa đọc, kênh `/chat`, push web.
+- **Lô 1B (mục đánh dấu "lô 1B"):** ảnh, file, trả lời, nhắc tên, cảm xúc, sửa, thu hồi, tắt thông báo, ghim cuộc, ghim tin,
+  tìm trong cuộc, quản lý nhóm, nhân viên nghỉ việc tự rời nhóm.
+- Giao việc trong chat là lô 1C.
+
+**Đổi so với bản lô 1A** (web lô 1A vẫn chạy, chỉ thêm trường):
+- Tin có thêm `clientMessageId`, `replyTo`, `attachments`, `reactions`.
+- `body` khi gửi không còn bắt buộc nếu có file.
+- `cursor` của danh sách có thêm phần ghim (vẫn là chuỗi kín, client chỉ cần gửi lại).
+- Tạo nhóm thiếu người trả đúng `CHAT_GROUP_SIZE_INVALID`.
 
 ---
 
@@ -14,9 +22,19 @@ file, trả lời, nhắc tên, cảm xúc, sửa, thu hồi, quản lý nhóm, 
   tin", nhóm `OPERATIONS`, `module: null`). Web cần thêm `msg` vào `APP_MODULES` trỏ `/nhan-tin` (thiếu thì ô bị bỏ qua không
   báo lỗi), thêm `CHAT` vào `ModuleCode`.
 - Không cần permission để nhắn. Ai cũng nhắn riêng được cho đồng nghiệp đang làm và tạo được nhóm.
-- **Không ai đọc được cuộc mình không tham gia, kể cả ADMIN.** Người ngoài cuộc gọi bất kỳ API nào của cuộc đó nhận **404
-  `CHAT_NOT_FOUND`** (không phải 403).
+- **Không ai đọc được cuộc mình không tham gia, kể cả ADMIN.** Người ngoài cuộc gọi bất kỳ API nào của cuộc đó (cả tin, file
+  của cuộc đó) nhận **404 `CHAT_NOT_FOUND`** (không phải 403).
 - **Tin nhắn không vào chuông thông báo.** Nhân viên biết có tin qua màn Nhắn tin và số chưa đọc trên biểu tượng Nhắn tin.
+- Vai trong nhóm (lô 1B):
+
+| Việc | Trưởng nhóm `OWNER` | Phó nhóm `DEPUTY` | Thành viên `MEMBER` |
+|---|---|---|---|
+| Gửi tin, trả lời, thả cảm xúc, thêm người | ✓ | ✓ | ✓ |
+| Cho người mới xem tin cũ khi thêm | ✓ | ✓ | – (người mới chỉ thấy từ lúc vào) |
+| Đổi tên, ảnh nhóm, ghim tin, mời ra | ✓ | ✓ (không mời ra phó nhóm khác) | – |
+| Cho làm phó nhóm, chuyển trưởng nhóm, giải tán | ✓ | – | – |
+
+  Trò chuyện riêng: cả hai người ghim được tin; không có đổi tên, thành viên, rời.
 
 ## 2. REST (`/v1/chat`, mọi route cần đăng nhập)
 
@@ -29,20 +47,21 @@ Response bọc như mọi API: `{ success, data }`, danh sách thêm `meta`.
 | Query | Ý nghĩa |
 |---|---|
 | `limit` | 1–50, mặc định 30 |
-| `cursor` | Lấy `meta.nextCursor` của trang trước; `null` là hết |
+| `cursor` | Lấy `meta.nextCursor` của trang trước; `null` là hết. Chuỗi kín, chỉ gửi lại |
 | `search` | Tên người (trò chuyện riêng) hoặc tên nhóm, không phân biệt dấu |
 | `unread=true` | Bộ lọc **Chưa đọc** |
 | `updatedSince` | ISO; chỉ cuộc có thay đổi sau lúc đó (dùng khi nối lại socket) |
 | `ids` | `41,42`; chỉ các cuộc này (dùng sau sự kiện `conversation.updated`) |
 
-Sắp xếp: tin mới nhất lên đầu. Trò chuyện riêng chưa có tin nào **không hiện** ở danh sách của ai.
+Sắp xếp: **cuộc đã ghim lên đầu** (lô 1B), còn lại tin mới nhất trước. Trò chuyện riêng chưa có tin nào **không hiện** ở
+danh sách của ai. Web tự sắp lại khi nhận socket theo cùng thứ tự: `pinnedAt` khác null trước, rồi `lastMessage.createdAt`.
 
 ```json
 {
   "success": true,
   "data": [
     {
-      "id": 41, "type": "GROUP", "title": "Dự án CMS", "avatarUrl": null, "other": null,
+      "id": 41, "type": "GROUP", "title": "Dự án CMS", "avatarUrl": "<link đã ký hoặc null>", "other": null,
       "lastMessage": { "id": 9102, "seq": 532, "kind": "TEXT", "preview": "mai họp 9 giờ", "senderId": 12, "senderName": "Trần Thị Lan", "createdAt": "2026-12-24T08:00:00.000Z" },
       "unreadCount": 3, "mentionedMe": false, "mutedUntil": null, "pinnedAt": null,
       "myRole": "MEMBER", "memberCount": 8, "readOnly": false, "readOnlyReason": null,
@@ -54,16 +73,19 @@ Sắp xếp: tin mới nhất lên đầu. Trò chuyện riêng chưa có tin n�
       "lastMessage": { "...": "..." }, "unreadCount": 0, "readOnly": false, "readOnlyReason": null, "...": "..."
     }
   ],
-  "meta": { "nextCursor": "1766563200000_41" }
+  "meta": { "nextCursor": "1_1766563200000_41" }
 }
 ```
 
-- `title` null ở trò chuyện riêng: hiện `other.fullName`; `avatarUrl` ở trò chuyện riêng là ảnh của người kia.
-- `lastMessage.preview` không kèm tên người gửi. Nhóm thì web tự ghép `{senderName}: {preview}`.
-- `unreadCount` tối đa 100, hiện "99+". Tin hệ thống và tin của chính mình không tính.
-- `readOnly` true thì khoá ô soạn tin: `DISSOLVED` (nhóm giải tán, lô 1B) hoặc `OTHER_INACTIVE` (người kia đã nghỉ việc,
-  hiện "Bình đã nghỉ việc").
-- Ảnh đại diện là link đã ký, sống 1 giờ.
+- `title` null ở trò chuyện riêng: hiện `other.fullName`; `avatarUrl` ở trò chuyện riêng là ảnh của người kia, ở nhóm là ảnh
+  nhóm (lô 1B; null thì web hiện biểu tượng nhóm).
+- `lastMessage.preview` không kèm tên người gửi. Nhóm thì web tự ghép `{senderName}: {preview}`. Tin chỉ có file thì preview
+  là `[Hình ảnh]`, `[3 hình ảnh]`, `[Tệp] bao-gia.pdf`.
+- `unreadCount` tối đa 100, hiện "99+". Tin hệ thống và tin của chính mình không tính. `mentionedMe` true thì hiện dấu `@`.
+- `mutedUntil` khác null: hiện biểu tượng chuông gạch; `pinnedAt` khác null: hiện ghim (lô 1B).
+- `readOnly` true thì khoá ô soạn tin: `DISSOLVED` (nhóm giải tán, hiện "Nhóm đã giải tán") hoặc `OTHER_INACTIVE` (người kia đã
+  nghỉ việc, hiện "Bình đã nghỉ việc").
+- Ảnh là link đã ký, sống 1 giờ.
 
 ### 2.2 Mở trò chuyện riêng
 
@@ -79,21 +101,23 @@ Sắp xếp: tin mới nhất lên đầu. Trò chuyện riêng chưa có tin n�
 
 `POST /v1/chat/conversations/group` `{ "title": "Dự án CMS", "memberIds": [57, 63] }` → **201** `{ "id": 42 }`
 
-- `memberIds` là người ngoài chính mình, 2 tới 499 người (nhóm 3–500 người). Người tạo là trưởng nhóm.
+- `memberIds` là người ngoài chính mình, 2 tới 499 người (nhóm 3–500 người). Người tạo là trưởng nhóm. Thiếu hoặc thừa người
+  (sau khi bỏ trùng, bỏ chính mình) trả 400 `CHAT_GROUP_SIZE_INVALID` với câu "Nhóm cần từ 3 tới 500 người, tính cả bạn".
 - Nhóm có sẵn tin hệ thống số 1 "Trần Thị Lan đã tạo nhóm Dự án CMS". Mọi thành viên nhận socket `conversation.updated`,
   người được thêm nhận push N-03.
-- Lỗi: 400 `CHAT_GROUP_SIZE_INVALID` hoặc 400 dữ liệu; 404 `EMPLOYEE_NOT_FOUND`; 409 `CHAT_RECIPIENT_INACTIVE` (câu lỗi nêu tên
-  người đã nghỉ).
+- Lỗi khác: 404 `EMPLOYEE_NOT_FOUND`; 409 `CHAT_RECIPIENT_INACTIVE` (câu lỗi nêu tên người đã nghỉ).
 
 ### 2.4 Chi tiết cuộc
 
 `GET /v1/chat/conversations/:id` → `{ id, type, title, avatarUrl, lastSeq, dissolvedAt, myRole, historyFromSeq, members[] }`
 
-`members[]`: `{ employee: { id, fullName, avatarUrl, status }, role, lastReadSeq, joinedAt }`. `lastReadSeq` của người khác
-dùng để hiện **Đã xem** (lô 1B làm giao diện, dữ liệu đã có): trò chuyện riêng hiện "Đã xem" dưới tin cuối khi
-`other.lastReadSeq >= seq`; nhóm tới 20 người hiện ảnh nhỏ người đã xem, nhóm lớn hơn chỉ hiện số.
+`members[]`: `{ employee: { id, fullName, avatarUrl, status }, role, lastReadSeq, joinedAt }`, người vào trước đứng trước.
 
-`role`: `OWNER` Trưởng nhóm, `DEPUTY` Phó nhóm, `MEMBER` Thành viên.
+- **Đã xem** (F-13): trò chuyện riêng hiện "Đã xem" dưới tin cuối của mình khi `other.lastReadSeq >= seq`; nhóm tới 20 người hiện
+  ảnh nhỏ người đã xem dưới tin, nhóm lớn hơn chỉ hiện "Đã xem: 12". Cập nhật bằng socket `read.updated`.
+- `historyFromSeq`: mình chỉ thấy tin có `seq` lớn hơn số này (người được thêm vào sau mà không được xem tin cũ). Cuộn lên tới
+  đó thì dừng, không gọi thêm.
+- `role`: `OWNER` Trưởng nhóm, `DEPUTY` Phó nhóm, `MEMBER` Thành viên.
 
 ### 2.5 Tin nhắn
 
@@ -104,7 +128,7 @@ dùng để hiện **Đã xem** (lô 1B làm giao diện, dữ liệu đã có):
 | (không có) | `limit` tin mới nhất |
 | `beforeSeq=530` | Tin cũ hơn (cuộn lên) |
 | `afterSeq=500` | Tin mới hơn (đồng bộ khi nối lại) |
-| `aroundSeq=520` | Quanh một tin (mở tới tin được trích, lô 1B) |
+| `aroundSeq=520` | Quanh một tin (bấm vào trích dẫn, tin ghim, kết quả tìm) |
 | `limit` | 1–100, mặc định 50 |
 
 Một tin:
@@ -113,26 +137,49 @@ Một tin:
 {
   "id": 9102, "conversationId": 41, "seq": 532, "kind": "TEXT",
   "sender": { "id": 12, "fullName": "Trần Thị Lan" },
-  "body": "Chào @[Nguyễn Hữu Bình](57) nhé", "mentionIds": [],
-  "preview": "Chào @Nguyễn Hữu Bình nhé", "system": null,
+  "body": "@[Nguyễn Hữu Bình](57) xem giúp", "mentionIds": [57],
+  "preview": "@Nguyễn Hữu Bình xem giúp", "system": null,
+  "replyTo": { "id": 9100, "seq": 530, "senderName": "Nguyễn Hữu Bình", "preview": "Lỗi đăng nhập…", "unavailable": false },
+  "attachments": [
+    { "id": 77, "kind": "IMAGE", "fileName": "loi.png", "mimeType": "image/png", "size": 81234, "width": 1280, "height": 720, "thumbnailUrl": "<link đã ký>" },
+    { "id": 78, "kind": "FILE", "fileName": "bao-gia.pdf", "mimeType": "application/pdf", "size": 20480, "width": null, "height": null, "thumbnailUrl": null }
+  ],
+  "reactions": [{ "key": "thumbsup", "count": 2, "employeeIds": [57, 63] }],
+  "clientMessageId": "7f1c2a9e-3b4d-4c5e-8f60-1a2b3c4d5e6f",
   "sentVia": "APP", "editedAt": null, "recalled": false, "erased": false, "pinnedAt": null,
   "createdAt": "2026-12-24T08:00:00.000Z"
 }
 ```
 
 - `kind`: `TEXT`; `SYSTEM` (`sender` null, `body` null, hiện `preview` ở giữa khung, `system` có `event`, `actorName`,
-  `title`); `TASK`, `ASSISTANT` ở lô 1C, đợt 3.
+  `targetNames`, `title`); `TASK`, `ASSISTANT` ở lô 1C, đợt 3.
 - `body` là chữ thuần, giữ xuống dòng. Link `http(s)://…` web tự biến thành link bấm được, mở tab mới. Token
-  `@[Tên](id)` hiện thành `@Tên` (lô 1B mới có ô nhắc tên).
+  `@[Tên](id)` hiện thành `@Tên` tô màu; `id` có trong `mentionIds` (lô 1B).
 - Ảnh đại diện người gửi lấy từ `stores/directory.ts` theo `sender.id` (đã ký qua `GET /employees`).
-- `recalled`, `erased`: hiện "Tin nhắn đã được thu hồi" / "Tin nhắn đã bị xoá" (lô 1B, 1C).
+- `clientMessageId`: mã máy gửi sinh khi gửi (null với tin hệ thống). Máy người gửi dùng để thay tin tạm bằng tin thật, kể cả
+  khi socket `message.created` tới trước response của `POST`.
+- `recalled`: hiện "Tin nhắn đã được thu hồi"; `erased`: "Tin nhắn đã bị xoá" (lô 1C). Hai trường hợp này `body` null,
+  `attachments`, `reactions` rỗng, `replyTo` null.
+- `editedAt` khác null: hiện "(đã sửa)" cạnh giờ (lô 1B).
+- `replyTo` (lô 1B): khung trích phía trên bong bóng, bấm thì mở tới tin gốc bằng `aroundSeq`. `unavailable` true (tin gốc đã
+  thu hồi, đã xoá, hoặc nằm trước phần mình được xem) thì `senderName`, `preview` null: hiện "Tin nhắn không còn".
+- `attachments` (lô 1B): ảnh hiện `thumbnailUrl` theo tỉ lệ `width`×`height` (giữ chỗ trước khi ảnh tải xong), bấm mở ảnh gốc
+  qua `GET /attachments/:id/url`; file hiện tên, dung lượng, bấm thì tải qua cùng route. **Không** gọi ảnh gốc để hiện trong khung
+  chat (máy chủ chỉ cho 4 lượt tải cùng lúc mỗi người).
+- `reactions` (lô 1B): `employeeIds` theo thứ tự thả; "của mình" là khi có id của mình trong đó.
 
-`POST /v1/chat/conversations/:id/messages` `{ "clientMessageId": "<uuid>", "body": "…" }`
+`POST /v1/chat/conversations/:id/messages`
+`{ "clientMessageId": "<uuid>", "body": "…", "attachmentIds": [77, 78], "replyToId": 9100 }`
 
 - `clientMessageId`: web sinh uuid (8–64 ký tự `A-Za-z0-9_-`) **trước khi gửi**, hiện tin ngay (đang gửi), gửi lại cùng mã
   khi lỗi mạng. Server trả **201** tin mới hoặc **200** tin đã có: không bao giờ ra hai tin.
-- `body` 1–4000 ký tự sau khi cắt khoảng trắng hai đầu.
-- Lỗi: 400 dữ liệu; 404 `CHAT_NOT_FOUND`; 409 `CHAT_READ_ONLY` (nhóm giải tán, hoặc người kia đã nghỉ).
+- Cần `body` (tối đa 4000 ký tự sau khi cắt khoảng trắng) **hoặc** `attachmentIds` (tối đa 10, xem 2.8). Không có cả hai: 400
+  `CHAT_MESSAGE_EMPTY`.
+- Nhắc tên (lô 1B): chèn token `@[Tên](id)` vào `body` từ ô gợi ý (2.7). Tối đa 20 người, phải đang ở cuộc.
+- `replyToId` (lô 1B): tin cùng cuộc, mình thấy được, chưa thu hồi.
+- Lỗi: 400 dữ liệu, `CHAT_MESSAGE_EMPTY`, `CHAT_TOO_MANY_MENTIONS`, `CHAT_MENTION_NOT_MEMBER`, `CHAT_ATTACHMENT_INVALID`; 404
+  `CHAT_NOT_FOUND` (cả khi tin được trả lời không thấy được); 409 `CHAT_READ_ONLY`, `CHAT_MESSAGE_UNAVAILABLE` (tin được trả lời đã
+  thu hồi).
 
 ### 2.6 Đã đọc, số chưa đọc
 
@@ -144,7 +191,97 @@ Một tin:
   mình.
 
 `GET /v1/chat/unread-count` → `{ "total": 7, "conversations": 2 }`: số trên biểu tượng Nhắn tin ở thanh trên cùng. Cuộc đang
-tắt thông báo chỉ tính tin nhắc tên mình (tắt thông báo có ở lô 1B).
+tắt thông báo chỉ tính tin nhắc tên mình.
+
+### 2.7 Thao tác trên một tin (lô 1B)
+
+| Method | Path | Ai | Body | Trả |
+|---|---|---|---|---|
+| PATCH | `/messages/:id` | Người gửi, trong 24 giờ, chỉ tin chữ | `{ body }` | Tin sau khi sửa |
+| POST | `/messages/:id/recall` | Người gửi, trong 24 giờ | – | Tin đã thu hồi |
+| PUT | `/messages/:id/reaction` | Thành viên | `{ key }`: `heart`, `thumbsup`, `haha`, `sad`, `wow` | Tin |
+| DELETE | `/messages/:id/reaction` | Thành viên | – | Tin |
+| POST | `/messages/:id/pin` | Nhóm: trưởng, phó; riêng: cả hai | – | Tin |
+| DELETE | `/messages/:id/pin` | Như trên | – | Tin |
+| GET | `/conversations/:id/pins` | Thành viên | – | Tin đang ghim, ghim mới nhất trước |
+| GET | `/conversations/:id/search?q=` | Thành viên | – | Tối đa 50 tin chữ mới nhất khớp `q` (từ 2 ký tự, không dấu) |
+| GET | `/conversations/:id/mentionable?q=` | Thành viên | – | `[{ id, fullName, avatarUrl }]` tối đa 20, đang làm, trừ mình |
+
+- Mỗi người một cảm xúc mỗi tin: thả khoá khác là thay. Dùng lại ảnh cảm xúc của bảng tin.
+- Sửa tin tính lại người được nhắc, không push lại. Hiện nút Sửa, Thu hồi chỉ với tin của mình gửi chưa quá 24 giờ.
+- Thu hồi: mọi người thấy "Tin nhắn đã được thu hồi"; file bị gỡ (link không tải được nữa), tin bị bỏ ghim, cảm xúc bị xoá.
+- Ghim tối đa 5 tin mỗi cuộc; khung trên cùng của cuộc hiện tin ghim mới nhất, bấm mở danh sách `GET /pins`.
+- Ô nhắc tên: gõ `@` thì gọi `mentionable` với chữ sau `@`; chọn người thì chèn `@[Tên](id)`.
+- Mọi hàm ghi phát `message.updated` cho thành viên thấy được tin đó.
+- Lỗi: 403 `CHAT_NOT_SENDER` (sửa, thu hồi tin người khác), `CHAT_ROLE_REQUIRED` (thành viên thường ghim tin nhóm); 404
+  `CHAT_NOT_FOUND`; 409 `CHAT_EDIT_WINDOW_PASSED`, `CHAT_MESSAGE_UNAVAILABLE` (tin đã thu hồi, tin hệ thống), `CHAT_PIN_LIMIT`,
+  `CHAT_READ_ONLY`; 400 `CHAT_REACTION_INVALID`, nhắc tên sai như 2.5.
+
+### 2.8 Ảnh, file (lô 1B)
+
+**Tải lên trước, gửi sau.** `POST /v1/chat/conversations/:id/attachments`, multipart, trường `files` (1–10 file, mỗi file tối
+đa 20 MB) → **201** mảng:
+
+```json
+[{ "id": 77, "conversationId": 41, "kind": "IMAGE", "fileName": "loi.png", "mimeType": "image/png", "size": 81234, "width": 1280, "height": 720, "thumbnailUrl": "<link đã ký>", "createdAt": "…" }]
+```
+
+- Nhận PDF, ảnh (JPG, PNG, GIF, WebP), Word, Excel, PowerPoint, ZIP; máy chủ nhận diện theo nội dung file, không theo đuôi.
+  Chưa nhận video.
+- Rồi gửi tin với `attachmentIds`. File chỉ gửi được bởi người tải lên, vào đúng cuộc đó, một lần. File tải lên mà không gửi
+  sau 24 giờ bị dọn; mỗi người tối đa 50 file đang chờ gửi.
+- Web: kéo thả hoặc dán ảnh vào ô soạn, hiện ảnh xem trước tại máy trong lúc tải lên, gửi khi bấm Gửi.
+- Lỗi: 400 `CHAT_ATTACHMENT_INVALID` (chưa chọn, quá 10, loại không gửi được, ảnh hỏng, quá 50 file chờ gửi; câu lỗi nêu tên
+  file); 413 `FILE_TOO_LARGE` (`details.maxBytes`); 404; 409 `CHAT_READ_ONLY`.
+
+| Method | Path | Trả |
+|---|---|---|
+| GET | `/attachments/urls?ids=77,78&variant=thumb\|original` | `{ urls: { "77": "<link>" }, expiresIn: 3600 }`; file mình không được xem, hoặc không có ảnh thu nhỏ, không có trong `urls` |
+| GET | `/attachments/:id/url` | `{ url, expiresIn }` file gốc; không được xem thì 404 |
+| GET | `/conversations/:id/attachments?kind=IMAGE\|FILE&cursor=` | Kho ảnh, file của cuộc (khung thông tin bên phải), 30 mỗi trang: mỗi dòng như trên thêm `messageId`, `seq`, `senderName`; `meta.nextCursor` |
+
+- Payload socket **không có link** (`thumbnailUrl` null): khi nhận `message.created`, `message.updated` có ảnh thì gọi
+  `GET /attachments/urls?ids=…&variant=thumb` một lần cho các ảnh của tin đó.
+- Link sống 1 giờ; mở lại cuộc sau 1 giờ thì gọi lại `GET …/messages` (link mới) hoặc `urls`.
+
+### 2.9 Cài đặt riêng (lô 1B)
+
+`PATCH /v1/chat/conversations/:id/settings` `{ "mute": "1h" | "8h" | "forever" | null, "pinned": true | false }` →
+`{ mutedUntil, pinnedAt }`
+
+- Gửi trường nào đổi trường đó. `mute: null` là bật lại thông báo. Ghim tối đa 5 cuộc: 409 `CHAT_PIN_LIMIT`.
+- Tắt thông báo: không push (trừ tin nhắc tên mình), số chưa đọc của cuộc đó không cộng vào biểu tượng trừ tin nhắc tên mình.
+- Máy khác của chính mình nhận `conversation.updated`; đổi tắt thông báo thì nhận thêm `unread.changed`.
+
+### 2.10 Quản lý nhóm (lô 1B)
+
+Mọi route trả **chi tiết nhóm** (như 2.4) sau thay đổi, trừ `leave` (204). Mỗi thay đổi ghi một tin hệ thống, thành viên nhận
+`message.created` (tin hệ thống) và `conversation.updated`.
+
+| Method | Path | Ai | Body |
+|---|---|---|---|
+| PATCH | `/conversations/:id` | Trưởng, phó | `{ title }` tối đa 100 ký tự |
+| POST | `/conversations/:id/avatar` | Trưởng, phó | multipart `file`, JPG hoặc PNG tối đa 2 MB; máy chủ thu về 256 px |
+| POST | `/conversations/:id/members` | Thành viên | `{ employeeIds: [], showHistory?: true }` |
+| DELETE | `/conversations/:id/members/:employeeId` | Trưởng, phó | – |
+| PATCH | `/conversations/:id/members/:employeeId` | Trưởng | `{ role: "DEPUTY" \| "MEMBER" }` |
+| POST | `/conversations/:id/transfer-owner` | Trưởng | `{ employeeId }` |
+| POST | `/conversations/:id/leave` | Thành viên | – |
+| POST | `/conversations/:id/dissolve` | Trưởng | – |
+
+- **Thêm người:** người đã ở nhóm bị bỏ qua. Ô "Cho người mới xem tin cũ" (mặc định bật) chỉ hiện khi mình là trưởng, phó nhóm;
+  thành viên thường thêm thì người mới chỉ thấy từ tin "… đã thêm … vào nhóm". Người được thêm nhận push N-03.
+- **Mời ra, rời nhóm:** người đó nhận `conversation.removed`: bỏ cuộc khỏi danh sách, đang mở thì đóng và báo "Bạn không còn ở
+  nhóm này". Không đọc lại được nữa.
+- **Trưởng nhóm rời:** phải chuyển quyền trước (409 `CHAT_OWNER_MUST_TRANSFER`), trừ khi nhóm chỉ còn mình: rời thì nhóm giải tán.
+- **Chuyển trưởng nhóm:** người nhận thành trưởng nhóm, mình thành thành viên thường.
+- **Giải tán:** nhóm thành chỉ đọc (`readOnly`, `DISSOLVED`), vẫn xem tin cũ; thành viên vẫn rời được để bỏ khỏi danh sách.
+- **Nhân viên nghỉ việc:** máy chủ tự cho rời mọi nhóm (tin hệ thống "Bình đã rời nhóm"); là trưởng nhóm thì phó nhóm vào sớm nhất
+  lên thay ("… đã trở thành trưởng nhóm"), không có phó thì thành viên vào sớm nhất; nhóm không còn ai thì giải tán. Trò chuyện
+  riêng với người đó thành chỉ đọc, người kia nhận `conversation.updated`.
+- Lỗi: 400 `CHAT_NOT_GROUP` (gọi trên trò chuyện riêng), `CHAT_REMOVE_SELF`, `CHAT_GROUP_SIZE_INVALID` (vượt 500 người); 403
+  `CHAT_ROLE_REQUIRED`; 404 `CHAT_NOT_FOUND`, `EMPLOYEE_NOT_FOUND`; 409 `CHAT_RECIPIENT_INACTIVE`, `CHAT_OWNER_MUST_TRANSFER`,
+  `CHAT_READ_ONLY`; ảnh nhóm 400 `CHAT_ATTACHMENT_INVALID`, 413 `FILE_TOO_LARGE`.
 
 ## 3. Kênh thời gian thực `/chat`
 
@@ -154,30 +291,35 @@ socket.on('ready', ({ userId }) => { /* đã vào phòng riêng */ });
 socket.on('error', (e) => { /* UNAUTHENTICATED | RATE_LIMITED */ });
 ```
 
-Client **không** `join` phòng nào. Server đẩy tới phòng riêng của từng thành viên.
+Client **không** `join` phòng nào. Server đẩy tới phòng riêng của từng thành viên. Sự kiện về một tin chỉ tới người thấy được
+tin đó (người vào sau không được xem tin cũ thì không nhận bản sửa của tin cũ).
 
 | Sự kiện | Payload | Web làm gì |
 |---|---|---|
-| `message.created` | `{ conversationId, message }` (dạng 2.5) | Cuộc đang mở: thêm tin (bỏ trùng theo `id`, thay tin tạm theo `clientMessageId` nếu đã có), gọi `read`. Danh sách: đưa cuộc lên đầu, cập nhật `lastMessage` từ `message.preview`; tin của người khác ở cuộc không mở thì `unreadCount + 1` và tổng + 1. Cuộc chưa có trong danh sách: gọi `GET ?ids=` |
-| `conversation.updated` | `{ conversationId }` | Gọi `GET /v1/chat/conversations?ids={id}` rồi thay dòng đó (nhóm mới, lô 1B: đổi tên, thành viên, giải tán) |
+| `message.created` | `{ conversationId, message }` (dạng 2.5, ảnh chưa có link) | Cuộc đang mở: thêm tin (bỏ trùng theo `id`, thay tin tạm theo `clientMessageId`), gọi `read`; có ảnh thì gọi `attachments/urls`. Danh sách: đưa cuộc lên đầu (sau cuộc ghim), cập nhật `lastMessage` từ `message.preview`; tin của người khác ở cuộc không mở thì `unreadCount + 1` và tổng + 1 (cuộc đang tắt thông báo: chỉ khi `mentionIds` có mình). Cuộc chưa có trong danh sách: gọi `GET ?ids=` |
+| `message.updated` | `{ conversationId, message }` (lô 1B) | Thay tin cùng `id` nếu đang có: sửa, thu hồi, cảm xúc, ghim. Là tin cuối của cuộc thì cập nhật `lastMessage.preview` |
+| `conversation.updated` | `{ conversationId }` | Gọi `GET /v1/chat/conversations?ids={id}` rồi thay dòng đó; cuộc đang mở thì gọi lại chi tiết (đổi tên, ảnh, thành viên, vai, giải tán, cài đặt từ máy khác, người kia nghỉ việc) |
+| `conversation.removed` | `{ conversationId }` (lô 1B) | Bỏ cuộc khỏi danh sách, trừ số chưa đọc của nó; đang mở thì đóng |
 | `read.updated` | `{ conversationId, employeeId, lastReadSeq }` | Cập nhật "Đã xem" |
-| `unread.changed` | `{ total }` | Đặt lại số trên biểu tượng (mình vừa đọc ở máy này hay máy khác) |
+| `unread.changed` | `{ total }` | Đặt lại số trên biểu tượng (mình vừa đọc, hoặc đổi tắt thông báo) |
 | `typing` | `{ conversationId, employeeId }` | Hiện "Bình đang soạn tin…" 5 giây |
 
 Gửi lên: `socket.emit('typing', { conversationId })` khi đang gõ, server tự giới hạn 1 lần mỗi 2 giây mỗi cuộc.
 
 **Nối lại** (`connect` sau khi đã từng `ready`): gọi `GET /v1/chat/conversations?updatedSince={lúc mất kết nối}` để cập nhật
 danh sách, và `GET …/messages?afterSeq={seq lớn nhất đang có}` cho cuộc đang mở. Server không giữ tin hộ trong lúc mất kết
-nối. Lô 1A web thêm bắt `connect_error` trong `useSocket` và hiện "Đang kết nối lại…".
+nối. Sửa, thu hồi, cảm xúc xảy ra lúc mất kết nối không có trong `afterSeq`: mở lại cuộc (gọi lại tin mới nhất) thì thấy.
 
 ## 4. Push
 
 - Chỉ push, **không** có dòng trong `GET /v1/notifications`. Đợt 1 **chỉ gửi tới thiết bị web**; app mobile chưa nhận (C-15
   mới thêm mục `CHAT_*` vào `fcm-notification-routing.json`).
-- `data`: `{ category: 'CHAT', type: 'CHAT_MESSAGE' | 'CHAT_ADDED_TO_GROUP', refType: 'chat-conversation', refId: '<id cuộc>',
-  notificationId: '0', title, body, tid }`. Push gộp có `tag` `chat-<mã công ty>-<id>`: push sau thay push trước.
+- `data`: `{ category: 'CHAT', type: 'CHAT_MESSAGE' | 'CHAT_MENTION' | 'CHAT_ADDED_TO_GROUP', refType: 'chat-conversation',
+  refId: '<id cuộc>', notificationId: '0', title, body, tid }`. Mọi push của một cuộc có `tag` `chat-<mã công ty>-<id>`: push
+  sau thay push trước.
 - Nội dung: trò chuyện riêng tiêu đề là tên người gửi, nội dung là tin; nhóm tiêu đề là tên nhóm, nội dung `Lan: …`; gửi
-  nhiều tin liền trong 10 giây thì push cuối là `Lan: (5 tin mới)`.
+  nhiều tin liền trong 10 giây thì push cuối là `Lan: (5 tin mới)`. Bị nhắc tên (lô 1B): `Lan nhắc đến bạn: …`, tới cả khi
+  đang tắt thông báo. Được thêm vào nhóm: `Lan đã thêm bạn vào nhóm …`.
 - Web (`plugins/fcm.client.ts`): `category === 'CHAT'` và đang mở đúng cuộc `refId` thì **không** hiện toast; đang mở trang
   Nhắn tin cuộc khác thì cập nhật danh sách là đủ. Service worker bấm push `CHAT` mở `/nhan-tin/{refId}` thay vì
   `/notifications`. Không gọi `PATCH /notifications/:id/read` (`notificationId` là `'0'`).
@@ -186,11 +328,25 @@ nối. Lô 1A web thêm bắt `connect_error` trong `useSocket` và hiện "Đan
 
 | Mã | HTTP | Khi nào |
 |---|---|---|
-| `CHAT_NOT_FOUND` | 404 | Cuộc không có, hoặc bạn không phải thành viên |
+| `CHAT_NOT_FOUND` | 404 | Cuộc, tin, file không có, bạn không phải thành viên, hoặc tin nằm trước phần bạn được xem |
 | `CHAT_SELF_DIRECT` | 400 | Nhắn riêng cho chính mình |
 | `EMPLOYEE_NOT_FOUND` | 404 | Nhân viên không có |
-| `CHAT_RECIPIENT_INACTIVE` | 409 | Mở cuộc mới, thêm vào nhóm người đã nghỉ |
-| `CHAT_READ_ONLY` | 409 | Gửi vào nhóm đã giải tán, hoặc cho người đã nghỉ |
+| `CHAT_RECIPIENT_INACTIVE` | 409 | Mở cuộc mới, thêm vào nhóm, chuyển trưởng nhóm cho người đã nghỉ |
+| `CHAT_READ_ONLY` | 409 | Gửi, sửa, thả cảm xúc, ghim, quản lý nhóm khi nhóm đã giải tán hoặc người kia đã nghỉ |
 | `CHAT_GROUP_SIZE_INVALID` | 400 | Nhóm dưới 3 hoặc trên 500 người |
+| `CHAT_MESSAGE_EMPTY` | 400 | Không chữ, không file (lô 1B) |
+| `CHAT_TOO_MANY_MENTIONS` | 400 | Nhắc quá 20 người |
+| `CHAT_MENTION_NOT_MEMBER` | 400 | Nhắc người không ở cuộc |
+| `CHAT_ATTACHMENT_INVALID` | 400 | File không gửi được (câu lỗi nói lý do) |
+| `CHAT_REACTION_INVALID` | 400 | Khoá cảm xúc lạ |
+| `CHAT_NOT_GROUP` | 400 | Route quản lý nhóm gọi trên trò chuyện riêng |
+| `CHAT_REMOVE_SELF` | 400 | Tự mời mình ra (dùng Rời nhóm) |
+| `CHAT_NOT_SENDER` | 403 | Sửa, thu hồi tin người khác |
+| `CHAT_ROLE_REQUIRED` | 403 | Không đủ vai trong nhóm |
+| `CHAT_EDIT_WINDOW_PASSED` | 409 | Sửa, thu hồi sau 24 giờ |
+| `CHAT_MESSAGE_UNAVAILABLE` | 409 | Thao tác trên tin đã thu hồi, đã xoá, hoặc tin hệ thống |
+| `CHAT_PIN_LIMIT` | 409 | Ghim quá 5 tin mỗi cuộc, hoặc 5 cuộc |
+| `CHAT_OWNER_MUST_TRANSFER` | 409 | Trưởng nhóm rời khi nhóm còn người |
+| `FILE_TOO_LARGE` | 413 | File quá 20 MB, ảnh nhóm quá 2 MB |
 
-Lỗi kiểm dữ liệu (rỗng, quá dài, `clientMessageId` sai dạng) là 400 như mọi API.
+Lỗi kiểm dữ liệu (rỗng, quá dài, `clientMessageId` sai dạng, `q` dưới 2 ký tự) là 400 như mọi API.

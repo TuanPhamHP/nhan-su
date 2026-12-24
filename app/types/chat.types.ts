@@ -1,5 +1,5 @@
 /**
- * Module Nhắn tin lô 1A (`docs/backend/bridges/chat.md`). Mỗi kiểu khớp đúng response của BE.
+ * Module Nhắn tin lô 1A, 1B (`docs/backend/bridges/chat.md`). Mỗi kiểu khớp đúng response của BE.
  */
 
 export type ChatConversationType = 'DIRECT' | 'GROUP';
@@ -97,7 +97,64 @@ export interface ChatSystemInfo {
 	event: string;
 	actorId?: number | null;
 	actorName?: string | null;
+	targetNames?: string[] | null;
 	title?: string | null;
+}
+
+/** `IMAGE` hiện ảnh thu nhỏ; `FILE` hiện dòng tên, dung lượng (lô 1B). */
+export type ChatAttachmentKind = 'IMAGE' | 'FILE';
+
+/** File gắn vào một tin (bridge mục 2.5, 2.8). */
+export interface ChatAttachment {
+	id: number;
+	kind: ChatAttachmentKind;
+	fileName: string;
+	mimeType: string;
+	size: number;
+	/** Có ở ảnh: giữ chỗ đúng tỉ lệ trước khi ảnh tải xong. */
+	width: number | null;
+	height: number | null;
+	/** Link ảnh thu nhỏ đã ký, sống 1 giờ. Payload socket luôn `null`: gọi `GET /attachments/urls`. */
+	thumbnailUrl: string | null;
+}
+
+/** `POST /conversations/:id/attachments` trả mảng này; gửi tin bằng `attachmentIds`. */
+export interface ChatUploadedAttachment extends ChatAttachment {
+	conversationId: number;
+	createdAt: string;
+}
+
+/** Một dòng kho ảnh, file của cuộc (`GET /conversations/:id/attachments`). */
+export interface ChatGalleryItem extends ChatAttachment {
+	messageId: number;
+	/** Mở tới tin bằng `aroundSeq`. */
+	seq: number;
+	senderName: string | null;
+	createdAt: string;
+}
+
+export interface ChatGalleryPage {
+	data: ChatGalleryItem[];
+	nextCursor: string | null;
+}
+
+/** Khung trích của tin trả lời. `unavailable` thì `senderName`, `preview` null: hiện "Tin nhắn không còn". */
+export interface ChatReplyTo {
+	id: number;
+	seq: number;
+	senderName: string | null;
+	preview: string | null;
+	unavailable: boolean;
+}
+
+/** 5 khoá cảm xúc của bảng tin. */
+export type ChatReactionKey = 'heart' | 'thumbsup' | 'haha' | 'sad' | 'wow';
+
+/** `employeeIds` theo thứ tự thả; "của mình" là khi có id của mình trong đó. */
+export interface ChatReaction {
+	key: ChatReactionKey;
+	count: number;
+	employeeIds: number[];
 }
 
 /** Một tin, theo `seq` tăng dần. */
@@ -113,6 +170,14 @@ export interface ChatMessage {
 	mentionIds: number[];
 	preview: string;
 	system: ChatSystemInfo | null;
+	/** Lô 1B: tin trả lời tin nào. */
+	replyTo?: ChatReplyTo | null;
+	/** Lô 1B: ảnh, file. Rỗng ở tin thu hồi. */
+	attachments?: ChatAttachment[];
+	/** Lô 1B: cảm xúc. Rỗng ở tin thu hồi. */
+	reactions?: ChatReaction[];
+	/** Mã máy gửi sinh khi gửi; `null` ở tin hệ thống. Thay tin tạm theo mã này. */
+	clientMessageId?: string | null;
 	sentVia: string;
 	editedAt: string | null;
 	recalled: boolean;
@@ -127,11 +192,13 @@ export interface ChatMessage {
  * `clientMessageId` sinh TRƯỚC khi gửi; gửi lại sau lỗi mạng dùng đúng mã đó nên máy chủ không bao giờ ra hai tin.
  */
 export interface ChatMessageView extends ChatMessage {
-	clientMessageId?: string;
 	/** `sending` đang gửi, `failed` gửi lỗi (bấm gửi lại). Không có là tin đã lên máy chủ. */
 	localState?: 'sending' | 'failed';
 	/** Câu lỗi của lần gửi hỏng, hiện dưới bong bóng. */
 	localError?: string;
+	/** Tin tạm: id file đã tải lên và id tin được trả lời, để gửi lại đúng như lần đầu. */
+	localAttachmentIds?: number[];
+	localReplyToId?: number | null;
 }
 
 export interface ChatMessagesQuery {
@@ -143,7 +210,42 @@ export interface ChatMessagesQuery {
 
 export interface SendChatMessageBody {
 	clientMessageId: string;
-	body: string;
+	/** Không bắt buộc khi có `attachmentIds` (lô 1B). */
+	body?: string;
+	attachmentIds?: number[];
+	replyToId?: number;
+}
+
+/** Người gợi ý khi gõ `@` (`GET /conversations/:id/mentionable`): đang làm, trừ mình, tối đa 20. */
+export interface ChatMentionCandidate {
+	id: number;
+	fullName: string;
+	avatarUrl: string | null;
+}
+
+/** Tắt thông báo: 1 giờ, 8 giờ, đến khi bật lại; `null` là bật lại. */
+export type ChatMuteOption = '1h' | '8h' | 'forever';
+
+export interface ChatSettingsBody {
+	mute?: ChatMuteOption | null;
+	pinned?: boolean;
+}
+
+export interface ChatSettingsResult {
+	mutedUntil: string | null;
+	pinnedAt: string | null;
+}
+
+export interface ChatAttachmentUrls {
+	/** Theo id file; file không được xem hoặc không có ảnh thu nhỏ thì không có ở đây. */
+	urls: Record<string, string>;
+	expiresIn: number;
+}
+
+export interface AddChatMembersBody {
+	employeeIds: number[];
+	/** Chỉ trưởng, phó nhóm gửi được; thành viên thường thêm thì người mới chỉ thấy từ lúc vào. */
+	showHistory?: boolean;
 }
 
 export interface CreateChatGroupBody {
@@ -164,6 +266,17 @@ export interface ChatMessageCreatedEvent {
 }
 
 export interface ChatConversationUpdatedEvent {
+	conversationId: number;
+}
+
+/** Lô 1B: sửa, thu hồi, cảm xúc, ghim. Ảnh chưa có link. */
+export interface ChatMessageUpdatedEvent {
+	conversationId: number;
+	message: ChatMessage;
+}
+
+/** Lô 1B: mình bị mời ra hoặc vừa rời nhóm. */
+export interface ChatConversationRemovedEvent {
 	conversationId: number;
 }
 
