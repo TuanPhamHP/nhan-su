@@ -224,7 +224,7 @@ Trả danh sách nhân viên ACTIVE nhóm theo phòng ban, sắp xếp theo tên
           "employeeCode": "EMP002",
           "fullName": "Trần Thị Bình",
           "phone": "0909111222",
-          "avatarUrl": "https://bucket.s3.../avatar.jpg",
+          "avatarUrl": "https://api.example.com/v1/files/tenants/cty-a/avatars/2/<uuid>.jpg?exp=1766570400&sig=…",
           "role": "MANAGER",
           "position": "Engineering Manager",
           "isManager": true
@@ -236,7 +236,10 @@ Trả danh sách nhân viên ACTIVE nhóm theo phòng ban, sắp xếp theo tên
 ```
 
 > **Lưu ý:** `position` trong directory là **chuỗi tên** (không phải object `{ id, name }`).  
-> Nhân viên chưa thuộc phòng ban nào được nhóm vào `departmentId: 0, departmentName: "Chưa phân phòng ban"`.
+> Nhân viên chưa thuộc phòng ban nào được nhóm vào `departmentId: 0, departmentName: "Chưa phân phòng ban"`.  
+> `avatarUrl` là link đã ký, hết hạn sau 1 giờ (từ 24/12/2026; trước đó endpoint trả URL gốc không mở được). Không có ảnh,
+> hoặc ảnh không ký được, thì `null`: hiện ảnh chữ cái đầu. Màn danh bạ mở lâu quá 1 giờ thì tải lại danh bạ để lấy link mới,
+> đừng lưu link vào bộ nhớ đệm dài hạn.
 
 ---
 
