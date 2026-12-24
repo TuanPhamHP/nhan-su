@@ -4,6 +4,7 @@
 	import type { PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
 	import { useChatStore, type ChatListFilter } from '~/stores/chat';
 	import { useDirectoryStore } from '~/stores/directory';
+	import type { ChatSettingsBody } from '~/types/chat.types';
 
 	/**
 	 * Màn Nhắn tin (UI-01, `docs/backend/bridges/chat.md`): danh sách cuộc bên trái, cuộc đang mở bên phải
@@ -61,6 +62,17 @@
 	function select(id: number): void {
 		if (id === openId.value) return;
 		void router.push(`/nhan-tin/${id}`);
+	}
+
+	/** Ghim, tắt thông báo từ menu của một dòng (lô 1B). */
+	async function onSettings(id: number, body: ChatSettingsBody): Promise<void> {
+		try {
+			await store.updateSettings(id, body);
+			if ('pinned' in body) toast.success(body.pinned ? 'Đã ghim cuộc trò chuyện lên đầu danh sách.' : 'Đã bỏ ghim cuộc trò chuyện.');
+			else toast.success(body.mute ? 'Đã tắt thông báo.' : 'Đã bật lại thông báo.');
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Chưa đổi được cài đặt.');
+		}
 	}
 
 	// ─── Mở cuộc mới ──────────────────────────────────────────────────────────
@@ -139,6 +151,7 @@
 				@load-more="onLoadMore"
 				@new-direct="openDialog('direct')"
 				@new-group="openDialog('group')"
+				@settings="onSettings"
 			/>
 
 			<div :class="['min-w-0 flex-1 md:flex', openId ? 'flex' : 'hidden']">

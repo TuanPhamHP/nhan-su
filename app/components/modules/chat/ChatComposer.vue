@@ -5,6 +5,10 @@
 	 * Enter gửi, Shift+Enter xuống dòng, ô tự cao theo chữ tới 160px. Đang gõ dở bằng bộ gõ (IME) thì Enter chỉ chốt chữ,
 	 * không gửi. Nút gửi nằm trong slot `trailing` để nơi dùng thay bằng nút khác (trợ lý đổi thành nút Dừng khi đang trả
 	 * lời); slot `footer` cho dòng chữ nhỏ dưới ô.
+	 *
+	 * Màn Nhắn tin lô 1B dùng thêm: slot `header` (thanh trả lời, sửa tin, file đính kèm phía trên ô), slot `leading` (nút
+	 * đính kèm), sự kiện `keydown` (chạy trước Enter: ô gợi ý nhắc tên `preventDefault` để Enter chọn người thay vì gửi),
+	 * `paste`, `caret` (vị trí con trỏ). Khung Trợ lý không dùng chúng nên giữ nguyên giao diện.
 	 */
 	const props = withDefaults(
 		defineProps<{
@@ -25,6 +29,11 @@
 		send: [];
 		/** Khung chat lắng nghe để kéo xuống đáy. */
 		focus: [];
+		/** Mọi phím, phát TRƯỚC khi xử lý Enter; nơi dùng `preventDefault()` thì Enter không gửi. */
+		keydown: [event: KeyboardEvent];
+		paste: [event: ClipboardEvent];
+		/** Vị trí con trỏ sau khi gõ, bấm hay di chuyển trong ô. */
+		caret: [position: number];
 	}>();
 
 	const MAX_HEIGHT = 160;
@@ -38,11 +47,19 @@
 		node.style.height = `${Math.min(node.scrollHeight, MAX_HEIGHT)}px`;
 	}
 
-	function onInput(e: Event): void {
-		emit('update:modelValue', (e.target as HTMLTextAreaElement).value);
+	function emitCaret(): void {
+		const node = field.value;
+		if (node) emit('caret', node.selectionStart ?? node.value.length);
 	}
 
-	function onEnter(e: KeyboardEvent): void {
+	function onInput(e: Event): void {
+		emit('update:modelValue', (e.target as HTMLTextAreaElement).value);
+		emitCaret();
+	}
+
+	function onKeydown(e: KeyboardEvent): void {
+		emit('keydown', e);
+		if (e.key !== 'Enter' || e.defaultPrevented) return;
 		if (e.shiftKey || e.isComposing) return; // Shift+Enter xuống dòng; Enter của bộ gõ chỉ chốt chữ
 		e.preventDefault();
 		emit('send');
@@ -53,7 +70,18 @@
 		field.value?.focus();
 	}
 
-	defineExpose({ focus });
+	/** Đặt con trỏ tại `position` (sau khi chèn tên được nhắc). */
+	function setCaret(position: number): void {
+		void nextTick(() => {
+			const node = field.value;
+			if (!node) return;
+			node.focus();
+			node.setSelectionRange(position, position);
+			emitCaret();
+		});
+	}
+
+	defineExpose({ focus, setCaret });
 
 	onMounted(autoGrow);
 
@@ -66,9 +94,11 @@
 
 <template>
 	<div class="border-t border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
+		<slot name="header" />
 		<div
 			class="flex items-end gap-2 rounded-2xl border border-gray-300 bg-gray-50 p-2 pl-3 transition focus-within:border-[var(--color-accent)] focus-within:bg-white focus-within:shadow-sm dark:border-gray-600 dark:bg-gray-900 dark:focus-within:bg-gray-900"
 		>
+			<slot name="leading" />
 			<!--
 				`text-base` (16px) trên mobile, `sm:text-sm` từ 640px trở lên.
 
@@ -86,7 +116,10 @@
 				:disabled="disabled"
 				class="max-h-40 min-h-[26px] flex-1 resize-none border-0 bg-transparent py-1.5 text-base text-gray-800 placeholder-gray-400 focus:ring-0 focus:outline-none sm:text-sm dark:text-gray-100 dark:placeholder-gray-500"
 				@input="onInput"
-				@keydown.enter="onEnter"
+				@keydown="onKeydown"
+				@keyup="emitCaret"
+				@click="emitCaret"
+				@paste="emit('paste', $event)"
 				@focus="emit('focus')"
 			/>
 
