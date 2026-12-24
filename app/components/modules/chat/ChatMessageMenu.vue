@@ -6,11 +6,11 @@
 	import { CHAT_REACTION_KEYS } from '~/utils/chat.utils';
 
 	/**
-	 * Menu của một tin (lô 1B): hàng 5 cảm xúc của bảng tin, rồi Trả lời, Sao chép, Sửa, Thu hồi, Ghim hay Bỏ ghim tuỳ quyền
-	 * (`messageActions`). Máy tính: hộp nhỏ cạnh tin. Màn hẹp: tấm trượt từ đáy lên, bấm nền tối để đóng. Khung cuộc chỉ vẽ một
+	 * Menu của một tin (lô 1B): hàng 5 cảm xúc của bảng tin, rồi Trả lời, Giao việc từ tin này (lô 1C), Sao chép, Sửa, Thu hồi,
+	 * Ghim hay Bỏ ghim tuỳ quyền (`messageActions`, `canAssignFromMessage`). Máy tính: hộp nhỏ cạnh tin. Màn hẹp: tấm trượt từ đáy lên, bấm nền tối để đóng. Khung cuộc chỉ vẽ một
 	 * menu cho cả khung.
 	 */
-	export type ChatMessageAction = 'reply' | 'copy' | 'edit' | 'recall' | 'pin' | 'unpin';
+	export type ChatMessageAction = 'reply' | 'assign' | 'copy' | 'edit' | 'recall' | 'pin' | 'unpin';
 
 	const props = defineProps<{
 		anchor: DOMRect;
@@ -20,6 +20,8 @@
 		myReaction: ChatReactionKey | null;
 		/** Màn hẹp: tấm trượt từ đáy. */
 		sheet: boolean;
+		/** Lô 1C: mục "Giao việc từ tin này" (công ty có module Công việc, tin chữ, cuộc còn ghi được). */
+		canAssign?: boolean;
 	}>();
 
 	const emit = defineEmits<{
@@ -36,6 +38,7 @@
 		const a = props.actions;
 		const list: { action: ChatMessageAction; label: string; icon: string; danger?: boolean }[] = [];
 		if (a.reply) list.push({ action: 'reply', label: 'Trả lời', icon: 'heroicons:arrow-uturn-left' });
+		if (props.canAssign) list.push({ action: 'assign', label: 'Giao việc từ tin này', icon: 'heroicons:clipboard-document-check' });
 		if (a.copy) list.push({ action: 'copy', label: 'Sao chép', icon: 'heroicons:document-duplicate' });
 		if (a.pin) list.push({ action: 'pin', label: 'Ghim', icon: 'mdi:pin-outline' });
 		if (a.unpin) list.push({ action: 'unpin', label: 'Bỏ ghim', icon: 'mdi:pin-off-outline' });

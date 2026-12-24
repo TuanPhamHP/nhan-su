@@ -1,6 +1,7 @@
 /**
- * Module Nhắn tin lô 1A, 1B (`docs/backend/bridges/chat.md`). Mỗi kiểu khớp đúng response của BE.
+ * Module Nhắn tin lô 1A, 1B, 1C (`docs/backend/bridges/chat.md`). Mỗi kiểu khớp đúng response của BE.
  */
+import type { TaskStatus } from '~/types/tasks.types';
 
 export type ChatConversationType = 'DIRECT' | 'GROUP';
 
@@ -10,7 +11,7 @@ export type ChatParticipantRole = 'OWNER' | 'DEPUTY' | 'MEMBER';
 /** `DISSOLVED`: nhóm đã giải tán (lô 1B). `OTHER_INACTIVE`: người kia trong trò chuyện riêng đã nghỉ việc. */
 export type ChatReadOnlyReason = 'DISSOLVED' | 'OTHER_INACTIVE';
 
-/** `TASK`, `ASSISTANT` có ở lô 1C, đợt 3; web lô 1A hiện chúng như tin chữ bằng `preview`. */
+/** `TASK` (lô 1C) hiện thẻ việc từ trường `task`; `ASSISTANT` có ở đợt 3, web hiện như tin chữ bằng `preview`. */
 export type ChatMessageKind = 'TEXT' | 'SYSTEM' | 'TASK' | 'ASSISTANT';
 
 export type ChatEmployeeStatus = 'ACTIVE' | 'INACTIVE' | string;
@@ -157,6 +158,24 @@ export interface ChatReaction {
 	employeeIds: number[];
 }
 
+/**
+ * Thẻ việc của tin `TASK` (lô 1C, bridge mục 2.11): trạng thái mới nhất của việc ở module Công việc, máy chủ phát
+ * `message.updated` mỗi khi việc đổi. Việc đã bị xoá thì `deleted` true, chỉ còn `code`, `title` (các trường khác null).
+ */
+export interface ChatTaskCard {
+	id: number;
+	code: string;
+	title: string;
+	/** Nhóm trạng thái (`TODO`, `IN_PROGRESS`, `IN_REVIEW`, `DONE`, `CANCELLED`), tô màu theo nhóm; null khi việc đã bị xoá. */
+	status: TaskStatus | null;
+	/** Tên trạng thái theo quy trình của dự án ("Đang làm"); null khi việc đã bị xoá hoặc chưa có quy trình. */
+	statusName: string | null;
+	assignee: { id: number; fullName: string } | null;
+	/** `YYYY-MM-DD` theo lịch Việt Nam. */
+	dueDate: string | null;
+	deleted: boolean;
+}
+
 /** Một tin, theo `seq` tăng dần. */
 export interface ChatMessage {
 	id: number;
@@ -176,6 +195,8 @@ export interface ChatMessage {
 	attachments?: ChatAttachment[];
 	/** Lô 1B: cảm xúc. Rỗng ở tin thu hồi. */
 	reactions?: ChatReaction[];
+	/** Lô 1C: thẻ việc của tin `TASK`, null với loại tin khác. */
+	task?: ChatTaskCard | null;
 	/** Mã máy gửi sinh khi gửi; `null` ở tin hệ thống. Thay tin tạm theo mã này. */
 	clientMessageId?: string | null;
 	sentVia: string;
@@ -214,6 +235,33 @@ export interface SendChatMessageBody {
 	body?: string;
 	attachmentIds?: number[];
 	replyToId?: number;
+}
+
+/**
+ * Giao việc trong cuộc (`POST /conversations/:id/tasks`, lô 1C). `clientMessageId` sinh trước khi gửi và giữ nguyên khi
+ * gửi lại: máy chủ trả lại đúng thẻ cũ (200), không tạo việc thứ hai.
+ */
+export interface CreateChatTaskBody {
+	clientMessageId: string;
+	/** Tối đa 300 ký tự. */
+	title: string;
+	/** Người làm: đồng nghiệp đang làm, có thể ngoài cuộc. */
+	assigneeId: number;
+	/** `YYYY-MM-DD`. */
+	dueDate?: string;
+	/** Trống là việc lẻ (`CV-n`). */
+	projectId?: number;
+	/** Chữ thuần, tối đa 2000 ký tự. */
+	description?: string;
+	/** Giao việc từ tin này (F-18): thẻ trả lời tin đó. */
+	sourceMessageId?: number;
+}
+
+/** Xem trước, kết quả xoá tin của người đã nghỉ (`chat:erase`, lô 1C). Không bao giờ có nội dung tin. */
+export interface ChatEraseCounts {
+	messageCount: number;
+	attachmentCount: number;
+	conversationCount: number;
 }
 
 /** Người gợi ý khi gõ `@` (`GET /conversations/:id/mentionable`): đang làm, trừ mình, tối đa 20. */
