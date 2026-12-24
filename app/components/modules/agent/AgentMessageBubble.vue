@@ -23,6 +23,13 @@
 		 * phép dài hơn hai màn hình và người dùng phải cuộn mới thấy nút xác nhận.
 		 */
 		compact?: boolean;
+		/**
+		 * Tin này được hiện hàng nút gợi ý. Nơi gọi chỉ bật cho tin trả lời MỚI NHẤT: nút ở tin cũ vẫn
+		 * gửi được nhưng dễ làm người dùng tạo trùng phiếu cho một ngày đã xử lý.
+		 */
+		showSuggestions?: boolean;
+		/** Đang có một câu đang trả lời: khoá mọi nút để một lần bấm không thành hai form. */
+		suggestionsDisabled?: boolean;
 	}>();
 
 	const emit = defineEmits<{
@@ -31,6 +38,8 @@
 		rate: [messageId: number, rating: AgentFeedbackRating, comment?: string];
 		/** Người dùng vừa bấm một đường dẫn trong câu trả lời và app đang chuyển trang. */
 		navigate: [path: string];
+		/** Người dùng bấm nút gợi ý: nơi gọi gửi `message` nguyên văn qua `useAgentChat.send`. */
+		suggest: [message: string];
 	}>();
 
 	const toast = useToast();
@@ -63,6 +72,16 @@
 	 */
 	/** Thẻ "đã tra gì" dưới câu trả lời: chữ tiếng Việt, gộp trùng; không hiện tên tool thô. */
 	const toolChips = computed(() => [...new Set((props.message.toolsCalled ?? []).map(agentToolChipLabel))]);
+
+	/** Hàng nút gợi ý: chỉ ở tin trả lời, không ở chế độ chỉ xem, và chỉ khi nơi gọi cho phép. */
+	const suggestionButtons = computed(() =>
+		!isUser.value && !props.readOnly && props.showSuggestions ? (props.message.suggestions ?? []) : [],
+	);
+
+	function onSuggest(message: string): void {
+		if (props.suggestionsDisabled) return;
+		emit('suggest', message);
+	}
 
 	const html = computed(() => {
 		if (isUser.value || props.message.streaming || props.message.error) return null;
@@ -240,6 +259,33 @@
 				links
 				:cards="narrow"
 			/>
+
+			<!--
+				Nút gợi ý: dưới bảng, trước form. `label` đi qua nội suy chữ, KHÔNG v-html. Tràn thì xuống
+				dòng (flex-wrap) chứ không cuộn ngang; chữ dài thì gãy trong nút thay vì đẩy rộng khung.
+			-->
+			<div
+				v-if="suggestionButtons.length"
+				class="flex w-full min-w-0 flex-wrap gap-1.5"
+				role="group"
+				aria-label="Gợi ý câu hỏi tiếp theo"
+			>
+				<button
+					v-for="s in suggestionButtons"
+					:key="s.message"
+					type="button"
+					:disabled="suggestionsDisabled"
+					:title="suggestionsDisabled ? 'Đợi trợ lý trả lời xong' : s.message"
+					:class="[
+						'inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--color-accent)]/30 bg-[var(--color-accent)]/10 text-left font-medium break-words text-[var(--color-accent)] transition hover:bg-[var(--color-accent)]/20 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-[var(--color-accent)]/10',
+						compact ? 'px-2.5 py-1 text-[12px]' : 'px-3 py-1.5 text-[13px]',
+					]"
+					@click="onSuggest(s.message)"
+				>
+					<Icon name="heroicons:chat-bubble-left-ellipsis" :class="['shrink-0', compact ? 'h-3.5 w-3.5' : 'h-4 w-4']" />
+					<span class="min-w-0">{{ s.label }}</span>
+				</button>
+			</div>
 
 			<AgentActionForm
 				v-if="message.pending && !readOnly"
