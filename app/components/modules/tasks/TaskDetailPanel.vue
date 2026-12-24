@@ -44,10 +44,13 @@
 	onMounted(() => window.addEventListener('keydown', onKey));
 	onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
-	/** Sang trang đầy đủ là một bước mới: Quay lại từ đó về đúng danh sách kèm khung. */
+	/** Sang trang đầy đủ là một bước mới: Quay lại từ đó về đúng danh sách kèm khung. Thẻ Hoạt động đang xem đi theo. */
+	const route = useRoute();
 	function openFull() {
 		const code = panel.code.value;
-		if (code) navigateTo(`/cong-viec/${encodeURIComponent(code)}`);
+		if (!code) return;
+		const activity = route.query.activity;
+		navigateTo({ path: `/cong-viec/${encodeURIComponent(code)}`, query: activity ? { activity } : {} });
 	}
 </script>
 

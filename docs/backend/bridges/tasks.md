@@ -7,7 +7,8 @@ J-02, J-03 và kênh thời gian thực `/tasks`. **Lô 2** (mục 12 trở đi)
 thuộc và biểu đồ tiến độ, lịch, báo cáo tiến độ và xuất Excel, cảnh báo nghỉ việc, dự án mẫu. KPI (lô 3) ở
 `docs/bridges/kpi.md`. **Sửa sau thử nghiệm người dùng 27/11/2026** (mục 23 trở đi): rút lại báo xong, phiếu xin dời hạn,
 đặt hạn lần đầu không cần lý do, trưởng phòng xem dự án có người phòng mình, tóm tắt Việc của phòng, thông báo mới, mã dự
-án có chữ số, báo cáo tách việc chưa có hạn.
+án có chữ số, báo cáo tách việc chưa có hạn. **Danh sách dạng cây** (23/12/2026, mục 36): `tree=true` cho trang một dự án, lọc
+giai đoạn, đợt gồm việc con.
 
 Mọi response bọc `{ success, data }` (danh sách thêm `meta { page, limit, total, totalPages }`), lỗi là
 `{ success: false, error: { code, message, details? } }` như các module khác. `message` là câu tiếng Việt đời thường, hiện
@@ -175,7 +176,7 @@ Giao diện **không tự tính** các luật này: dùng `allowedActions`, `col
 
 | Method | Path | Body / query | Trả |
 |---|---|---|---|
-| GET | `/v1/tasks` | Mục 3.1 | `TaskListItemDto[]` + `meta` |
+| GET | `/v1/tasks` | Mục 3.1 | `TaskListItemDto[]` + `meta`; `tree=true` (một dự án) thì `TaskTreeItemDto[]`, mục 36 |
 | GET | `/v1/tasks/board` | Như danh sách, thêm `includeCancelled=true` | `{ columns: [{ status, label, total, tasks[] }] }` |
 | GET | `/v1/tasks/scope` | | `{ seesAllTasks, managedDepartments: [{ id, name }] }`: phạm vi người gọi. Hiện mục Việc của phòng khi `managedDepartments` khác rỗng hoặc `seesAllTasks` (khi đó cho chọn phòng) |
 | GET | `/v1/tasks/:code` | `:code` là số hiệu (`HQ-12`, không phân biệt hoa thường) hoặc id số | `TaskDetailDto` |
@@ -210,11 +211,17 @@ khung chi tiết). Form tạo việc và việc định kỳ nhập từng mục
 | `assigneeIds`, `assignerIds` | Danh sách id cách nhau dấu phẩy: `assigneeIds=6,7` |
 | `status`, `priority` | Danh sách mã cách nhau dấu phẩy: `status=TODO,IN_PROGRESS` |
 | `points` | Lọc điểm khối lượng kiểu JQL, mục 3.1a: `points=>=3`, `points=>=2,<=5` |
-| `due` | `overdue` (chưa báo xong và hạn đã qua) · `today` · `this_week` · `next_week` (tuần bắt đầu thứ Hai) · `range` với `dueFrom`, `dueTo` |
-| `topLevel=true` | Bỏ việc con. `parentId=` chỉ việc con của một việc |
+| `due` | `overdue` (chưa báo xong và hạn đã qua) · `today` · `this_week` · `next_week` (tuần bắt đầu thứ Hai) · `range` với `dueFrom`, `dueTo`. Từ 23/12/2026 nhận nhiều giá trị cách nhau dấu phẩy, khớp một trong số đó (`due=overdue,today`); `range` đứng riêng (mục 38) |
+| `groupId`, `groupIds` | Giai đoạn: một id (`groupId`, cũ) hoặc nhiều id cách nhau dấu phẩy (`groupIds=4,7`, từ 23/12/2026, tối đa 50), gửi cả hai thì gộp; khớp một trong số đó (mục 38) |
+| `sprintId`, `sprintIds`, `backlog` | Đợt: một id (`sprintId`) hoặc nhiều (`sprintIds=2,5`, tối đa 50); `backlog=true` việc chờ xếp. Gửi đợt kèm `backlog=true` thì là đợt đã chọn **hoặc** việc chờ xếp (mục 38) |
+| `topLevel=true` | Bỏ việc con. `parentId=` chỉ việc con của một việc (mở việc con ở danh sách dạng cây, mục 36.3) |
 | `q` | Tìm không dấu theo tiêu đề (`unaccent`), hoặc theo số hiệu (`hq-12`) |
 | `sort` | `dueDate` (mặc định) · `-dueDate` · `priority` · `-priority` (Gấp trước) · `createdAt` · `-createdAt` · `updatedAt` · `-updatedAt` · `code` · `board` (thứ tự bảng việc). Xếp theo hạn (`dueDate`, `-dueDate`, và hạn là khoá phụ của `priority`) thì việc không hạn **luôn ở cuối**, cả tăng lẫn giảm |
-| `page`, `limit` | Mặc định 1, 20; tối đa 100 |
+| `page`, `limit` | Mặc định 1, 20; tối đa 100. Kèm `parentId` thì tối đa 500 (từ 23/12/2026), quá thì 400 `BAD_REQUEST` |
+| `tree=true` | Chỉ `GET /tasks`, chỉ khi xem **một dự án** (cần `projectId`): danh sách dạng cây, mục 36 |
+
+Từ 23/12/2026, `groupId`, `sprintId` gồm cả **việc con của việc thuộc giai đoạn, đợt đó** (việc con không có giai đoạn, đợt riêng
+mà đi theo việc cha), ở `GET /tasks`, `/tasks/board`, `/tasks/timeline`, `/tasks/calendar` (mục 36.2).
 
 Bảng việc: bốn cột `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `DONE` (thêm `CANCELLED` khi `includeCancelled=true`), mỗi cột tối đa
 50 thẻ xếp theo `boardOrder`, `total` là tổng thật của cột. Cột Hoàn thành chỉ việc nghiệm thu hoặc đóng trong 14 ngày gần
@@ -393,8 +400,8 @@ khác ngày thì ghi là từ chối kèm ghi chú). Chưa có API bỏ hạn.
 - Bình luận đã xoá vẫn trả trong hoạt động với `deleted: true`, `body: null`, không có file, để giao diện hiện "Bình luận đã
   xoá". Chỉ người viết sửa, xoá (`canEdit`).
 - File: PDF, ảnh JPG/PNG/GIF/WebP, Word, Excel, PowerPoint, ZIP; tối đa **20 MB** mỗi file, 50 file mỗi việc. Kiểm loại bằng
-  chữ ký file, file `.exe` đổi đuôi `.pdf` → 400 `TASK_FILE_TYPE` (T-07). Quá cỡ → 400 `TASK_FILE_TOO_LARGE` hoặc 413 từ
-  bước nhận file. Tên file giữ dấu tiếng Việt.
+  chữ ký file, file `.exe` đổi đuôi `.pdf` → 400 `TASK_FILE_TYPE` (T-07). Quá cỡ → 413 `FILE_TOO_LARGE`, `details.maxBytes` =
+  20971520 (từ 15/12/2026; trước đó 413 `UNKNOWN_ERROR`, mã `TASK_FILE_TOO_LARGE` không còn trả). Tên file giữ dấu tiếng Việt.
 - Gắn file vào bình luận: tải từng file lên trước (`POST …/attachments`), rồi gửi `attachmentIds` trong bình luận. Chỉ gắn
   được file chính mình tải lên, chưa gắn bình luận nào → không thì 400 `TASK_ATTACHMENT_INVALID`.
 - Đường dẫn file **không** có trong response; bấm file thì gọi `…/url` để lấy link ký 1 giờ. Gỡ file: người tải lên, người
@@ -427,7 +434,8 @@ Loại sự kiện (`type`, có `typeLabel`): `CREATED`, `STATUS_CHANGED` (start
 (`payload.qualityScore`, `payload.onBehalfOf` khi nghiệm thu thay), `RETURNED`, `REOPENED`, `CANCELLED` (`payload.byParent`
 khi huỷ theo việc cha), `ASSIGNEE_CHANGED`, `REVIEWER_CHANGED` (`payload.from`, `to` là id), `DUE_CHANGED` (`from`, `to`,
 `reason`), `FIELD_CHANGED` (`payload.changes { field: { from, to } }`, mô tả chỉ ghi là có đổi), `ATTACHMENT_ADDED`,
-`ATTACHMENT_REMOVED`.
+`ATTACHMENT_REMOVED`. `CREATED` của việc nhập từ Jira có `payload.source: "jira"`, `jiraKey` và (từ 23/12/2026) `payload.jira`
+(mục 37.2).
 
 ---
 
@@ -552,7 +560,7 @@ Từ 27/11/2026 thêm `taskDueRequests`: số phiếu xin dời hạn đang ch�
 | `TASK_COMMENT_NOT_FOUND` | 404 | |
 | `TASK_ATTACHMENT_INVALID` | 400 | `attachmentIds` không hợp lệ |
 | `TASK_ATTACHMENT_NOT_FOUND` | 404 | |
-| `TASK_FILE_REQUIRED`, `TASK_FILE_TOO_LARGE`, `TASK_FILE_TYPE`, `TASK_FILE_LIMIT` | 400 | File; `TASK_FILE_LIMIT` tính chung file và link |
+| `TASK_FILE_REQUIRED`, `TASK_FILE_TYPE`, `TASK_FILE_LIMIT` | 400 | File; `TASK_FILE_LIMIT` tính chung file và link |
 | `TASK_LINK_INVALID` | 400 | Link không phải http, https, có tên đăng nhập, mật khẩu, hoặc không đọc được (09/12/2026) |
 | `TASK_CHECKLIST_NOT_FOUND` | 404 | |
 | `TASK_CHECKLIST_LIMIT` | 400 | Quá 100 mục |
@@ -693,13 +701,22 @@ kia thì `title: null`, `visible: false` (chỉ hiện số hiệu). `late` ở 
 - Lỗi: `TASK_GROUP_INVALID` (việc con, việc lẻ, nhóm dự án khác, nhóm đã cất), `TASK_SPRINT_INVALID` (việc con, việc lẻ, đợt
   dự án khác, đợt đã đóng), `TASK_SPRINT_DISABLED` (dự án chưa bật đợt).
 - `GET /tasks`, `/tasks/board`, `/tasks/timeline`, `/tasks/calendar` nhận thêm `groupId`, `sprintId`, `recurrenceId`,
-  `backlog=true` (việc chờ xếp: việc cấp trên chưa đóng, chưa vào đợt, của dự án bật đợt; dùng kèm `projectId`).
+  `backlog=true` (việc chờ xếp: việc cấp trên chưa đóng, chưa vào đợt, của dự án bật đợt; dùng kèm `projectId`). Từ 23/12/2026
+  `groupId`, `sprintId` gồm cả việc con của việc thuộc giai đoạn, đợt (mục 36.2); `backlog=true` vẫn chỉ việc cấp trên.
 
 ### 12.4 Dự án
 
 `TaskProjectDto` thêm `useSprints`, `isSample`, `wipLimits` (`{ TODO?, IN_PROGRESS?, IN_REVIEW? }` hoặc null).
 `PATCH /task-projects/:id` nhận thêm `useSprints` (tắt khi đang có đợt chạy → 409 `TASK_SPRINT_STATE_INVALID`) và `wipLimits`
 (số 1–999 mỗi cột, `null` để bỏ; chỉ để cảnh báo, server không chặn kéo thẻ).
+
+**Tạm dừng nhắc hạn (22/12/2026).** `TaskProjectDto` thêm `remindersPausedAt: string | null` (ISO, null là nhắc bình thường).
+`PATCH /task-projects/:id` nhận `remindersPaused: boolean`, chỉ quản lý dự án và ADMIN (thành viên thường 403
+`TASK_ACTION_NOT_ALLOWED`, người không thấy dự án 404). Bật lại khi đang bật thì giữ nguyên mốc cũ. Khi có cờ, cron 08:00 không
+nhắc việc của dự án (cả việc con): không báo đến hạn ngày mai, không báo quá hạn, không gom vào tin trưởng phòng, không nhắc
+nghiệm thu chậm. Hạn của việc giữ nguyên, danh sách vẫn hiện quá hạn như cũ. Dự án nhập từ Jira bật sẵn cờ này
+(`docs/templates/tasks/nhap-tu-jira.md` C-6). Web: công tắc "Tạm dừng nhắc hạn" ở cài đặt dự án, chỉ hiện cho người sửa được
+dự án, kèm câu "Đang tạm dừng nhắc hạn từ {ngày}" khi có cờ.
 
 ## 13. Nhóm việc (F-14) và đợt (F-12)
 
@@ -852,6 +869,8 @@ DIRECTOR (người khác 404).
 | `quality` Chất lượng | Trung bình điểm chất lượng của các việc ở ô `points` có chấm (`qualityCount` là số việc có chấm) |
 
 Các tỷ lệ `…Pct` chia cho `assigned - cancelled`, null khi mẫu số 0. Việc con và việc dự án mẫu không vào báo cáo.
+Báo cáo việc quá hạn (`/task-reports/overdue`, cả file Excel) thì gồm việc con như trước; từ 23/12/2026 lọc `groupId` ở đây gồm
+cả việc con quá hạn của việc thuộc giai đoạn (trước đó mất). Báo cáo tiến độ lọc `groupId` không đổi số vì chỉ đếm việc cấp trên.
 
 **Sửa sau thử nghiệm người dùng 01/12/2026:** báo cáo công việc đếm cả việc tự giao (trưởng phòng thấy báo cáo của phòng
 trống dù nhân viên có việc, vì cả phòng chỉ có việc tự giao). Phiếu KPI vẫn không đếm việc tự giao (BR-04): KPI và báo cáo
@@ -983,7 +1002,7 @@ nơi chặn quyền. Quy ước chung:
 | Tham số | Giá trị | Ghi chú |
 |---|---|---|
 | `task` | số hiệu việc (`HQ-1`, `CV-3`) | Có thì khung bên phải mở việc đó, trên mọi màn có danh sách việc. Mở khung là một bước Quay lại mới; đang mở mà chọn việc khác thì thay tại chỗ. X hoặc Esc: nếu khung do bấm mở thì lùi một bước, vào thẳng từ đường dẫn thì bỏ `task` tại chỗ |
-| `activity` | `all`, `history` | Thẻ Hoạt động trong khung và trang đầy đủ. Mặc định Bình luận. Đóng khung hay đổi việc thì bỏ |
+| `activity` | `all`, `history` | Thẻ Hoạt động trong khung và trang đầy đủ. Mặc định Bình luận. Đóng khung hay đổi việc thì bỏ. Tải lại trang hay gửi đường dẫn thì mở đúng thẻ (user chốt 23/12/2026 giữ tính năng này; web từng bỏ đọc tham số ở commit nhan-su 59989a2, làm lại) |
 
 Web gọi `GET /tasks/:idOrCode` với số hiệu đã `encodeURIComponent`. Người không xem được việc thấy câu "Bạn không xem được việc
 này" trong khung, danh sách của họ vẫn hiện bình thường. Trang đầy đủ `/cong-viec/<số hiệu>` (thông báo, nút Mở trang đầy đủ)
@@ -991,29 +1010,37 @@ nhận cùng `activity`; từ trang đầy đủ bấm Quay lại thì về đú
 
 ### 22.2 Theo màn
 
+**Bố cục từ 23/12/2026.** Thanh bên chỉ còn một mục **Công việc** (bỏ mục Dự án); bấm vào là mở **danh sách mọi dự án**
+người xem thấy (`/cong-viec/du-an`). Trang Công việc có hai thẻ trên cùng: **Dự án** (`/cong-viec/du-an`, kể cả trang một dự
+án) đứng trước, **Việc của tôi** (`/cong-viec`) đứng sau. Mở một dự án (`/cong-viec/du-an/<mã>`) thì việc của dự án nằm ngay trong trang dự án ở thẻ **Việc**, cạnh Giai đoạn, Đợt,
+Tổng quan, Thành viên, Cài đặt; không còn nhảy sang trang khác. Từ 23/12/2026 thẻ đầu và mặc định là **Giai đoạn**, thẻ Việc
+đứng thứ hai (mục 37.5). Trong thẻ Việc, ô chế độ xem ghi **Bảng và danh sách | Tiến độ | Lịch** (không
+lặp chữ "Việc" của thẻ). Web KHÔNG tự mở lại một dự án xem lần trước (user bỏ 23/12/2026: nhiều dự án
+thì không biết mình bị đưa vào đâu). Mọi đường dẫn cũ vẫn mở đúng chỗ.
+
 | Màn | Tham số (mặc định) |
 |---|---|
-| Việc của tôi `/cong-viec` | `tab` = `assigned` \| `watching` (Tôi làm); `mode` = `board` (Danh sách); `q`; `cancelled=1`; `task`, `activity` |
-| Danh sách dự án `/cong-viec/du-an` | `status` = `CLOSED` \| `all` (Đang chạy); `q` |
-| Dự án `/cong-viec/du-an/<mã>` | `tab` = `sprints` \| `overview` \| `members` \| `settings` (Việc; đổi thẻ thì bỏ `task`, `activity`); thanh lọc 22.3; `closed=1` (thẻ Việc chờ xếp và Đợt, mở danh sách đợt đã đóng); `task`, `activity` |
-| Việc của phòng `/cong-viec/phong` | `dept` (phòng đầu tiên người xem được chọn: phòng mình làm trưởng, hoặc mọi phòng nếu xem được mọi việc; id phòng ngoài danh sách đó bị bỏ qua); thanh lọc 22.3; `task`, `activity` |
+| Việc của tôi `/cong-viec` | `scope` = `assigned` \| `watching` \| `review` \| `dept` (Tôi làm; `dept` kèm `dept=<id>`); thanh lọc 22.3; `task`, `activity`. Đường dẫn cũ `scope=project&project=<mã>` chuyển sang `/cong-viec/du-an/<mã>` giữ thanh lọc; `tab=assigned\|watching` hiểu như `scope` |
+| Danh sách dự án `/cong-viec/du-an` (thẻ Dự án) | `status` = `ACTIVE` \| `ON_HOLD` \| `CLOSED` \| `OVERDUE` (tất cả); `category`; `manager`; `q` |
+| Dự án `/cong-viec/du-an/<mã>` | `tab` = `tasks` \| `sprints` \| `overview` \| `members` \| `settings` (Giai đoạn, từ 23/12/2026, mục 37.5; đổi thẻ thì bỏ `task`, `activity`); thẻ Việc nhận thanh lọc 22.3 (bấm một giai đoạn ở thẻ Giai đoạn thì sang thẻ Việc kèm `taskGroup`); thiếu `tab` mà có `task` hay tham số thanh lọc thì là thẻ Việc; `closed=1` (thẻ Việc chờ xếp và Đợt, mở danh sách đợt đã đóng); `task`, `activity`. `tab=phases` cũ hiểu như thẻ Giai đoạn |
+| Việc của phòng `/cong-viec/phong` | Chuyển sang `/cong-viec?scope=dept` (đường dẫn cũ) |
 | Việc định kỳ `/cong-viec/dinh-ky` | `status` = `paused` \| `all` (đang chạy); `id` (khung quy tắc); `task` (khung việc nằm trên khung quy tắc, Esc đóng khung việc trước) |
 | Báo cáo `/cong-viec/bao-cao` | `tab` = `overdue` (Tiến độ); `from`, `to` (`YYYY-MM-DD`, tháng này); `dept`; `project`; `task` |
 
-### 22.3 Thanh lọc dùng chung (dự án, Việc của phòng)
+### 22.3 Thanh lọc dùng chung (Việc của tôi, thẻ Việc của dự án)
 
 | Tham số | Giá trị (mặc định) |
 |---|---|
-| `mode` | `board`, `timeline`, `calendar` (Danh sách) |
+| `mode` | `board`, `timeline`, `calendar` (Danh sách). Thiếu trên đường dẫn thì web dùng kiểu Danh sách/Bảng việc người dùng chọn lần cuối (mục 38.3) |
 | `q` | từ khoá tiêu đề hoặc số hiệu |
-| `status` | một trạng thái hoặc `TODO,IN_PROGRESS,IN_REVIEW` (Chưa xong); trống là mọi trạng thái |
-| `due` | `overdue`, `today`, `this_week`, `next_week` |
-| `priority` | mã ưu tiên |
-| `assignee` | id người thực hiện |
-| `group` | `assignee`, `due`, `taskGroup`, `none` (theo trạng thái), chỉ ở Danh sách |
+| `status` | một hay nhiều nhóm trạng thái cách nhau dấu phẩy (`TODO,IN_PROGRESS,IN_REVIEW` là Chưa xong); trống là mọi trạng thái |
+| `due` | một hay nhiều trong `overdue`, `today`, `this_week`, `next_week`, cách nhau dấu phẩy |
+| `priority` | một hay nhiều mã ưu tiên, cách nhau dấu phẩy |
+| `assignee` | một hay nhiều id người thực hiện, cách nhau dấu phẩy |
+| `group` | `assignee`, `due`, `taskGroup`, `none` (theo trạng thái), chỉ ở Danh sách. Trang dự án từ 23/12/2026 mặc định `taskGroup` (theo giai đoạn) và danh sách ở dạng cây, `tree` không lên đường dẫn (mục 36.5) |
 | `cancelled` | `1` hiện việc đã huỷ (Bảng việc: cột Đã huỷ) |
-| `taskGroup` | id nhóm việc |
-| `sprint` | id đợt hoặc `backlog` |
+| `taskGroup` | một hay nhiều id giai đoạn, cách nhau dấu phẩy (gửi API là `groupIds`) |
+| `sprint` | một hay nhiều id đợt và/hoặc `backlog`, cách nhau dấu phẩy (gửi API là `sprintIds` và `backlog=true`) |
 | `scale` | Tiến độ: `week`, `month` (Ngày; thiếu thì lấy thang nhớ trong trình duyệt) |
 | `date` | Tiến độ: ngày neo `YYYY-MM-DD` (hôm nay) |
 | `byGroup` | Tiến độ: `0` tắt "Theo nhóm việc" (bật) |
@@ -1034,6 +1061,14 @@ Mobile không dùng các tham số này. Đường dẫn web gửi qua chat, n�
 6. F5 giữ khung ở Việc của tôi (Danh sách, Bảng việc), Việc của phòng, Lịch, Tiến độ, Việc chờ xếp và Đợt, Việc định kỳ, Báo cáo.
 7. Tiến độ: Tuần, lùi một kỳ, tắt Theo nhóm việc, F5 và gửi đường dẫn đều giữ; danh sách dự án lọc và tìm giữ; thẻ Lịch sử giữ.
 8. Màn 390 điểm ảnh: khung chiếm toàn màn, F5 giữ, Quay lại đóng.
+9. Bố cục gộp (23/12/2026): thanh bên chỉ còn mục Công việc, sáng ở mọi trang dự án và Việc của tôi; bấm Công việc luôn mở
+   danh sách mọi dự án, kể cả khi lần trước đang xem CMS; hai thẻ Dự án, Việc của tôi theo thứ tự đó.
+10. Mở dự án: thẻ Việc mặc định có Bảng, Danh sách, Tiến độ, Lịch, thanh lọc, Tạo việc, kéo thẻ; đổi sang Giai đoạn, Đợt,
+    Tổng quan, Thành viên, Cài đặt không rời trang; bấm một giai đoạn thì sang thẻ Việc đã lọc giai đoạn đó.
+11. Đường dẫn cũ `/cong-viec?scope=project&project=<mã>`, `/cong-viec/du-an/<mã>?tab=tasks`, link trong thông báo và của trợ lý
+    AI mở đúng trang mới; mở một việc rồi Quay lại về đúng thẻ và bộ lọc.
+12. Vai: nhân viên không thuộc dự án nào thấy thẻ Dự án rỗng có câu giải thích; thành viên thường không thấy Cài đặt; người
+    xem chỉ xem; module chỉ xem ẩn mọi nút ghi. Màn 390 điểm ảnh: thẻ cuộn ngang, không tràn.
 
 
 ---
@@ -1362,3 +1397,503 @@ Mobile chưa có màn Công việc. Khi làm: hiện `workflowStatus.name`, nút
    chọn, giới hạn thẻ theo cột.
 7. Việc của tôi: thẻ hiện tên trạng thái quy trình, kéo giữa năm cột nhóm.
 8. Tạo dự án chọn quy trình; màn Phân quyền có mã mới.
+
+## 35. Nhập từ Jira (22/12/2026)
+
+Phiếu và quyết định: `docs/templates/tasks/nhap-tu-jira.md` mục 8 "Giao diện nhập (J-7)". Bảng và route: `docs/modules/18-tasks.md`
+mục 22. Phần này là hợp đồng cho web (mobile không có màn này).
+
+### 35.1 Luồng
+
+1. ADMIN dán link project Jira Cloud, email và **mã API (API token)** của tài khoản Atlassian → `POST /v1/task-jira-imports`,
+   trả **202** ngay, lượt nhập ở `FETCHING`.
+2. Máy chủ kéo mọi issue chạy nền (tên project, danh sách trường, issue 100 một trang, bình luận còn thiếu). Web hỏi lại
+   `GET /v1/task-jira-imports/:id` **khoảng 2 giây một lần**, hiện thanh tiến độ `progress / total` (`total` có thể `null` lúc
+   đầu, khi đó hiện "đã đọc {progress} issue"). Xong thì `READY` kèm `summary` (bản đối chiếu); lỗi thì `FAILED` kèm `errorCode`,
+   `errorMessage`.
+3. Màn đối chiếu: ghép từng trạng thái Jira sang trạng thái HRM, ghép từng người Jira sang nhân viên, chọn quản lý dự án, đặt
+   tiền tố tiêu đề cho từng loại issue, công tắc tạm dừng nhắc hạn (mặc định bật), sửa tên dự án nếu muốn.
+
+Dự án tạo từ lượt nhập có `description` là HTML một đoạn (`<p>Nhập từ Jira project … </p>`); mô tả việc, bình luận cũng là HTML.
+Chỗ hiện mô tả dự án dạng chữ (ô ⓘ) thì bóc thẻ, chỗ hiện HTML thì lọc bằng DOMPurify như mô tả việc.
+4. Bấm xác nhận → `POST /v1/task-jira-imports/:id/confirm`, trả **202**, lượt nhập ở `IMPORTING`. Web hỏi lại 2 giây một lần
+   tới `DONE` (có `project.code` để mở `/cong-viec/du-an/{mã}`) hoặc `FAILED`.
+
+Mỗi project chỉ nhập một lần, không đồng bộ hai chiều, máy chủ **không bao giờ ghi lên Jira**. Mỗi công ty chỉ một lượt đang
+kéo hay đang ghi cùng lúc.
+
+**Token không lưu ở đâu cả.** Mã API chỉ nằm trong bộ nhớ tiến trình API lúc kéo rồi bỏ: không vào database, nhật ký, hàng đợi,
+Redis, thông báo, phản hồi hay câu lỗi. Vì vậy mỗi lần nhập phải dán lại; lượt lỗi muốn thử lại thì tạo lượt mới. Web không
+được lưu token vào localStorage hay store sống lâu: xoá khỏi biến ngay sau khi gửi `POST`.
+
+**Chỉ ADMIN.** Mọi route trả 403 `TASK_ACTION_NOT_ALLOWED` cho vai trò khác. Nút "Nhập từ Jira" ở màn Dự án chỉ hiện cho ADMIN.
+
+### 35.2 Route
+
+| Method | Đường dẫn | Body | Trả |
+|---|---|---|---|
+| POST | `/v1/task-jira-imports` | `{ url, email, token }` | 202 `TaskJiraImportDto` (`FETCHING`) |
+| GET | `/v1/task-jira-imports?page&limit` | | `{ data: TaskJiraImportListItemDto[], meta }`, mới nhất trước |
+| GET | `/v1/task-jira-imports/:id` | | `TaskJiraImportDto` |
+| POST | `/v1/task-jira-imports/:id/confirm` | xem 35.4 | 202 `TaskJiraImportDto` (`IMPORTING`) |
+| POST | `/v1/task-jira-imports/:id/cancel` | | 200 `TaskJiraImportDto` (`CANCELLED`) |
+| GET | `/v1/task-jira-imports/:id/project-usage` | | 200 `JiraImportProjectUsageDto`: những gì sẽ mất khi xoá dự án của lượt (35.8) |
+| POST | `/v1/task-jira-imports/:id/delete-project` | `{ confirmCode }` | 200 `TaskJiraImportDto` (`project` null, `projectDeleted`): xoá hẳn dự án để nhập lại (35.8) |
+
+`url`: chuỗi ≤ 500 ký tự, chỉ nhận `https://<tên>.atlassian.net/...` (tên chữ thường, số, gạch ngang; không cổng, không tài
+khoản trong link). Mã project lấy từ `/jira/software/projects/ABC/...`, `/jira/software/c/projects/ABC/...`,
+`/jira/core/projects/ABC/...`, `/browse/ABC`, `/browse/ABC-123`, `/projects/ABC` hoặc tham số `projectKey`; mã phải dùng làm mã
+dự án được (2–6 ký tự, bắt đầu bằng chữ, khác `CV`). `email`: email hợp lệ ≤ 200. `token`: 1–2000 ký tự.
+
+### 35.3 Lượt nhập (`TaskJiraImportDto`)
+
+| Trường | Kiểu | Ý nghĩa |
+|---|---|---|
+| `id`, `siteUrl`, `projectKey`, `projectName` | | `projectName` có sau khi đọc được project |
+| `status`, `statusLabel` | `FETCHING` Đang đọc từ Jira · `READY` Chờ đối chiếu · `IMPORTING` Đang ghi · `DONE` Đã nhập xong · `FAILED` Không thành công · `CANCELLED` Đã huỷ | |
+| `progress`, `total` | number, number \| null | Đang đọc: số issue đã đọc; đang ghi: số việc đã ghi |
+| `errorCode`, `errorMessage` | string \| null | Khi `FAILED`, xem 35.6. `errorMessage` là câu tiếng Việt hiện thẳng |
+| `project` | `{ id, code, name }` \| null | Dự án đã tạo, khi `DONE`; null khi dự án đã bị xoá để nhập lại |
+| `projectDeleted` | `{ at, byId, byName, tasks }` \| null | Dự án của lượt này đã bị xoá để nhập lại (35.8): lúc nào, ai xoá, bao nhiêu việc. Có ở cả danh sách lịch sử |
+| `createdBy`, `confirmedBy` | `{ id, fullName }` | |
+| `createdAt`, `updatedAt`, `finishedAt` | ISO | |
+| `counts` | xem dưới \| null | Có từ `READY`; danh sách lịch sử chỉ có trường này, không có `summary` |
+| `summary` | xem dưới \| null | Chỉ ở chi tiết, có từ `READY` |
+| `mapping` | bảng ghép đã xác nhận \| null | `{ statusMap, people, managerId, projectName, typePrefixes, pauseReminders }` |
+| `result` | \| null | Khi `DONE`: `{ projectId, projectCode, workflowId, workflowCreated, tasks, subtasks, groups, sprints, comments, links, members, maxNumber }`; `links` (số mục File & link tạo lúc nhập, mục 37.3) không có ở lượt nhập trước 23/12/2026 |
+
+`summary` (bản đối chiếu):
+
+- `projectKey`, `projectName`, `siteUrl`, `nextTaskCode` (số hiệu việc tạo mới đầu tiên sau khi nhập, ví dụ `CMS-164`).
+- `counts`: `{ issues, epics, tasks, subtasks, comments, attachments, sprints, roundedPoints, unassigned }`. `tasks` gồm cả việc
+  con; `roundedPoints` là số việc có điểm ngoài thang 1, 2, 3, 5, 8 sẽ làm tròn lên; `unassigned` là số việc chưa giao trên Jira,
+  sẽ giao cho người tạo issue.
+- `statuses`: `[{ name, jiraCategory, count, suggested }]`, chỉ trạng thái của việc (không tính Epic). `suggested` là tên trạng
+  thái HRM gợi ý, `null` khi không gợi ý được (web để ô trống, bắt chọn).
+- `people`: `[{ accountId, displayName, asAssignee, asReporter, asCommenter, suggestedEmployeeId }]`.
+- `types`: `[{ name, level, levelLabel, count }]`, `level` là `EPIC` (thành giai đoạn), `TASK` (việc), `SUBTASK` (việc con). Ô
+  tiền tố chỉ hiện cho `TASK`, `SUBTASK`.
+- `groups`: `[{ key, name, startDate, endDate, taskCount }]` (Epic thành giai đoạn).
+- `sprints`: `[{ name, startDate, endDate, status, statusLabel, datesFromIssues, issueCount }]`; tối đa một đợt đang chạy.
+- `warnings`: câu cảnh báo, tối đa 100 dòng (dòng cuối đếm phần còn lại). Hiện dạng danh sách gập được.
+- `blockers`: có dòng nào thì không xác nhận được (khoá trùng, issue không có người tạo lẫn người làm, project chưa có issue).
+  Web hiện nổi bật và tắt nút xác nhận.
+- `workflow`: `{ name: "Phát triển phần mềm", exists, problem, statuses: [{ name, category, categoryLabel }] }`. `statuses` là
+  mười trạng thái đích để chọn khi ghép. Chưa có quy trình thì máy chủ tạo lúc xác nhận; `problem` khác null (quy trình đã có mà
+  thiếu trạng thái hay đã cất) thì xác nhận sẽ lỗi, web hiện câu đó.
+
+### 35.4 Gợi ý ghép và xác nhận
+
+**Gợi ý trạng thái** theo tên, không phân biệt hoa thường: Open, To Do → Chưa làm; PENDING → Tạm dừng; In Progress → Đang
+làm; Reopen, Reopened → Làm lại; Ready for test, Ready to test, Testing → Chờ test; Ready to release, Ready for Release,
+Released, Done → Hoàn thành; Cancel, Closed → Đã huỷ. Tên khác thì theo nhóm trạng thái của Jira: `new` → Chưa làm,
+`indeterminate` → Đang làm, `done` → Hoàn thành. Quy trình "Phát triển phần mềm" có 7 trạng thái (rút gọn 23/12/2026: bỏ Đang
+test, Chờ phát hành, Đã phát hành); `summary.workflow.statuses` là danh sách đích để ghép.
+
+**Gợi ý người**: so họ tên bỏ dấu, không phân biệt hoa thường với mọi nhân viên (kể cả đã nghỉ); chỉ gợi khi khớp đúng một người.
+Ô chọn người dùng danh sách nhân viên có cả người đã nghỉ việc (người đã nghỉ vẫn ghép được). Quản lý dự án phải đang làm việc.
+`GET /v1/employees?pagination=false` luôn chỉ trả người đang làm việc, nên web lấy thêm người đã nghỉ bằng
+`GET /v1/employees?status=INACTIVE` theo trang (100 người một trang) rồi gộp vào ô chọn.
+
+Body xác nhận:
+
+```json
+{
+  "statusMap": { "To Do": "Chưa làm", "In Progress": "Đang làm", "Ready to test": "Chờ test", "Done": "Hoàn thành", "Cancel": "Đã huỷ" },
+  "people": { "557058:aaaaaaaa-1111-2222-3333-444444444444": 12, "557058:bbbbbbbb-1111-2222-3333-444444444444": 15 },
+  "managerId": 12,
+  "projectName": "CMS",
+  "typePrefixes": { "Bug": "[Lỗi]", "Sub-task": "" },
+  "pauseReminders": true
+}
+```
+
+- `statusMap` phải đủ mọi `summary.statuses[].name`, giá trị là một trong `summary.workflow.statuses[].name`.
+- `people` phải đủ mọi `summary.people[].accountId`, giá trị là id nhân viên.
+- `typePrefixes` (không bắt buộc): mỗi giá trị ≤ 20 ký tự, trống là không gắn. Tiêu đề việc = tiền tố + một khoảng trắng + tên
+  issue (máy chủ tự thêm khoảng trắng, bỏ khoảng trắng thừa). Loại gốc vẫn ghi ở Lịch sử của việc (`payload.jira.type`, mục
+  37.2). Tiền tố cho Epic bị bỏ qua.
+- `projectName` (không bắt buộc, ≤ 150): trống thì lấy tên project trên Jira.
+- `pauseReminders` (mặc định `true`): bật cờ tạm dừng nhắc hạn của dự án mới (mục 12.4, C-6).
+
+Thiếu hay sai: **400 `JIRA_IMPORT_MAPPING_INCOMPLETE`**, `error.details`:
+`{ missingStatuses: string[], unknownTargets: [{ jiraStatus, value }], missingPeople: [{ accountId, displayName }], unknownEmployees: [{ accountId, displayName, employeeId }], manager: "NOT_FOUND" | "NOT_ACTIVE" | null, problems: string[] }`.
+Web tô đỏ đúng dòng theo `details`, hiện `problems` trong toast hoặc dưới bảng. Không ghi gì.
+
+Sau khi ghi xong: dự án mã = mã project, số hiệu việc = khoá Jira, bộ đếm số hiệu đẩy lên số lớn nhất; Epic thành giai đoạn,
+Sub-task thành việc con, sprint thành đợt; việc chưa giao giao cho người tạo issue; người nghiệm thu mọi việc là quản lý dự án;
+ngày giữ ngày Jira; mô tả, bình luận dựng thành HTML an toàn (tiêu đề thành dòng đậm, danh sách, đậm, nghiêng, gạch, code, link
+http(s); ảnh dán trong bình luận thành link file trên Jira); file đính kèm giữ link về Jira, không tải về. Không có thông báo
+nào cho việc nhập; ADMIN xác nhận nhận một thông báo trong app khi xong hoặc lỗi.
+
+### 35.5 Thông báo
+
+Chỉ trong app, không push (`category: TASK`, `NAVIGATE_ONLY`). Nội dung: `docs/notifications/notification-content-map.md` mục
+"Nhập từ Jira".
+
+| `type` | Khi | Người nhận | Mở |
+|---|---|---|---|
+| `TASK_JIRA_IMPORT_DONE` | Ghi xong | ADMIN đã xác nhận | `/cong-viec/du-an/{mã}` (`refType: task_project`, `refId` id dự án) |
+| `TASK_JIRA_IMPORT_FAILED` | Kéo lỗi, hoặc ghi lỗi | Người tạo lượt (kéo), người xác nhận (ghi) | `/cong-viec/du-an/nhap-jira?importId={id}` (`refType: task_jira_import`) |
+
+Web cần trang `/cong-viec/du-an/nhap-jira` nhận `?importId=` để mở thẳng lượt đó.
+
+### 35.6 Mã lỗi
+
+| Mã | HTTP | Khi |
+|---|---|---|
+| `TASK_ACTION_NOT_ALLOWED` | 403 | Không phải ADMIN |
+| `JIRA_URL_INVALID` | 400 | Link không phải Jira Cloud, không có mã project, mã không dùng làm mã dự án được |
+| `TASK_PROJECT_CODE_EXISTS` | 409 | Đã có dự án hay việc mang mã này (khi bắt đầu và khi xác nhận); `details.projectId` |
+| `JIRA_IMPORT_BUSY` | 409 | Công ty đang có lượt `FETCHING` hoặc `IMPORTING` |
+| `JIRA_IMPORT_NOT_FOUND` | 404 | Không có lượt này |
+| `JIRA_IMPORT_NOT_READY` | 409 | Xác nhận lượt không còn `READY` (bấm hai lần, đã huỷ, đã lỗi) |
+| `JIRA_IMPORT_MAPPING_INCOMPLETE` | 400 | Bảng ghép thiếu, sai (35.4) |
+| `JIRA_IMPORT_BLOCKED` | 409 | `summary.blockers` có dòng; `details.blockers` |
+| `TASK_WORKFLOW_INVALID` | 400 | Quy trình "Phát triển phần mềm" đã có mà thiếu trạng thái, sai nhóm hay đã cất |
+| `JIRA_IMPORT_NOT_CANCELLABLE` | 409 | Huỷ lượt đang đọc, đang ghi, đã xong, đã huỷ |
+| `JIRA_IMPORT_PROJECT_NOT_DELETABLE` | 409 | Xem số liệu hay xoá dự án của lượt chưa `DONE`, hay dự án đã bị xoá (35.8) |
+| `JIRA_IMPORT_CONFIRM_MISMATCH` | 400 | `confirmCode` không đúng mã dự án (35.8) |
+| `MODULE_*` | 403 | Module TASKS tắt, chỉ xem |
+
+`errorCode` của lượt `FAILED` (không phải lỗi HTTP, đọc ở `GET`): `JIRA_AUTH_FAILED` (email, mã API sai hay tài khoản không
+được xem project), `JIRA_PROJECT_NOT_FOUND`, `JIRA_UNREACHABLE` (mạng, Jira lỗi, hết giờ, bị giới hạn quá lâu),
+`JIRA_DATA_INVALID`, `JIRA_PROJECT_TOO_LARGE` (quá 10.000 issue), `JIRA_IMPORT_INTERRUPTED` (máy chủ khởi động lại giữa chừng:
+lượt đang đọc hay đang ghi mà 15 phút không cập nhật), `JIRA_IMPORT_WRITE_FAILED` (ghi lỗi, mọi thay đổi đã hoàn tác),
+`TASK_PROJECT_CODE_EXISTS`, `TASK_WORKFLOW_INVALID`, `JIRA_IMPORT_MAPPING_INCOMPLETE`, `JIRA_IMPORT_BLOCKED`. Lượt `FAILED` không
+thử lại được: huỷ đi rồi nhập lượt mới.
+
+### 35.7 Kịch bản phải thử trên web
+
+1. Nút "Nhập từ Jira" ở màn Dự án chỉ ADMIN thấy; MANAGER, EMPLOYEE gõ thẳng đường dẫn trang nhập thì thấy câu không có quyền,
+   không trắng trang.
+2. Bước 1 dán link, email, mã API (ô mật khẩu, có nút hiện chữ); link sai hiện câu của `JIRA_URL_INVALID` dưới ô; mã đã có dự án,
+   đang có lượt chạy hiện toast.
+3. Bước 2 đang đọc: thanh tiến độ tăng, hỏi lại khoảng 2 giây; rời trang rồi quay lại vẫn thấy tiến độ (mở từ lịch sử); lỗi
+   (token sai, project không có, Jira không trả lời) hiện câu `errorMessage` kèm nút nhập lại.
+4. Bước 3 đối chiếu: số đếm, trạng thái kèm gợi ý, người kèm gợi ý, quản lý dự án, tiền tố theo loại, công tắc tạm dừng nhắc hạn
+   (mặc định bật), cảnh báo gập được, chỗ chặn tắt nút xác nhận; thiếu ghép thì tô đỏ theo `details`.
+5. Hộp xác nhận nêu số liệu (số việc, việc con, giai đoạn, đợt, bình luận, số hiệu tiếp theo); xác nhận thì sang đang ghi; xong có
+   link mở dự án; lỗi hiện câu và nút nhập lại.
+6. Lịch sử nhập: danh sách lượt, trạng thái, người, thời gian, số đếm; huỷ lượt chờ đối chiếu hoặc lỗi.
+7. Mọi lỗi 400, 403, 404, 409 hiện toast đúng câu. Màn 390 px dùng được (bảng ghép thành danh sách thẻ).
+8. Thông báo "Đã nhập xong project Jira …" mở đúng dự án; "Nhập project Jira … không thành công" mở đúng lượt.
+
+### 35.8 Xoá dự án đã nhập để nhập lại (23/12/2026)
+
+Dự án thật không xoá được (chỉ đóng lại), và một mã chỉ nhập được một lần, nên nhập nhầm hay muốn nhập lại theo cách dựng mới
+(mục 37) thì ADMIN xoá dự án **do lượt nhập tạo ra** rồi nhập lại. Chỉ ADMIN; chỉ lượt `DONE` còn dự án. Dự án tạo tay, dự án nhập
+bằng script không xoá được theo đường này.
+
+1. `GET /v1/task-jira-imports/:id/project-usage` → `JiraImportProjectUsageDto`:
+
+   ```json
+   { "project": { "id": 7, "code": "CMS", "name": "CMS" }, "importedAt": "2026-12-23T08:00:00.000Z",
+     "tasks": 153, "subtasks": 83, "comments": 48, "files": 0, "links": 11, "recurrences": 0,
+     "tasksAfter": 3, "commentsAfter": 5, "changesAfter": 12, "outsideDependencies": 0 }
+   ```
+
+   `tasks` gồm cả việc con; `files`, `links` là file, link còn hiện; các số `…After` là thứ làm trên HRM sau `importedAt` (lúc
+   lượt nhập ghi xong): việc tạo thêm, bình luận viết thêm, dòng lịch sử (đổi trạng thái, người làm, hạn, gắn file…);
+   `outsideDependencies` là phụ thuộc nối với việc của dự án khác, mất cùng dự án.
+2. `POST /v1/task-jira-imports/:id/delete-project { confirmCode }`: `confirmCode` là mã dự án gõ lại (bỏ khoảng trắng hai đầu,
+   không phân biệt hoa thường). Xoá hẳn dự án cùng mọi việc, việc con, bình luận, file, link, lịch sử, danh sách kiểm tra, giai
+   đoạn, đợt, thành viên, việc định kỳ, phụ thuộc của nó, kể cả thứ thêm sau khi nhập; file trên kho xoá theo. Quy trình "Phát
+   triển phần mềm" giữ lại. Lượt nhập vẫn ở lịch sử, `DONE`, `project` null, `projectDeleted` có giá trị. Không gửi thông báo cho
+   ai (lượt nhập cũng không báo ai); ghi nhật ký `task_jira_import.delete_project`. Đang có lượt `FETCHING`, `IMPORTING` thì 409
+   `JIRA_IMPORT_BUSY`.
+3. Xoá xong, mã đó nhập lại được như mới (`POST /v1/task-jira-imports` cùng link). Số hiệu việc tạo tay sau đó không trùng số cũ.
+
+Web (màn lịch sử nhập): lượt `DONE` có `project` thì có nút **"Xoá để nhập lại"**. Bấm mở hộp xác nhận: gọi `project-usage`, nêu
+rõ sẽ xoá hẳn những gì (số việc, việc con, bình luận, file, link, việc định kỳ; dòng riêng tô đỏ cho thứ làm sau khi nhập và phụ
+thuộc sang dự án khác khi có), ô gõ mã dự án, nút xoá màu đỏ chỉ bật khi gõ đúng mã. Xoá xong: toast, dòng lịch sử ghi "Dự án đã
+xoá {ngày} bởi {người}" thay link dự án, kèm nút **"Nhập lại"** mở bước 1 điền sẵn link project (dựng từ `siteUrl` + `projectKey`),
+người dùng chỉ dán lại email, mã API. Lỗi hiện toast đúng câu.
+
+Kịch bản phải thử trên web:
+
+1. Nút "Xoá để nhập lại" chỉ ở lượt `DONE` còn dự án; lượt khác không có.
+2. Hộp xác nhận hiện đúng số của `project-usage`; dòng thứ làm sau khi nhập chỉ hiện khi khác 0; nút xoá tắt tới khi gõ đúng mã
+   (gõ chữ thường cũng được).
+3. Xoá xong: dòng ghi "Dự án đã xoá …", có "Nhập lại"; mở trang dự án cũ thì báo không tìm thấy, không trắng trang.
+4. "Nhập lại" điền sẵn link, nhập lại được tới khi xong.
+5. Lỗi 400 (gõ sai), 409 (đã xoá, đang có lượt chạy) hiện toast; màn 390 px dùng được.
+
+## 36. Danh sách việc dạng cây (23/12/2026)
+
+Trang một dự án, chế độ **Bảng và danh sách**, phần danh sách hiện như Jira: việc con mở, gập dưới việc cha. Quyết định của user:
+
+1. Danh sách của trang dự án mặc định nhóm theo giai đoạn (phần web); việc con mặc định **gập** dưới việc cha, bấm mũi tên mở.
+2. Đang lọc theo người làm, trạng thái, hạn, ưu tiên, điểm hay gõ tìm: việc con khớp hiện **dưới việc cha của nó**; việc cha
+   không tự khớp vẫn hiện (làm mờ) để biết việc con thuộc đâu.
+3. Lọc giai đoạn, đợt thì việc con đi theo việc cha, không bị lọc mất.
+
+Thiết kế, cách làm: `docs/modules/18-tasks.md` mục 23. Bàn giao web: `docs/bridges/_fe-prompt-tasks-list-tree.md`.
+
+### 36.1 `GET /v1/tasks?tree=true`
+
+Chỉ dùng khi xem **một dự án**: cần `projectId`; `view` để trống hoặc `project`. Thiếu `projectId`, kèm `parentId`, hay `view`
+khác → 400 `BAD_REQUEST` "Danh sách dạng cây chỉ dùng khi xem một dự án: gửi projectId, không gửi parentId hay chế độ xem
+khác." Bảng việc, tiến độ, lịch không nhận `tree`. `topLevel` không cần gửi (cây luôn là việc cấp trên).
+
+Bộ lọc chia hai loại:
+
+| Loại | Tham số | Xét trên |
+|---|---|---|
+| Chỗ đặt việc | `groupId`, `sprintId`, `backlog` | Việc cấp trên (việc con đi theo việc cha) |
+| Nhắm vào việc | `assigneeIds`, `assignerIds`, `departmentId`, `status`, `priority`, `points`, `due` (+ `dueFrom`, `dueTo`), `recurrenceId`, `q` | Cả việc cấp trên lẫn việc con, các điều kiện nối VÀ trên **cùng một việc** |
+
+Trả các **việc cấp trên** (phân trang, `sort` như cũ) mà bản thân khớp bộ lọc nhắm việc, hoặc có ít nhất một việc con (người
+xem xem được) khớp. Không có bộ lọc nhắm việc thì mọi việc cấp trên của chỗ đặt đã chọn. `meta.total` đếm theo dòng cấp trên.
+Mỗi dòng là `TaskListItemDto` (giữ nguyên `subtasks { total, done, points }` cho chip "2/3") thêm:
+
+```json
+{
+  "id": 164, "code": "CMS-164", "title": "Việc cha dựng sẵn giao hàng", "parent": null,
+  "subtasks": { "total": 4, "done": 0, "points": 5 },
+  "treeMatch": false,
+  "matchedChildren": [ { "id": 165, "code": "CMS-165", "title": "Con kiwi đối chiếu kho", "parent": { "id": 164, "code": "CMS-164", "title": "Việc cha dựng sẵn giao hàng" }, "…": "TaskListItemDto đủ trường" } ],
+  "matchedChildrenTotal": 1
+}
+```
+
+| Trường | Nghĩa |
+|---|---|
+| `treeMatch` | Chính việc này khớp bộ lọc nhắm việc. `false`: chỉ hiện vì có việc con khớp, web làm mờ. Không có bộ lọc nhắm việc thì luôn `true` |
+| `matchedChildren` | Việc con khớp bộ lọc nhắm việc, người xem xem được, **cùng thứ tự** với danh sách (`sort`), tối đa 50. Không có bộ lọc nhắm việc thì `[]`: web tải việc con khi người dùng mở (mục 36.3). Mỗi phần tử là `TaskListItemDto` đủ quyền (`transitions`, `permissions`…), đổi trạng thái ngay trong danh sách được |
+| `matchedChildrenTotal` | Tổng số việc con khớp, có thể hơn 50; `0` khi không có bộ lọc nhắm việc |
+
+Quyền xem như danh sách thường (mục 1.1), áp cho cả việc cấp trên lẫn việc con. Việc con người xem thấy được (người làm, người
+theo dõi, trưởng phòng của người làm) mà **việc cha thì không**: trả việc con đó thành **một dòng cấp trên riêng**, `parent` như
+hiện nay (`title: null`, chỉ số hiệu), `treeMatch: true`, `matchedChildren: []`; giai đoạn, đợt xét theo việc cha của nó. Trường
+hợp này chỉ xảy ra với người không phải thành viên dự án (thành viên, người xem, trưởng phòng của thành viên, ADMIN, DIRECTOR
+thấy mọi việc của dự án), nên trên trang dự án hầu như không gặp; người không xem được dự án nhận danh sách rỗng hoặc chỉ các
+việc này, không 404, như danh sách cũ.
+
+Web **không** ghi `tree` lên đường dẫn: chế độ cây là mặc định của danh sách trên trang dự án (mục 36.5).
+
+### 36.2 Lọc giai đoạn, đợt gồm việc con (cả khi không `tree`)
+
+`groupId`, `sprintId` ở `GET /tasks`, `/tasks/board`, `/tasks/timeline`, `/tasks/calendar` từ 23/12/2026 khớp việc thuộc giai
+đoạn, đợt **hoặc** việc có việc cha thuộc giai đoạn, đợt đó. Trước đây việc con (luôn `group: null`, `sprint: null`) bị lọc mất.
+Hệ quả web cần biết:
+
+- Bảng việc lọc đợt có thêm thẻ việc con của việc trong đợt. Dòng việc con vẫn có `group: null`, `sprint: null`; muốn xếp việc
+  con vào nhóm của việc cha thì tra `parent.id` trong cùng danh sách.
+- `backlog=true` vẫn chỉ việc cấp trên (việc con không xếp đợt riêng). Hộp Đóng đợt vẫn dùng `topLevel=true` như mục 13.
+- Báo cáo việc quá hạn lọc `groupId` gồm cả việc con quá hạn của việc thuộc giai đoạn (mục 16); báo cáo tiến độ không đổi số.
+
+### 36.3 Mở việc con: `GET /v1/tasks?parentId=<id>`
+
+Trả mọi việc con người xem xem được của một việc (cả việc con đã huỷ, nên `meta.total` có thể lớn hơn `subtasks.total` vốn
+không đếm việc huỷ). Gửi **cùng `sort`** với danh sách để thứ tự khớp `matchedChildren`. `limit` kèm `parentId` được tới
+**500** (một lần là đủ), không kèm `parentId` vẫn tối đa 100; quá → 400 `BAD_REQUEST` "Mỗi lần tải tối đa 100 việc, khi mở việc
+con của một việc thì tối đa 500." Gợi ý: `GET /tasks?parentId=164&sort=dueDate&limit=500`.
+
+### 36.4 Mã lỗi
+
+Không có mã mới. 400 `BAD_REQUEST` khi dùng `tree` sai chỗ (36.1) hay `limit` quá (36.3), câu tiếng Việt trong `message`.
+
+### 36.5 Web: trang dự án
+
+- Thẻ **Việc**, chế độ **Bảng và danh sách**, phần danh sách gọi `GET /tasks?view=project&projectId=<id>&tree=true` cùng thanh
+  lọc 22.3 (`taskGroup` → `groupId`, `sprint` → `sprintId` hoặc `backlog=true`). `tree` không lên đường dẫn. Việc của tôi và Việc
+  của phòng giữ danh sách phẳng như cũ.
+- Nhóm mặc định của danh sách trang dự án là **giai đoạn** (`group=taskGroup`, giá trị mặc định nên không ghi lên đường dẫn ở
+  trang này); chọn nhóm khác thì ghi `group` như mục 22.3. Nhóm theo `group` của dòng cấp trên; nhóm "Chưa có giai đoạn" xếp cuối.
+- Mở việc con (36.3), mở việc trong khung chi tiết (`task=`) và đổi trạng thái việc con dùng đúng API, quyền như việc thường.
+
+### 36.6 Mobile
+
+Không bắt buộc đổi. Mobile muốn hiện cây thì dùng như web; danh sách phẳng cũ vẫn chạy, chỉ khác là lọc giai đoạn, đợt nay có
+thêm việc con (36.2).
+
+### 36.7 Kịch bản phải thử trên web
+
+1. Mở dự án (CMS): danh sách nhóm theo giai đoạn mặc định; đầu nhóm có tên, số việc, % xong, gập được; nhóm "Chưa có giai đoạn"
+   cuối; F5 giữ nguyên (không có `tree` trên đường dẫn).
+2. Mũi tên mở, gập việc con, mặc định gập; chip "x/y" theo `subtasks`; mở thì tải việc con (`parentId`), thứ tự như danh sách;
+   việc không có việc con không có mũi tên.
+3. Lọc người làm, trạng thái, hạn, ưu tiên, điểm, gõ tìm (cả số hiệu việc con, chữ trong tiêu đề việc con): việc cha khớp hiện
+   thường, việc cha không khớp hiện mờ, việc con khớp hiện ngay bên dưới (mở sẵn); có "Xem đủ N việc con" tải hết việc con của
+   việc đó; bỏ lọc thì về gập như cũ.
+4. Lọc giai đoạn, đợt, Việc chờ xếp: việc con vẫn theo việc cha (mở ra thấy đủ).
+5. Bấm việc con mở khung chi tiết (`task=`, F5 giữ); chuyển trạng thái việc con ngay trong danh sách, chip "x/y" của việc cha
+   cập nhật; việc cha còn việc con chưa xong thì nút Báo xong hiện câu `TASK_SUBTASKS_OPEN` như mục 3.3a.
+6. Tải thêm (trang sau) giữ trạng thái mở, gập của các việc đã tải; tạo việc con mới thì hiện dưới việc cha đang mở.
+7. Vai: thành viên, người xem (chỉ xem, không đổi trạng thái), trưởng phòng xem qua phòng, ADMIN; module chỉ xem ẩn nút ghi.
+8. Lỗi API hiện toast, không trắng trang; rỗng, đang tải; màn 390 px: mũi tên đủ lớn để bấm, việc con thụt lề vừa màn, không
+   tràn ngang.
+
+---
+
+## 37. Việc nhập từ Jira: mô tả, Lịch sử, File & link; thẻ Giai đoạn đứng đầu (23/12/2026)
+
+User xem CMS trên .118 và chốt: mô tả việc chỉ giữ đúng mô tả của Jira, link trong mô tả bấm được và mở tab mới, khối "Từ Jira"
+chuyển sang Lịch sử, đoạn "Tài liệu" đồng bộ sang File & link, bấm vào một dự án thì mở thẻ Giai đoạn trước rồi mới tới Việc.
+Không đổi schema, không thêm route. Chỉ áp cho lần nhập từ nay: việc đã nhập trước đó giữ nguyên khối "Từ Jira" trong mô tả
+(user chọn không dọn dữ liệu cũ).
+
+### 37.1 Mô tả
+
+`description` của việc nhập là đúng mô tả của issue (HTML đã dựng an toàn như mục 35), không thêm gì ở cuối. Mô tả quá dài vẫn
+cắt cho vừa 50.000 ký tự; việc bị cắt ghi ở `payload.jira.descriptionCut`.
+
+### 37.2 Lịch sử: `payload.jira` của dòng `CREATED`
+
+```json
+{ "source": "jira", "jiraKey": "CMS-40", "jiraId": "10140", "code": "CMS-40", "jiraStatus": "Done", "toName": "Hoàn thành",
+  "jira": {
+    "url": "https://congty.atlassian.net/browse/CMS-40",
+    "type": "Sub-task",
+    "labels": ["giao-dien"],
+    "timeSpent": 9000, "timeSpentText": "2 giờ 30 phút",
+    "links": [ { "phrase": "chặn", "key": "CMS-41", "summary": "Rà soát module list", "url": "https://congty.atlassian.net/browse/CMS-41" } ],
+    "linkCount": 1,
+    "originalPoints": 6,
+    "fullTitle": null,
+    "descriptionCut": false,
+    "attachmentCount": 1
+  } }
+```
+
+| Trường | Kiểu | Nghĩa |
+|---|---|---|
+| `url` | string | Trang issue gốc trên Jira (mở tab mới; người xem phải đăng nhập Jira) |
+| `type` | string | Loại issue gốc ("Story", "Sub-task", "Bug"…), chữ của Jira, không dịch |
+| `labels` | string[] | Nhãn của Jira; rỗng là không có |
+| `timeSpent`, `timeSpentText` | number \| null, string \| null | Giờ đã ghi (giây) và chữ sẵn ("2 giờ 30 phút"); null khi chưa ghi |
+| `links` | array \| null | Liên kết với issue khác; `phrase` đã dịch ("chặn", "bị chặn bởi", "liên quan tới", "trùng với"…; loại lạ giữ chữ Jira). null khi bản xuất chỉ có số, xem `linkCount` |
+| `linkCount` | number | Số liên kết |
+| `originalPoints` | number \| null | Điểm trên Jira khi HRM đã làm tròn (thang 1, 2, 3, 5, 8); null khi giữ nguyên |
+| `fullTitle` | string \| null | Tiêu đề đầy đủ khi tiêu đề việc bị cắt ở 300 ký tự |
+| `descriptionCut` | boolean | Mô tả đã cắt bớt, bản đầy đủ xem trên Jira |
+| `attachmentCount` | number | Số file đính kèm trên Jira; từng file là một mục File & link (37.3) |
+
+Mọi chữ là chữ thô của Jira: web hiện bằng nội suy (tự escape), không dùng `v-html`. Web hiện dòng "X tạo việc" như cũ, thêm "·
+nhập từ Jira {jiraKey}" (link `url`) và các dòng phụ: loại issue, nhãn, giờ đã ghi, liên kết (`phrase` + số hiệu, kèm tóm tắt),
+điểm gốc, tiêu đề đầy đủ, ghi chú mô tả đã cắt; trường trống thì bỏ dòng. Dòng `CREATED` của việc nhập trước 23/12/2026 có
+`source: "jira"`, `jiraKey` mà không có `jira`: chỉ hiện "· nhập từ Jira {jiraKey}" (không link).
+
+### 37.3 File & link tạo lúc nhập
+
+Mỗi việc nhập có các mục File & link (`TaskAttachmentDto`, `kind: "LINK"`, mục 4), theo thứ tự:
+
+1. Mỗi file đính kèm trên Jira một mục: `fileName` là tên file, `linkUrl` là link file trên Jira (`…/secure/attachment/<id>/<tên>`,
+   người xem phải đăng nhập Jira).
+2. Link trong đoạn **"Tài liệu"** của mô tả: đoạn bắt đầu ở dòng chỉ có chữ đậm (tiêu đề) mở đầu bằng "Tài liệu" (không phân biệt
+   hoa thường, có dấu hay không, "Tài liệu:", "Tài liệu tham khảo" đều được) và hết ở dòng chỉ có chữ đậm kế tiếp. `fileName`
+   là chữ của link; link trần thì là chữ của dòng chứa nó (bỏ link) khi dòng chỉ có một link, không nữa thì mã issue Jira hay tên
+   miền. Mô tả vẫn giữ nguyên đoạn này.
+
+Link trùng chỉ một mục; tối đa 50 mục mỗi việc; link không qua luật của link người dùng gắn (chỉ http, https; không có tên đăng
+nhập, mật khẩu; ≤ 2000 ký tự) bị bỏ. `uploadedBy` là người giao việc, `createdAt` là ngày tạo việc. Lúc nhập không ghi dòng
+`ATTACHMENT_ADDED`. Gỡ, thêm như link thường.
+
+### 37.4 Web: link trong mô tả việc
+
+Áp cho mọi mô tả việc, không riêng việc nhập: link (`<a>`) có màu và gạch chân như ở bình luận; chữ có dạng `http(s)://…` mà
+chưa là link thì web tự đổi thành link (không đổi chữ trong `code`); mọi link mở tab mới (`target="_blank"`,
+`rel="noopener noreferrer"`). Bấm vào link thì mở link, không mở trình sửa mô tả; bấm chỗ khác trong mô tả vẫn sửa như cũ.
+
+### 37.5 Web: thẻ Giai đoạn đứng đầu trang dự án
+
+Thứ tự thẻ: **Giai đoạn**, Việc, Việc chờ xếp và Đợt, Tổng quan, Thành viên, Cài đặt. Giai đoạn là thẻ mặc định nên không ghi
+`tab`; thẻ Việc ghi `tab=tasks`. Thiếu `tab` mà đường dẫn có `task` (khung việc, thông báo, trợ lý AI) hay tham số thanh lọc
+22.3 (`mode`, `q`, `status`, `assignee`, `taskGroup`…) thì mở thẻ Việc như trước, để mọi đường dẫn cũ vẫn mở đúng chỗ. Bấm tên
+một giai đoạn (đã có) mở thẻ Việc lọc sẵn giai đoạn đó.
+
+### 37.6 Mobile
+
+Không bắt buộc đổi. Muốn hiện thông tin Jira trong lịch sử thì đọc `payload.jira` như 37.2.
+
+### 37.7 Kịch bản phải thử trên web
+
+1. Việc nhập mới (sandbox, Jira giả): mô tả không còn khối "Từ Jira"; Lịch sử dòng "tạo việc" có "nhập từ Jira {mã}" mở tab mới,
+   loại, nhãn, giờ đã ghi, liên kết, điểm gốc; việc không có các trường đó thì không có dòng trống.
+2. Việc nhập trước 23/12/2026 (không có `payload.jira`): Lịch sử chỉ có "nhập từ Jira {mã}", không lỗi.
+3. File & link của việc có file Jira và đoạn "Tài liệu": đủ mục, đúng tên, bấm mở tab mới.
+4. Mô tả có link `<a>` và link trần: cả hai có màu, gạch chân, mở tab mới; bấm link không mở trình sửa; bấm chữ thường vẫn sửa
+   được (người có quyền); chữ trong `code` không thành link.
+5. Bấm một dự án ở danh sách: mở thẻ Giai đoạn, thẻ này đứng đầu; bấm thẻ Việc thì đường dẫn có `tab=tasks`, F5 giữ thẻ Việc;
+   bấm tên giai đoạn sang thẻ Việc lọc đúng giai đoạn; mở đường dẫn `?task=<mã>` (thông báo) vào thẻ Việc kèm khung chi tiết.
+6. Người xem, module chỉ xem: Lịch sử, File & link đọc được, không có nút ghi; màn 390 px không tràn ngang.
+
+### 37.8 Ô tick thành Danh sách kiểm tra, tiêu đề của mô tả (24/12/2026)
+
+User so mô tả CMS-70 trên Jira với HRM: Jira có ô tick bấm được, tiêu đề đoạn to, chữ thoáng; HRM là ký tự ☐ và chữ dồn. Chốt:
+
+- **Ô tick** trong mô tả Jira (danh sách việc cần làm: ADF `taskList`, markdown bản xuất `- [ ]`, `- [x]`) chuyển thành **Danh sách
+  kiểm tra** của việc (`checklist` của `TaskDetailDto`, mục `TaskChecklistItemDto`), đúng thứ tự; danh sách lồng làm phẳng; mục đã
+  tick trên Jira thì `isDone: true` (Jira không cho biết ai tick, lúc nào: ghi người làm và lúc issue cập nhật lần cuối). Mô tả
+  bỏ các dòng đó, giữ tiêu đề đoạn ("Tiêu chí riêng"). Quá 100 mục thì không tách, giữ nguyên trong mô tả (cảnh báo ở bản đối
+  chiếu); mục dài quá 300 ký tự thì cắt. Bình luận không đổi (ô tick trong bình luận vẫn là ☐, ☑).
+- **Tiêu đề** trong mô tả nhập thành thẻ `<h2>` (cấp 1, 2), `<h3>` (cấp 3), `<h4>` (cấp 4 trở xuống) thay cho dòng chữ đậm. Bình
+  luận vẫn dòng chữ đậm (bộ lọc bình luận không nhận thẻ tiêu đề). Đoạn "Tài liệu" (37.3) nhận cả tiêu đề dạng thẻ.
+- `TaskJiraImportDto.result.checklist` (không bắt buộc): số mục Danh sách kiểm tra tạo lúc nhập.
+
+Chỉ áp cho lần nhập từ nay; việc đã nhập muốn có thì "Xoá để nhập lại" (35.8).
+
+### 37.9 Web: mô tả dễ đọc như Jira (24/12/2026)
+
+Khung xem mô tả việc (mọi việc, không riêng việc nhập) định dạng gần Jira: chữ dòng cao hơn, đoạn cách nhau, `h2`/`h3`/`h4` to dần
+theo cấp và có khoảng trên dưới, danh sách có dấu đầu dòng hay số và thụt lề, mục danh sách cách nhau vừa phải, `code` có nền,
+trích dẫn có viền trái. Trình soạn mô tả hiện cùng kiểu với khung xem. Việc đã nhập theo cách cũ (tiêu đề là dòng đậm, ô tick là ☐)
+cũng thoáng hơn nhờ khoảng cách đoạn và dấu đầu dòng.
+
+Kịch bản phải thử trên web:
+
+1. Việc nhập mới có ô tick: Danh sách kiểm tra đủ mục, đúng trạng thái, tick, bỏ tick được; mô tả không còn ☐, còn tiêu đề đoạn.
+2. Mô tả có `h2`, `h3`, `h4`, đoạn, danh sách lồng, `code`, link: dễ đọc như Jira (ảnh đặt cạnh ảnh Jira CMS-70 user gửi); bản tối.
+3. Mô tả do người dùng gõ trên HRM (không tiêu đề) và việc nhập cũ vẫn hiện đúng, không vỡ; sửa mô tả rồi lưu không mất tiêu đề.
+4. Khung chi tiết hẹp (ngăn bên phải) và trang đầy đủ một việc; màn 390 px không tràn ngang.
+
+---
+
+## 38. Lọc chọn nhiều, nhớ kiểu xem, thẻ trang dự án (23/12/2026)
+
+User xem trang dự án CMS và yêu cầu: danh sách lựa chọn của các ô lọc rộng hơn, lựa chọn đã chọn nổi rõ; các ô lọc chọn được
+nhiều giá trị; nhớ kiểu Danh sách/Bảng việc chọn lần cuối; thẻ Giai đoạn, Việc… bỏ viền xanh khi bấm và thẻ đang chọn dạng tab
+tệp. Không đổi schema, không thêm route.
+
+### 38.1 API: tham số chọn nhiều
+
+Áp cho `GET /tasks`, `/tasks/board`, `/tasks/timeline`, `/tasks/calendar` (cùng bộ lọc, mục 3.1):
+
+| Tham số | Trước | Từ 23/12/2026 |
+|---|---|---|
+| `assigneeIds`, `status`, `priority` | đã nhận nhiều giá trị | không đổi |
+| `due` | một giá trị | nhiều giá trị cách nhau dấu phẩy, khớp **một trong** các điều kiện: `due=overdue,today` là quá hạn (chưa báo xong) hoặc hạn hôm nay (kể cả đã xong). `range` đứng riêng (ghép với giá trị khác là 400) |
+| `groupIds` (mới) | `groupId` một id | nhiều id giai đoạn, khớp một trong số đó; gửi cả `groupId` thì gộp. Việc con đi theo việc cha như `groupId` (mục 36.2) |
+| `sprintIds` (mới) | `sprintId` một id | nhiều id đợt, khớp một trong số đó; gửi cả `sprintId` thì gộp; việc con đi theo việc cha |
+| `backlog=true` kèm đợt | (trước đây là VÀ, ra rỗng) | đợt đã chọn **hoặc** việc chờ xếp |
+
+Các bộ lọc khác nhau vẫn nối bằng VÀ (giai đoạn VÀ trạng thái VÀ người…). Tham số cũ một giá trị vẫn chạy như trước (trợ lý AI,
+thẻ Việc chờ xếp và Đợt đang dùng). Danh sách dạng cây (mục 36): giai đoạn, đợt, việc chờ xếp xét trên việc cấp trên như cũ.
+Sai giá trị (`due=tomorrow`, `due=overdue,range`, `groupIds=4,a`, id ≤ 0, quá 50 id) là 400 `BAD_REQUEST`.
+
+### 38.2 Web: thanh lọc chọn nhiều
+
+Ô Người thực hiện, Trạng thái, Hạn nộp, Ưu tiên, Giai đoạn, Đợt chọn được nhiều giá trị (ô Điểm và ô Nhóm theo giữ như cũ).
+Đường dẫn ghi giá trị cách nhau dấu phẩy (mục 22.3: `assignee=12,15`, `taskGroup=4,7`, `sprint=5,backlog`); bộ lọc lưu trong
+trình duyệt dạng cũ (một giá trị) vẫn đọc được. Danh sách lựa chọn rộng theo chữ, tối thiểu bằng ô, tối đa 600px từ màn `lg`;
+lựa chọn đã chọn có nền màu chính nhạt, chữ đậm, ô đánh dấu đặc. Ô đóng ghi tên lựa chọn đầu "+n" khi chọn nhiều.
+
+### 38.3 Web: nhớ kiểu Danh sách/Bảng việc
+
+Lựa chọn Danh sách/Bảng việc lần cuối nhớ trong trình duyệt (theo công ty và người dùng, không theo dự án hay phạm vi). Mở thẻ
+Việc của dự án hay Việc của tôi mà đường dẫn không có `mode` thì dùng lựa chọn này thay cho mặc định Bảng việc.
+
+### 38.4 Mobile
+
+Không bắt buộc đổi. Muốn lọc nhiều giai đoạn, đợt thì dùng `groupIds`, `sprintIds` như 38.1.
+
+### 38.5 Kịch bản phải thử trên web
+
+1. Mỗi ô chọn nhiều: chọn, bỏ chọn nhiều giá trị; ô đóng ghi "A +2"; danh sách gọi đúng tham số; đường dẫn, F5 giữ; "Về mặc định"
+   xoá hết.
+2. Bộ lọc lưu kiểu cũ (một giá trị) trong trình duyệt vẫn mở đúng.
+3. Danh sách lựa chọn rộng tới 600px ở màn rộng, không tràn màn hẹp; lựa chọn đã chọn nổi rõ.
+4. Chọn Danh sách, mở dự án khác, mở lại trình duyệt: vẫn Danh sách; chọn Bảng việc thì ngược lại.
+5. Thẻ trang dự án: bấm chuột không còn viền xanh, dùng phím Tab có viền; thẻ đang chọn nền màu chính, chữ trắng, bo góc trên.
+6. Màn 390 px: thanh lọc trong khay dưới vẫn chọn nhiều được.

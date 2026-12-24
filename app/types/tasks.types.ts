@@ -343,7 +343,11 @@ export interface TaskListQuery {
 	/** Danh sách mã cách nhau dấu phẩy. */
 	status?: string;
 	priority?: string;
-	due?: TaskDueFilter;
+	/**
+	 * Một hay nhiều hạn cách nhau dấu phẩy (`overdue,today`, bridge mục 38), khớp một trong số đó; `range` đứng riêng kèm
+	 * `dueFrom`, `dueTo`.
+	 */
+	due?: TaskDueFilter | string;
 	dueFrom?: string;
 	dueTo?: string;
 	topLevel?: boolean;
@@ -353,8 +357,14 @@ export interface TaskListQuery {
 	page?: number;
 	limit?: number;
 	includeCancelled?: boolean;
+	/** Một giai đoạn (cũ). Thanh lọc gửi `groupIds`. */
 	groupId?: number;
+	/** Nhiều id giai đoạn cách nhau dấu phẩy, khớp một trong số đó (bridge mục 38, tối đa 50). */
+	groupIds?: string;
+	/** Một đợt (cũ; thẻ Việc chờ xếp và Đợt vẫn dùng). Thanh lọc gửi `sprintIds`. */
 	sprintId?: number;
+	/** Nhiều id đợt cách nhau dấu phẩy; kèm `backlog=true` là đợt đã chọn HOẶC việc chờ xếp (bridge mục 38). */
+	sprintIds?: string;
 	recurrenceId?: number;
 	/** Việc chờ xếp của dự án bật đợt (dùng kèm `projectId`). */
 	backlog?: boolean;
@@ -363,6 +373,24 @@ export interface TaskListQuery {
 	 * `>=`, `<`, `<=` kèm số, ghép bằng VÀ. Việc chưa có điểm tính là 0. VD `>=3`, `>=2,<=5`, `=0`.
 	 */
 	points?: string;
+	/**
+	 * Danh sách dạng cây (bridge mục 36.1): chỉ khi xem một dự án (`projectId`, `view` trống hoặc `project`), trả việc cấp trên
+	 * kèm việc con khớp bộ lọc. Không dùng kèm `parentId`. Dùng qua `service.listTree`.
+	 */
+	tree?: boolean;
+}
+
+/**
+ * Một dòng của danh sách dạng cây (`TaskTreeItemDto`, bridge mục 36.1): việc cấp trên, thêm việc con khớp bộ lọc nhắm việc
+ * (người, trạng thái, hạn, ưu tiên, điểm, tìm chữ). Không có bộ lọc như vậy thì `treeMatch` luôn `true`, `matchedChildren` rỗng.
+ */
+export interface TaskTreeItem extends TaskListItem {
+	/** Chính việc này khớp bộ lọc nhắm việc; `false`: chỉ hiện vì có việc con khớp, giao diện làm mờ. */
+	treeMatch: boolean;
+	/** Việc con khớp, cùng thứ tự với danh sách, tối đa 50. */
+	matchedChildren: TaskListItem[];
+	/** Tổng số việc con khớp (có thể hơn 50). */
+	matchedChildrenTotal: number;
 }
 
 export interface CreateTaskBody {
@@ -492,6 +520,46 @@ export interface TaskEvent {
 	createdAt: string;
 }
 
+/** Một liên kết với issue khác trong `payload.jira.links` (bridge 37.2); `phrase` đã dịch ("chặn", "liên quan tới"…). */
+export interface TaskJiraIssueLink {
+	phrase: string;
+	key: string;
+	summary: string | null;
+	url: string | null;
+}
+
+/**
+ * `payload.jira` của dòng `CREATED` ở việc nhập từ Jira từ 23/12/2026 (bridge 37.2). Mọi chữ là chữ thô của Jira: hiện bằng
+ * nội suy, không `v-html`.
+ */
+export interface TaskJiraCreatedInfo {
+	url: string | null;
+	type: string | null;
+	labels: string[];
+	timeSpent: number | null;
+	timeSpentText: string | null;
+	/** null khi bản xuất chỉ có số liên kết, xem `linkCount`. */
+	links: TaskJiraIssueLink[] | null;
+	linkCount: number;
+	/** Điểm trên Jira khi HRM đã làm tròn sang thang 1, 2, 3, 5, 8; null khi giữ nguyên. */
+	originalPoints: number | null;
+	/** Tiêu đề đầy đủ khi tiêu đề việc bị cắt ở 300 ký tự. */
+	fullTitle: string | null;
+	descriptionCut: boolean;
+	attachmentCount: number;
+}
+
+/** Payload dòng `CREATED` của việc nhập từ Jira. Việc nhập trước 23/12/2026 không có `jira`. */
+export interface TaskJiraCreatedPayload {
+	source: 'jira';
+	jiraKey: string;
+	jiraId?: string;
+	code?: string;
+	jiraStatus?: string;
+	toName?: string;
+	jira?: TaskJiraCreatedInfo;
+}
+
 export interface TaskActivityItem {
 	kind: 'comment' | 'event';
 	at: string;
@@ -562,6 +630,11 @@ export interface TaskProject {
 	wipLimits: TaskWipLimits | null;
 	/** Quy trình của dự án (bridge mục 34.5). */
 	workflow: TaskProjectWorkflowRef;
+	/**
+	 * Mốc bắt đầu tạm dừng nhắc hạn (ISO), null là nhắc bình thường (bridge mục 12.4, 22/12/2026). Khi có cờ, cron 08:00
+	 * không báo đến hạn, quá hạn, nghiệm thu chậm cho việc của dự án; hạn việc giữ nguyên.
+	 */
+	remindersPausedAt: string | null;
 }
 
 export interface TaskProjectWorkflowRef {
@@ -725,6 +798,8 @@ export interface UpdateTaskProjectBody {
 	endDate?: string | null;
 	useSprints?: boolean;
 	wipLimits?: TaskWipLimits | null;
+	/** true tạm dừng nhắc hạn (đang tạm dừng thì giữ mốc cũ), false nhắc lại. Chỉ quản lý dự án và ADMIN. */
+	remindersPaused?: boolean;
 }
 
 /** Bốn thẻ đếm đầu danh sách dự án (`GET /task-projects/summary`). */
@@ -999,4 +1074,238 @@ export interface TaskChangedEvent {
 export interface TaskCommentEvent {
 	taskId: number;
 	code: string;
+}
+
+// ─── Nhập từ Jira (bridge mục 35, openapi `/v1/task-jira-imports*`) ─────────────
+
+/** `FETCHING` Đang đọc từ Jira · `READY` Chờ đối chiếu · `IMPORTING` Đang ghi · `DONE` · `FAILED` · `CANCELLED`. */
+export type TaskJiraImportStatus = 'FETCHING' | 'READY' | 'IMPORTING' | 'DONE' | 'FAILED' | 'CANCELLED';
+
+export interface JiraImportPersonRef {
+	id: number;
+	fullName: string;
+}
+
+export interface JiraImportProjectRef {
+	id: number;
+	code: string;
+	name: string;
+}
+
+export interface JiraImportCounts {
+	/** Mọi issue của project, kể cả Epic. */
+	issues: number;
+	/** Epic, thành giai đoạn. */
+	epics: number;
+	/** Issue thành việc, KỂ CẢ việc con. */
+	tasks: number;
+	subtasks: number;
+	comments: number;
+	/** File đính kèm, giữ link về Jira. */
+	attachments: number;
+	sprints: number;
+	/** Việc có điểm ngoài thang 1, 2, 3, 5, 8 sẽ làm tròn lên. */
+	roundedPoints: number;
+	/** Việc chưa giao trên Jira, giao cho người tạo issue. */
+	unassigned: number;
+}
+
+export interface JiraImportStatusRow {
+	name: string;
+	/** Nhóm trạng thái của Jira: `new`, `indeterminate`, `done`. */
+	jiraCategory: string | null;
+	count: number;
+	/** Tên trạng thái HRM gợi ý; `null` là không gợi ý được (web để trống, bắt chọn). */
+	suggested: string | null;
+}
+
+export interface JiraImportPersonRow {
+	accountId: string;
+	displayName: string;
+	asAssignee: number;
+	asReporter: number;
+	asCommenter: number;
+	/** Nhân viên trùng họ tên (bỏ dấu), chỉ khi đúng một người. */
+	suggestedEmployeeId: number | null;
+}
+
+export type JiraImportTypeLevel = 'EPIC' | 'TASK' | 'SUBTASK';
+
+export interface JiraImportTypeRow {
+	/** Tên loại issue trên Jira (Bug, Story, Sub-task…): dữ liệu của Jira, hiện nguyên. */
+	name: string;
+	level: JiraImportTypeLevel;
+	levelLabel: string;
+	count: number;
+}
+
+export interface JiraImportGroupRow {
+	key: string;
+	name: string;
+	startDate: string | null;
+	endDate: string | null;
+	taskCount: number;
+}
+
+export interface JiraImportSprintRow {
+	name: string;
+	startDate: string;
+	endDate: string;
+	status: TaskSprintStatus;
+	statusLabel: string;
+	datesFromIssues: boolean;
+	issueCount: number;
+}
+
+export interface JiraImportWorkflowStatus {
+	name: string;
+	category: TaskStatus;
+	categoryLabel: string;
+}
+
+export interface JiraImportWorkflow {
+	name: string;
+	exists: boolean;
+	/** Quy trình đã có mà không dùng được (đã cất, thiếu trạng thái); xác nhận sẽ lỗi. */
+	problem: string | null;
+	/** Mười trạng thái đích để chọn khi ghép. */
+	statuses: JiraImportWorkflowStatus[];
+}
+
+/** Bản đối chiếu, có từ `READY`, chỉ ở chi tiết. */
+export interface TaskJiraImportSummary {
+	projectKey: string;
+	projectName: string | null;
+	siteUrl: string;
+	counts: JiraImportCounts;
+	statuses: JiraImportStatusRow[];
+	people: JiraImportPersonRow[];
+	types: JiraImportTypeRow[];
+	groups: JiraImportGroupRow[];
+	sprints: JiraImportSprintRow[];
+	/** Tối đa 100 dòng, dòng cuối đếm phần còn lại. */
+	warnings: string[];
+	/** Có dòng nào thì không xác nhận được (`JIRA_IMPORT_BLOCKED`). */
+	blockers: string[];
+	workflow: JiraImportWorkflow;
+	/** Số hiệu việc tạo mới đầu tiên sau khi nhập, ví dụ `CMS-164`. */
+	nextTaskCode: string;
+}
+
+export interface TaskJiraImportMapping {
+	statusMap: Record<string, string>;
+	people: Record<string, number>;
+	managerId: number;
+	projectName: string;
+	typePrefixes: Record<string, string>;
+	pauseReminders: boolean;
+}
+
+export interface TaskJiraImportResult {
+	projectId: number;
+	projectCode: string;
+	workflowId: number;
+	workflowCreated: boolean;
+	tasks: number;
+	subtasks: number;
+	groups: number;
+	sprints: number;
+	comments: number;
+	members: number;
+	/** Bộ đếm số hiệu sau khi nhập. */
+	maxNumber: number;
+	/** Số mục File & link tạo lúc nhập (bridge mục 37.3); lượt nhập trước 23/12/2026 không có. */
+	links?: number;
+	/** Có khi dự án đã bị xoá để nhập lại (bridge mục 35.8). */
+	projectDeleted?: JiraImportProjectDeleted;
+}
+
+/** Dự án của lượt nhập đã bị xoá để nhập lại (bridge mục 35.8): lúc nào, ai xoá, bao nhiêu việc. */
+export interface JiraImportProjectDeleted {
+	at: string;
+	byId: number;
+	byName: string;
+	tasks: number;
+}
+
+/**
+ * `GET /v1/task-jira-imports/:id/project-usage` (bridge mục 35.8): những gì mất khi xoá dự án của lượt. `tasks` gồm cả
+ * việc con; các số `…After` là thứ làm trên HRM sau `importedAt`; `outsideDependencies` là phụ thuộc sang dự án khác.
+ */
+export interface JiraImportProjectUsage {
+	project: JiraImportProjectRef;
+	importedAt: string;
+	tasks: number;
+	subtasks: number;
+	comments: number;
+	files: number;
+	links: number;
+	recurrences: number;
+	tasksAfter: number;
+	commentsAfter: number;
+	changesAfter: number;
+	outsideDependencies: number;
+}
+
+/** Một dòng lịch sử (`GET /v1/task-jira-imports`): không có `summary`, `mapping`, `result`. */
+export interface TaskJiraImportListItem {
+	id: number;
+	siteUrl: string;
+	projectKey: string;
+	projectName: string | null;
+	status: TaskJiraImportStatus;
+	statusLabel: string;
+	/** Đang đọc: số issue đã đọc; đang ghi: số việc đã ghi. */
+	progress: number;
+	/** Tổng để tính phần trăm; `null` khi Jira chưa cho biết. */
+	total: number | null;
+	errorCode: string | null;
+	errorMessage: string | null;
+	/** Dự án đã tạo khi `DONE`; null khi dự án đã bị xoá để nhập lại (xem `projectDeleted`). */
+	project: JiraImportProjectRef | null;
+	/** Dự án của lượt đã bị xoá để nhập lại (bridge mục 35.8); có ở cả danh sách lịch sử. */
+	projectDeleted?: JiraImportProjectDeleted | null;
+	createdBy: JiraImportPersonRef;
+	confirmedBy: JiraImportPersonRef | null;
+	createdAt: string;
+	updatedAt: string;
+	finishedAt: string | null;
+	counts: JiraImportCounts | null;
+}
+
+/**
+ * Chi tiết một lượt nhập (`GET /v1/task-jira-imports/:id`, và phản hồi của POST, confirm, cancel). Ba trường cuối
+ * openapi để không bắt buộc: `summary` có từ `READY`, `mapping` sau khi xác nhận, `result` khi `DONE`.
+ */
+export interface TaskJiraImport extends TaskJiraImportListItem {
+	summary?: TaskJiraImportSummary | null;
+	mapping?: TaskJiraImportMapping | null;
+	result?: TaskJiraImportResult | null;
+}
+
+/** Body `POST /v1/task-jira-imports`. Mã API chỉ đi trong đúng request này, không lưu ở đâu. */
+export interface StartTaskJiraImportBody {
+	url: string;
+	email: string;
+	token: string;
+}
+
+/** Body `POST /v1/task-jira-imports/:id/confirm` (bridge mục 35.4). */
+export interface ConfirmTaskJiraImportBody {
+	statusMap: Record<string, string>;
+	people: Record<string, number>;
+	managerId: number;
+	projectName?: string;
+	typePrefixes?: Record<string, string>;
+	pauseReminders?: boolean;
+}
+
+/** `error.details` của 400 `JIRA_IMPORT_MAPPING_INCOMPLETE`. */
+export interface JiraImportMappingProblems {
+	missingStatuses: string[];
+	unknownTargets: Array<{ jiraStatus: string; value: string }>;
+	missingPeople: Array<{ accountId: string; displayName: string }>;
+	unknownEmployees: Array<{ accountId: string; displayName: string; employeeId: number }>;
+	manager: 'NOT_FOUND' | 'NOT_ACTIVE' | null;
+	problems: string[];
 }

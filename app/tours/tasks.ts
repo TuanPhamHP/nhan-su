@@ -14,24 +14,34 @@ export interface TasksMyTourContext {
 	showMine: () => void;
 }
 
-/** "Làm việc được giao" ở trang Công việc. */
+/**
+ * "Làm việc được giao" ở thẻ Việc của tôi. Sửa 23/12/2026 theo bố cục gộp: thẻ Dự án đứng trước (mục Công việc ở thanh
+ * bên mở thẻ này), việc của dự án nằm trong từng dự án, không còn ô chọn dự án trên thanh phạm vi; bước đổi cách xem gộp
+ * vào bước bảng việc để giữ năm bước.
+ */
 export function tasksMyTour(ctx: TasksMyTourContext): TourDefinition {
 	return {
 		id: 'tasks-my',
-		version: 3,
+		version: 5,
 		steps: [
+			{
+				id: 'tabs',
+				target: '[data-tour="task-top-tabs"]',
+				title: 'Dự án và việc của bạn',
+				body: 'Thẻ **Dự án** có mọi dự án, mở một dự án là thấy việc của dự án đó. Thẻ **Việc của tôi** là việc của riêng bạn.',
+				onEnter: () => ctx.showMine(),
+			},
 			{
 				id: 'scope',
 				target: '[data-tour="task-scope"]',
-				title: 'Một trang cho mọi việc',
-				body: 'Chọn xem việc **Tôi làm**, **Tôi giao**, **Tôi theo dõi**, **Tôi nghiệm thu**, việc của phòng bạn, hoặc chọn một dự án ở ô bên cạnh.',
-				onEnter: () => ctx.showMine(),
+				title: 'Chọn xem việc nào',
+				body: 'Bấm **Tôi làm**, **Tôi giao**, **Tôi theo dõi**, **Tôi nghiệm thu**, hoặc xem việc của phòng bạn.',
 			},
 			{
 				id: 'board',
 				target: '[data-tour="task-board"]',
 				title: 'Làm xong thì kéo qua cột',
-				body: 'Mỗi cột là một trạng thái. Làm xong kéo thẻ sang **Chờ nghiệm thu**, người giao sẽ nghiệm thu.',
+				body: 'Mỗi cột là một trạng thái. Làm xong kéo thẻ sang **Chờ nghiệm thu**. Muốn xem theo dòng thì gạt sang **Danh sách**.',
 			},
 			{
 				id: 'review',
@@ -46,12 +56,6 @@ export function tasksMyTour(ctx: TasksMyTourContext): TourDefinition {
 				title: 'Giao việc',
 				body: 'Bấm **Tạo việc** để giao cho mình hoặc cho đồng nghiệp, chỉ cần tiêu đề và người làm, hạn và điểm điền thêm nếu có.',
 				when: () => ctx.canCreate(),
-			},
-			{
-				id: 'views',
-				target: '[data-tour="task-board-tab"]',
-				title: 'Đổi cách xem',
-				body: 'Gạt sang **Danh sách** để xem việc theo dòng, hoặc mở thẻ **Tiến độ**, **Lịch** ở trên. Bộ lọc giữ nguyên.',
 			},
 		],
 	};

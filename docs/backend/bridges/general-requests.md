@@ -59,7 +59,7 @@ Mọi route cần đăng nhập. Không xem được phiếu thì **404** như p
 
 | Method | Path | Ai | Ghi chú |
 |---|---|---|---|
-| GET | `/templates` | Mọi người | `?isActive=true` khi cho người dùng chọn. Có `codePrefix`, `defaultWatcherIds` |
+| GET | `/templates` | Mọi người | `?isActive=true` khi cho người dùng chọn, `?isActive=false` chỉ loại đã tắt (trước 15/12/2026 `false` trả nhầm loại đang bật), giá trị khác là 400. Có `codePrefix`, `defaultWatcherIds`. Danh sách rỗng ở công ty cũ là do chưa từng nhận 5 loại mặc định: người vận hành chạy `tenancy:seed-all -- --only request-types --apply` (`docs/seeds.md`) |
 | GET | `/templates/:id` | Mọi người | |
 | POST | `/templates` | Quyền `request-type:manage` | Thêm `codePrefix` (A-Z, 0-9, 1–10 ký tự), `defaultWatcherIds`, `isActive`. `category` thuộc 5 nhóm cố định, `fields[].key` theo `^[A-Za-z0-9_]{1,50}$` (mục 0). Tự tạo luồng mặc định "người gửi chọn" |
 | PATCH | `/templates/:id` | `request-type:manage` | Như trên; `isActive: false` là tắt mẫu (không tạo phiếu mới được). Đổi `fields` làm hỏng điều kiện của luồng → 409 `TEMPLATE_FLOW_CONDITION_BROKEN` |
@@ -112,7 +112,7 @@ Mọi route thao tác trả **chi tiết phiếu mới nhất** (`GeneralRequest
 | Method | Path | Ghi chú |
 |---|---|---|
 | GET | `/v1/approval-delegations` | Uỷ quyền tôi giao và người khác giao cho tôi, chưa huỷ. `isMine` = tôi là người uỷ quyền. `state` `UPCOMING`/`ACTIVE`/`EXPIRED` theo ngày Việt Nam, `stateLabel` ("Sắp tới", "Đang hiệu lực", "Đã hết hạn"), `canCancel` = của tôi và chưa hết hạn |
-| POST | `/v1/approval-delegations` | `{ delegateId, startDate, endDate, note? }`, ngày `YYYY-MM-DD`, từ hôm nay, tối đa 90 ngày. Người kia đang uỷ ngược lại cho mình trong khoảng chồng → 409 `APPROVAL_DELEGATION_CYCLE` |
+| POST | `/v1/approval-delegations` | `{ delegateId, startDate, endDate, note? }`, ngày `YYYY-MM-DD`, từ hôm nay, tối đa 90 ngày. Người kia đang uỷ ngược lại cho mình trong khoảng chồng → 409 `APPROVAL_DELEGATION_CYCLE`. Response 201 có thêm `warnings[]` (V-12, B23, xem dưới) |
 | DELETE | `/v1/approval-delegations/:id` | Chỉ người uỷ quyền huỷ được → 204. Chỉ hiện nút khi `canCancel` |
 
 Uỷ quyền áp khi **bước tới lượt** trong khoảng ngày: lượt của người vắng chuyển sang người được uỷ quyền, hiện
@@ -120,6 +120,24 @@ Uỷ quyền áp khi **bước tới lượt** trong khoảng ngày: lượt c�
 còn làm việc (tối đa 5 tầng). Bước đã tới lượt trước khi uỷ quyền thì không đổi, huỷ uỷ quyền cũng không lấy lại lượt đã
 chuyển; người duyệt tự chuyển nếu cần. Ở bước "tất cả", người được uỷ quyền đã có lượt riêng thì lượt của người vắng ở
 yên, để bước không mất một lượt đồng ý.
+
+**Cảnh báo sau khi tạo (V-12, B23, 14/12/2026).** Mỗi dòng uỷ quyền có `warnings: DelegationWarning[]`; danh sách `GET` luôn
+rỗng, chỉ response `POST` có nội dung. Uỷ quyền **vẫn được tạo**; cảnh báo nói người được uỷ quyền sẽ nhận lượt mà không quyết
+định được, hoặc (người nhận là ADMIN, V-12b) quyết định được nhưng tính là duyệt thay (hiện chỉ phiếu chi: thiếu quyền kế toán;
+phiếu đề xuất không có cảnh báo nào). Web hiện từng `message` ngay sau khi
+lưu (khung vàng, không chặn), kèm câu "Uỷ quyền chỉ áp cho bước tới lượt sau khi tạo; phiếu đang chờ bạn lúc này vẫn ở hộp duyệt
+của bạn, muốn giao thì chuyển lượt."
+
+```typescript
+interface DelegationWarning {
+  targetType: string;          // 'EXPENSE_REQUEST'
+  targetId: number | null;     // null: cảnh báo chung, không gắn phiếu (người nhận thiếu quyền mà bạn đang có)
+  targetCode: string | null;   // 'TU-0003/2026'
+  stepName: string | null;     // 'Kế toán kiểm'
+  permission: string | null;   // mã quyền người nhận thiếu, 'expense:review'
+  message: string;             // câu tiếng Việt, hiện nguyên
+}
+```
 
 ### 2.5 Số đếm
 
@@ -146,7 +164,8 @@ export type ApprovalStepStatus = 'WAITING' | 'PENDING' | 'APPROVED' | 'REJECTED'
 export type ApprovalAssignmentStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'RETURNED' | 'TRANSFERRED' | 'SUPERSEDED';
 export type ApprovalActionType =
   | 'SUBMIT' | 'RESUBMIT' | 'APPROVE' | 'REJECT' | 'RETURN' | 'TRANSFER' | 'REASSIGN'
-  | 'DELEGATE' | 'AUTO_APPROVE' | 'SKIP' | 'OVERRIDE' | 'CANCEL';
+  | 'DELEGATE' | 'AUTO_APPROVE' | 'SKIP' | 'OVERRIDE' | 'CANCEL'
+  | 'AMEND';  // chỉ phiếu chi (V-25b): kế toán sửa phiếu làm vòng mới mở; phiếu đề xuất không có
 export type WatcherSource = 'DEFAULT' | 'ADDED' | 'CONSULT';
 
 export interface Person { id: number; fullName: string }
@@ -364,7 +383,8 @@ Có thể chèn số hiệu `code` vào đầu bản in. `printTemplate` null �
 | `REQUEST_TRANSFER_HOLDER` | 400 | Bước "tất cả": chuyển cho người đã có lượt ở bước đó |
 | `REQUEST_REASSIGN_NOT_HOLDER` | 400 | Người cũ không giữ bước nào đang mở |
 | `REQUEST_MENTION_NOT_VIEWER` | 400 | Nhắc tên người chưa xem được phiếu |
-| `REQUEST_FILE_TYPE`, `REQUEST_FILE_TOO_LARGE`, `REQUEST_FILE_LIMIT`, `REQUEST_FILE_REQUIRED` | 400 | File |
+| `REQUEST_FILE_TYPE`, `REQUEST_FILE_LIMIT`, `REQUEST_FILE_REQUIRED` | 400 | File |
+| `FILE_TOO_LARGE` | 413 | File hơn 10 MB, `details.maxBytes` = 10485760. Trước 15/12/2026 gần như luôn là 413 `UNKNOWN_ERROR`; mã `REQUEST_FILE_TOO_LARGE` không còn trả |
 | `REQUEST_FILE_NOT_FOUND` | 404 | File không có hoặc đã gỡ |
 | `REQUEST_EMPLOYEE_INVALID` | 400 | Người theo dõi, người được mời không tồn tại hoặc đã nghỉ |
 | `APPROVAL_FLOW_INVALID` | 400 | Luồng sai nghĩa (thiếu vai trò, trường điều kiện lạ, giá trị điều kiện sai kiểu, mã quyền lạ...) |

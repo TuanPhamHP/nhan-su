@@ -39,6 +39,7 @@ import type {
 	TaskSprintCloseResult,
 	TaskSprintMoveTo,
 	TaskTimeline,
+	TaskTreeItem,
 	TransitionTaskBody,
 	UpdateTaskBody,
 	UpdateTaskProjectBody,
@@ -75,6 +76,15 @@ export const useTasksService = () => {
 
 		async list(query: TaskListQuery): Promise<{ data: TaskListItem[]; meta: PaginatedMeta }> {
 			const res = await authFetch<ListResponse<TaskListItem>>('/v1/tasks', { params: cleanQuery(query) });
+			return { data: res.data, meta: res.meta };
+		},
+
+		/**
+		 * Danh sách dạng cây của một dự án (bridge mục 36.1): việc cấp trên khớp bộ lọc hoặc có việc con khớp, kèm
+		 * `treeMatch`, `matchedChildren`. Cần `projectId`; phân trang, `meta.total` theo dòng cấp trên.
+		 */
+		async listTree(query: Omit<TaskListQuery, 'tree' | 'parentId'>): Promise<{ data: TaskTreeItem[]; meta: PaginatedMeta }> {
+			const res = await authFetch<ListResponse<TaskTreeItem>>('/v1/tasks', { params: cleanQuery({ ...query, tree: true }) });
 			return { data: res.data, meta: res.meta };
 		},
 

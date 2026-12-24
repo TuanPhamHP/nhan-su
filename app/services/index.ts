@@ -49,4 +49,6 @@ export * from './recruitment-me.service';
 export * from './office.service';
 export * from './tasks.service';
 export * from './task-workflows.service';
+export * from './task-jira-imports.service';
 export * from './kpi.service';
+export * from './expense.service';

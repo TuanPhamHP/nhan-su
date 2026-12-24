@@ -4,9 +4,19 @@
 	import TaskPriorityBadge from '~/components/modules/tasks/TaskPriorityBadge.vue';
 	import TaskQuickCreate from '~/components/modules/tasks/TaskQuickCreate.vue';
 	import TaskStatusButton from '~/components/modules/tasks/TaskStatusButton.vue';
+	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskActionResult } from '~/composables/useTaskActions';
 	import type { TaskListGroupBy } from '~/composables/useTaskFilters';
-	import type { TaskDetail, TaskGroup as TaskGroupData, TaskListItem, TaskPriority, TaskTransitionOption } from '~/types/tasks.types';
+	import type {
+		TaskDetail,
+		TaskGroup as TaskGroupData,
+		TaskListItem,
+		TaskPriority,
+		TaskSort,
+		TaskTransitionOption,
+		TaskTreeItem,
+	} from '~/types/tasks.types';
+	import { taskGroupProgress } from '~/utils/task-nav';
 	import {
 		BOARD_STATUSES,
 		DUE_TONE_CLASS,
@@ -17,6 +27,7 @@
 		dueTone,
 		groupMyTasks,
 		taskDueText,
+		taskErrorInfo,
 		vnToday,
 		waitingText,
 	} from '~/utils/tasks.utils';
@@ -29,6 +40,12 @@
 	 * Kiểu Jira (sửa 01/12/2026): việc con nằm ngay dưới việc cha, thụt vào, bấm mũi tên ở việc cha để gập. Việc con mà
 	 * việc cha không có trong danh sách (bị lọc, không xem được) thì đứng riêng, ghi việc cha. Nhóm theo dự án, nhóm việc
 	 * hay đợt thì việc con theo nhóm của việc cha (việc con không có nhóm việc, đợt riêng).
+	 *
+	 * Danh sách dạng cây (`tree`, trang một dự án, bridge mục 36, 23/12/2026): dòng là việc cấp trên máy chủ trả từ
+	 * `tree=true`, không tự lồng phía trình duyệt nữa. Việc có việc con có mũi tên và chip "xong/tổng" (`subtasks`), mặc định
+	 * gập; mở thì tải đủ việc con (`parentId`, cùng thứ tự), giữ theo id tới khi danh sách tải lại. Đang lọc thì việc con
+	 * khớp (`matchedChildren`) hiện sẵn dưới việc cha, việc cha không tự khớp (`treeMatch: false`) làm mờ, kèm nút "Xem đủ N
+	 * việc con". Đổi bộ lọc (`treeKey`) thì mọi dòng về gập. Đầu nhóm ghi số việc và % xong của các việc cấp trên.
 	 */
 	type TaskGroupBy = TaskListGroupBy;
 
@@ -47,8 +64,27 @@
 			taskGroups?: TaskGroupData[];
 			/** Thành viên dự án vai Quản lý, Thành viên (ADMIN); Người xem chỉ thấy chữ. */
 			canEditGroup?: boolean;
+			/** Danh sách dạng cây (`tree=true`, chỉ trang một dự án). */
+			tree?: boolean;
+			/** Đổi giá trị (bộ lọc đổi) thì việc con về gập, bỏ phần đã tải. */
+			treeKey?: string;
+			/** Thứ tự của danh sách, gửi kèm khi tải việc con (`parentId`). */
+			sort?: TaskSort;
+			/** Đang lọc: nhóm theo giai đoạn chỉ hiện giai đoạn có việc (khỏi một dãy đầu nhóm "0 việc"). */
+			hideEmptyGroups?: boolean;
 		}>(),
-		{ showProject: false, activeCode: null, quickCreate: null, disabled: false, taskGroups: () => [], canEditGroup: false },
+		{
+			showProject: false,
+			activeCode: null,
+			quickCreate: null,
+			disabled: false,
+			taskGroups: () => [],
+			canEditGroup: false,
+			tree: false,
+			treeKey: '',
+			sort: 'dueDate',
+			hideEmptyGroups: false,
+		},
 	);
 
 	const emit = defineEmits<{
@@ -59,15 +95,103 @@
 	}>();
 
 	const actions = useTaskActions();
+	const service = useTasksService();
+	const toast = useToast();
 	const today = vnToday();
 	const narrow = useNarrowScreen();
 	const rows = ref<TaskListItem[]>([]);
+
+	// ─── Cây (chỉ khi `tree`) ───────────────────────────────────────────────
+	/** Việc con đã tải đủ qua `parentId`, theo id việc cha. */
+	const kids = ref(new Map<number, TaskListItem[]>());
+	const kidsLoading = ref(new Set<number>());
+	const kidsError = ref(new Set<number>());
+	/** Việc cha người dùng đã mở (khi không có việc con khớp bộ lọc). */
+	const opened = ref(new Set<number>());
+	/** Việc cha có việc con khớp bộ lọc (mở sẵn) mà người dùng đã gập. */
+	const closedMatched = ref(new Set<number>());
+	/** Việc cha đã bấm "Xem đủ N việc con". */
+	const fullShown = ref(new Set<number>());
+
+	const matchedOf = (t: TaskListItem): TaskListItem[] => (props.tree ? ((t as Partial<TaskTreeItem>).matchedChildren ?? []) : []);
+	const isDimmed = (t: TaskListItem) => props.tree && (t as Partial<TaskTreeItem>).treeMatch === false;
+	const treeHasKids = (t: TaskListItem) => t.subtasks.total > 0 || matchedOf(t).length > 0;
+	function treeOpen(t: TaskListItem) {
+		return matchedOf(t).length ? !closedMatched.value.has(t.id) : opened.value.has(t.id);
+	}
+	function withSet(set: Set<number>, id: number, on: boolean) {
+		const next = new Set(set);
+		if (on) next.add(id);
+		else next.delete(id);
+		return next;
+	}
+
+	/** Tải đủ việc con (cả việc huỷ, bridge mục 36.3). `silent`: tải lại ngầm khi danh sách đổi, giữ bản cũ tới khi có bản mới. */
+	async function loadKids(t: TaskListItem, silent = false) {
+		if (!silent) {
+			kidsLoading.value = withSet(kidsLoading.value, t.id, true);
+			kidsError.value = withSet(kidsError.value, t.id, false);
+		}
+		try {
+			const res = await service.list({ parentId: t.id, sort: props.sort, limit: 500 });
+			const next = new Map(kids.value);
+			next.set(t.id, res.data);
+			kids.value = next;
+		} catch (err) {
+			if (silent) return;
+			kidsError.value = withSet(kidsError.value, t.id, true);
+			toast.error(taskErrorInfo(err, 'Chưa tải được việc con.').message);
+		} finally {
+			if (!silent) kidsLoading.value = withSet(kidsLoading.value, t.id, false);
+		}
+	}
+
+	function toggleKids(t: TaskListItem) {
+		if (matchedOf(t).length) {
+			closedMatched.value = withSet(closedMatched.value, t.id, !closedMatched.value.has(t.id));
+			return;
+		}
+		const open = !opened.value.has(t.id);
+		opened.value = withSet(opened.value, t.id, open);
+		if (open && !kids.value.has(t.id) && !kidsLoading.value.has(t.id)) loadKids(t);
+	}
+
+	function showAllKids(t: TaskListItem) {
+		fullShown.value = withSet(fullShown.value, t.id, true);
+		closedMatched.value = withSet(closedMatched.value, t.id, false);
+		if (!kids.value.has(t.id)) loadKids(t);
+	}
+
+	/** Danh sách vừa tải lại (thời gian thực, việc con đổi, Tải thêm): bỏ phần đã tải của dòng đang gập, tải lại dòng đang mở. */
+	function refreshOpenKids() {
+		const keep = new Set([...opened.value, ...fullShown.value]);
+		const next = new Map<number, TaskListItem[]>();
+		for (const [id, list] of kids.value) if (keep.has(id)) next.set(id, list);
+		kids.value = next;
+		for (const id of keep) {
+			const t = rows.value.find(r => r.id === id);
+			if (t) loadKids(t, true);
+		}
+	}
+
 	watch(
 		() => props.tasks,
-		v => {
+		(v, prev) => {
 			rows.value = [...v];
+			if (props.tree && prev) refreshOpenKids();
 		},
 		{ immediate: true },
+	);
+	// Bộ lọc đổi: dữ liệu cây khác hẳn, mọi việc con về gập như lúc mới mở trang (bridge mục 36.7, kịch bản 3).
+	watch(
+		() => props.treeKey,
+		() => {
+			kids.value = new Map();
+			kidsError.value = new Set();
+			opened.value = new Set();
+			closedMatched.value = new Set();
+			fullShown.value = new Set();
+		},
 	);
 
 	interface Group {
@@ -149,7 +273,7 @@
 		if (props.groupBy === 'taskGroup') {
 			const groupOf = (t: TaskListItem) => rootOf(t, byId).group;
 			const out: Group[] = props.taskGroups
-				.filter(g => !g.archived || list.some(t => groupOf(t)?.id === g.id))
+				.filter(g => ((!g.archived && !props.hideEmptyGroups) || list.some(t => groupOf(t)?.id === g.id)))
 				.map(g => ({
 					key: `tg-${g.id}`,
 					label: g.archived ? `${g.name} (đã cất)` : g.name,
@@ -179,8 +303,10 @@
 		task: TaskListItem;
 		/** 0: việc cấp trên hoặc việc con đứng riêng; 1: việc con nằm dưới việc cha. */
 		depth: 0 | 1;
-		/** Số việc con nằm ngay dưới (chỉ việc cha). */
+		/** Số việc con nằm ngay dưới (chỉ việc cha); khác 0 thì có mũi tên. Ở cây là số việc con theo `subtasks`. */
 		kids: number;
+		/** Dòng phụ của cây dưới việc cha `task`: đang tải, tải hỏng, nút "Xem đủ N việc con". */
+		kind?: 'loading' | 'error' | 'more';
 	}
 
 	/** Việc cha đang gập (không nhớ trong trình duyệt: mở trang là thấy đủ việc con). */
@@ -211,7 +337,49 @@
 		}
 		return out;
 	}
-	const groupRows = computed(() => new Map(groups.value.map(g => [g.key, treeRows(g.tasks)] as const)));
+
+	/**
+	 * Dòng của cây trong một nhóm: việc cấp trên, rồi (nếu đang mở) việc con khớp bộ lọc hay đủ việc con đã tải, kèm dòng
+	 * đang tải, tải hỏng, "Xem đủ N việc con".
+	 */
+	function treeModeRows(tasks: TaskListItem[]): TreeRow[] {
+		const out: TreeRow[] = [];
+		for (const t of tasks) {
+			const has = treeHasKids(t);
+			out.push({ task: t, depth: 0, kids: has ? Math.max(t.subtasks.total, matchedOf(t).length) : 0 });
+			if (!has || !treeOpen(t)) continue;
+			const matched = matchedOf(t);
+			const useMatched = matched.length > 0 && !fullShown.value.has(t.id);
+			const children = useMatched ? matched : kids.value.get(t.id);
+			if (!children) {
+				out.push({ task: t, depth: 1, kids: 0, kind: kidsError.value.has(t.id) ? 'error' : 'loading' });
+				continue;
+			}
+			for (const c of children) out.push({ task: c, depth: 1, kids: 0 });
+			if (useMatched && t.subtasks.total > matched.length) out.push({ task: t, depth: 1, kids: 0, kind: 'more' });
+		}
+		return out;
+	}
+	const groupRows = computed(() => new Map(groups.value.map(g => [g.key, props.tree ? treeModeRows(g.tasks) : treeRows(g.tasks)] as const)));
+	const rowKey = (r: TreeRow) => (r.kind ? `${r.kind}-${r.task.id}` : `${r.depth}-${r.task.id}`);
+
+	/** Mũi tên của một dòng: đang mở không, bấm thì làm gì (cây tải việc con, danh sách phẳng chỉ gập). */
+	const rowOpen = (r: TreeRow) => (props.tree ? treeOpen(r.task) : !folded.value.has(r.task.id));
+	function onToggle(r: TreeRow) {
+		if (props.tree) toggleKids(r.task);
+		else toggleFold(r.task.id);
+	}
+	/** Chip việc con: cây ghi "xong/tổng" theo `subtasks`, danh sách phẳng ghi số việc con đang lồng. */
+	const kidsChip = (r: TreeRow) => (props.tree ? `${r.task.subtasks.done}/${r.task.subtasks.total}` : String(r.kids));
+	const kidsChipTitle = (r: TreeRow) =>
+		props.tree ? `${r.task.subtasks.done}/${r.task.subtasks.total} việc con đã xong` : `${r.kids} việc con`;
+	const showKidsChip = (r: TreeRow) => r.kids > 0 && (!props.tree || r.task.subtasks.total > 0);
+	/** Đầu nhóm: cây ghi số việc cấp trên và % xong; danh sách phẳng ghi số việc và tổng điểm như cũ. */
+	function groupSummary(g: Group) {
+		if (!props.tree) return `${g.tasks.length} việc · ${groupPoints(g)} điểm`;
+		const p = taskGroupProgress(g.tasks);
+		return `${g.tasks.length} việc · ${p.percent}% xong`;
+	}
 
 	const collapsed = ref<Record<string, boolean>>({});
 	onMounted(() => {
@@ -232,7 +400,25 @@
 
 	function replaceRow(updated: TaskListItem) {
 		const i = rows.value.findIndex(t => t.id === updated.id);
-		if (i >= 0) rows.value.splice(i, 1, updated);
+		if (i >= 0) {
+			const old = rows.value[i] as Partial<TaskTreeItem>;
+			// Cây: bản việc máy chủ trả không có `treeMatch`, `matchedChildren`; giữ của dòng cũ.
+			rows.value.splice(
+				i,
+				1,
+				props.tree ? { ...updated, treeMatch: old.treeMatch, matchedChildren: old.matchedChildren, matchedChildrenTotal: old.matchedChildrenTotal } as TaskListItem : updated,
+			);
+			return;
+		}
+		if (!props.tree) return;
+		// Việc con: thay trong phần đã tải đủ và trong việc con khớp bộ lọc của dòng cha.
+		const next = new Map(kids.value);
+		for (const [pid, list] of kids.value) if (list.some(x => x.id === updated.id)) next.set(pid, list.map(x => (x.id === updated.id ? updated : x)));
+		kids.value = next;
+		rows.value = rows.value.map(r => {
+			const m = matchedOf(r);
+			return m.some(x => x.id === updated.id) ? ({ ...r, matchedChildren: m.map(x => (x.id === updated.id ? updated : x)) } as TaskListItem) : r;
+		});
 	}
 
 	function handle(result: TaskActionResult, revert?: TaskListItem) {
@@ -315,66 +501,97 @@
 			>
 				<Icon name="heroicons:chevron-down" class="h-4 w-4 transition-transform" :class="collapsed[g.key] ? '-rotate-90' : ''" aria-hidden="true" />
 				<span class="min-w-0 truncate">{{ g.label }}</span>
-				<span class="shrink-0 font-normal text-gray-500 dark:text-gray-400">{{ g.tasks.length }} việc · {{ groupPoints(g) }} điểm</span>
+				<span class="shrink-0 font-normal text-gray-500 dark:text-gray-400" data-testid="task-group-summary">{{ groupSummary(g) }}</span>
 			</button>
 			<ul v-if="!collapsed[g.key]" class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
+				<template v-for="row in groupRows.get(g.key) ?? []" :key="rowKey(row)">
+				<!-- Dòng phụ của cây: đang tải, tải hỏng, Xem đủ việc con -->
+				<li v-if="row.kind" class="py-2 pl-10 pr-3 text-xs" :data-testid="`task-subtask-${row.kind}`">
+					<span v-if="row.kind === 'loading'" class="text-gray-500 dark:text-gray-400">Đang tải việc con…</span>
+					<span v-else-if="row.kind === 'error'" class="text-rose-600 dark:text-rose-400">
+						Chưa tải được việc con.
+						<button type="button" class="font-medium underline" @click="loadKids(row.task)">Thử lại</button>
+					</span>
+					<button v-else type="button" class="min-h-[2rem] font-medium text-brand-700 hover:underline dark:text-brand-300" @click="showAllKids(row.task)">
+						Xem đủ {{ row.task.subtasks.total }} việc con
+					</button>
+				</li>
 				<li
-					v-for="{ task: t, depth, kids } in groupRows.get(g.key) ?? []"
-					:key="t.id"
+					v-else
 					class="flex items-start gap-2 py-2.5 pr-3"
-					:class="[activeCode === t.code ? 'bg-brand-50/60 dark:bg-brand-900/20' : '', depth ? 'pl-8' : 'pl-3']"
-					:data-task-code="t.code"
+					:class="[
+						activeCode === row.task.code ? 'bg-brand-50/60 dark:bg-brand-900/20' : '',
+						row.depth ? (tree ? 'bg-gray-50/60 pl-6 dark:bg-gray-900' : 'pl-8') : 'pl-3',
+						isDimmed(row.task) ? 'opacity-60' : '',
+					]"
+					:data-task-code="row.task.code"
+					:data-depth="row.depth"
+					:data-tree-match="isDimmed(row.task) ? 'false' : undefined"
+					:title="isDimmed(row.task) ? 'Việc này không khớp bộ lọc, hiện vì có việc con khớp' : undefined"
 					data-testid="task-card-row"
 				>
+					<!-- Màn hẹp: nút mũi tên 32px để ngón tay bấm trúng. -->
 					<button
-						v-if="kids"
+						v-if="row.kids"
 						type="button"
-						class="-ml-1 flex shrink-0 rounded p-0.5 text-gray-600 hover:bg-gray-200 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
-						:aria-expanded="!folded.has(t.id)"
-						:aria-label="`${folded.has(t.id) ? 'Mở' : 'Gập'} ${kids} việc con của ${t.code}`"
-						@click="toggleFold(t.id)"
+						class="-ml-1.5 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded text-gray-600 hover:bg-gray-200 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
+						:aria-expanded="rowOpen(row)"
+						:aria-label="`${rowOpen(row) ? 'Gập' : 'Mở'} việc con của ${row.task.code}`"
+						data-testid="task-subtask-toggle"
+						@click="onToggle(row)"
 					>
-						<Icon name="heroicons:chevron-down" class="h-4 w-4 transition-transform" :class="folded.has(t.id) ? '-rotate-90' : ''" />
+						<Icon name="heroicons:chevron-down" class="h-5 w-5 transition-transform" :class="rowOpen(row) ? '' : '-rotate-90'" />
 					</button>
-					<Icon v-else-if="depth" name="heroicons:arrow-turn-down-right" class="mt-0.5 h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+					<Icon v-else-if="row.depth" name="heroicons:arrow-turn-down-right" class="mt-0.5 h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
 					<div class="min-w-0 flex-1">
 						<button
 							type="button"
 							class="block max-w-full text-left text-sm font-medium text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-gray-100"
-							@click="emit('open', t)"
+							@click="emit('open', row.task)"
 						>
-							<span class="mr-1 text-xs font-normal text-gray-500 dark:text-gray-400">{{ t.code }}</span>{{ t.title }}
+							<span class="mr-1 text-xs font-normal text-gray-500 dark:text-gray-400">{{ row.task.code }}</span>{{ row.task.title }}
 						</button>
 						<p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-							<span v-if="kids" :class="KIDS_CHIP" :title="`${kids} việc con`" data-testid="task-subtask-count">
-								<Icon name="heroicons:arrow-turn-down-right" class="h-3 w-3" aria-hidden="true" />{{ kids }}<span class="sr-only"> việc con</span>
+							<span v-if="showKidsChip(row)" :class="KIDS_CHIP" :title="kidsChipTitle(row)" data-testid="task-subtask-count">
+								<Icon name="heroicons:arrow-turn-down-right" class="h-3 w-3" aria-hidden="true" />{{ kidsChip(row) }}<span class="sr-only"> việc con</span>
 							</span>
-							<TaskStatusButton :task="t" :read-only="disabled" @transition="tr => onTransition(t, tr)" />
-							<span :class="DUE_TONE_CLASS[dueTone(t, today)]">{{ taskDueText(t, today) }}</span>
-							<span v-if="t.dueChangeCount" :class="DUE_CHANGED" :title="`Đã đổi hạn ${t.dueChangeCount} lần`" role="img" :aria-label="`Đã đổi hạn ${t.dueChangeCount} lần`">
-								<Icon name="heroicons:arrow-path" class="h-3 w-3" aria-hidden="true" />{{ t.dueChangeCount }}
+							<TaskStatusButton :task="row.task" :read-only="disabled" @transition="tr => onTransition(row.task, tr)" />
+							<span :class="DUE_TONE_CLASS[dueTone(row.task, today)]">{{ taskDueText(row.task, today) }}</span>
+							<span
+								v-if="row.task.dueChangeCount"
+								:class="DUE_CHANGED"
+								:title="`Đã đổi hạn ${row.task.dueChangeCount} lần`"
+								role="img"
+								:aria-label="`Đã đổi hạn ${row.task.dueChangeCount} lần`"
+							>
+								<Icon name="heroicons:arrow-path" class="h-3 w-3" aria-hidden="true" />{{ row.task.dueChangeCount }}
 							</span>
 							<span class="inline-flex min-w-0 items-center gap-1">
-								<CommonAppAvatar :src="t.assignee.avatarUrl" :name="t.assignee.fullName" size="xs" />
-								<span class="truncate">{{ t.assignee.fullName }}</span>
+								<CommonAppAvatar :src="row.task.assignee.avatarUrl" :name="row.task.assignee.fullName" size="xs" />
+								<span class="truncate">{{ row.task.assignee.fullName }}</span>
 							</span>
-							<span v-if="t.points != null">{{ t.points }} điểm</span>
-							<span v-if="t.dependencies?.late" class="text-rose-600 dark:text-rose-400">phải chờ việc khác đang trễ hạn</span>
-							<span v-if="waitingText(t.dependencies?.openBlockers)" class="rounded bg-amber-50 px-1 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" data-testid="task-waiting">
-								{{ waitingText(t.dependencies?.openBlockers) }}
+							<span v-if="row.task.points != null">{{ row.task.points }} điểm</span>
+							<span v-if="row.task.dependencies?.late" class="text-rose-600 dark:text-rose-400">phải chờ việc khác đang trễ hạn</span>
+							<span
+								v-if="waitingText(row.task.dependencies?.openBlockers)"
+								class="rounded bg-amber-50 px-1 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+								data-testid="task-waiting"
+							>
+								{{ waitingText(row.task.dependencies?.openBlockers) }}
 							</span>
-							<span v-if="showProject && t.project" class="truncate">{{ t.project.name }}</span>
+							<span v-if="showProject && row.task.project" class="truncate">{{ row.task.project.name }}</span>
 						</p>
 					</div>
 					<TaskCardMenu
 						v-if="!disabled"
-						:task="t"
-						@open="emit('open', t)"
-						@transition="tr => onTransition(t, tr)"
-						@change-due="doDue(t)"
-						@reassign="doReassign(t)"
+						:task="row.task"
+						@open="emit('open', row.task)"
+						@transition="tr => onTransition(row.task, tr)"
+						@change-due="doDue(row.task)"
+						@reassign="doReassign(row.task)"
 					/>
 				</li>
+				</template>
 				<li v-if="quickCreate && !disabled" class="px-3 py-2">
 					<TaskQuickCreate
 						:project-id="quickCreate.projectId"
@@ -408,9 +625,19 @@
 					<th class="w-10 px-2 py-2"><span class="sr-only">Thao tác</span></th>
 				</tr>
 			</thead>
-			<template v-for="g in groups" :key="g.key">
+			<template v-for="(g, gi) in groups" :key="g.key">
+				<!--
+					Dải ngăn giữa hai nhóm (sửa 24/12/2026): màu nền trang, cao 14px, để mỗi nhóm thành một khối riêng thay vì nối liền
+					chỉ cách đường kẻ mảnh. Đường kẻ trên, dưới dải cùng màu viền khung bảng nên mỗi nhóm trông như một thẻ. Nhóm đầu
+					không có dải; không nhóm thì không có dải.
+				-->
+				<tbody v-if="groupBy !== 'none' && gi > 0" aria-hidden="true" data-testid="task-group-gap">
+					<tr>
+						<td :colspan="cols" class="h-3.5 border-y border-gray-200 bg-gray-50 p-0 dark:border-gray-700 dark:bg-gray-950" />
+					</tr>
+				</tbody>
 				<tbody>
-					<tr v-if="groupBy !== 'none'" class="sticky top-0 z-10 bg-white dark:bg-gray-900">
+					<tr v-if="groupBy !== 'none'" class="sticky top-0 z-10 bg-gray-50 dark:bg-gray-800">
 						<th :colspan="cols" class="border-t border-gray-100 px-3 py-1.5 text-left dark:border-gray-800">
 							<button
 								type="button"
@@ -425,18 +652,40 @@
 									aria-hidden="true"
 								/>
 								{{ g.label }}
-								<span class="font-normal text-gray-500 dark:text-gray-400">{{ g.tasks.length }} việc · {{ groupPoints(g) }} điểm</span>
+								<span class="font-normal text-gray-500 dark:text-gray-400" data-testid="task-group-summary">{{ groupSummary(g) }}</span>
 							</button>
 						</th>
 					</tr>
 				</tbody>
 				<tbody v-if="!collapsed[g.key]">
+					<template v-for="row in groupRows.get(g.key) ?? []" :key="rowKey(row)">
+					<!-- Dòng phụ của cây: đang tải, tải hỏng, Xem đủ việc con -->
+					<tr v-if="row.kind" class="border-t border-gray-100 bg-gray-50/60 dark:border-gray-800 dark:bg-gray-900" :data-testid="`task-subtask-${row.kind}`">
+						<td :colspan="cols" class="px-3 py-1.5 pl-[8.5rem] text-xs">
+							<span v-if="row.kind === 'loading'" class="text-gray-500 dark:text-gray-400">Đang tải việc con…</span>
+							<span v-else-if="row.kind === 'error'" class="text-rose-600 dark:text-rose-400">
+								Chưa tải được việc con.
+								<button type="button" class="font-medium underline" @click="loadKids(row.task)">Thử lại</button>
+							</span>
+							<button v-else type="button" class="font-medium text-brand-700 hover:underline dark:text-brand-300" @click="showAllKids(row.task)">
+								Xem đủ {{ row.task.subtasks.total }} việc con
+							</button>
+						</td>
+					</tr>
+					<template v-else>
+					<!-- `t` là bí danh của `row.task` cho các ô bên dưới. -->
 					<tr
-						v-for="{ task: t, depth, kids } in groupRows.get(g.key) ?? []"
+						v-for="t in [row.task]"
 						:key="t.id"
 						class="border-t border-gray-100 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/40"
-						:class="activeCode === t.code ? 'bg-brand-50/60 dark:bg-brand-900/20' : depth ? 'bg-gray-50/40 dark:bg-gray-900' : ''"
+						:class="[
+							activeCode === t.code ? 'bg-brand-50/60 dark:bg-brand-900/20' : row.depth ? 'bg-gray-50/40 dark:bg-gray-900' : '',
+							isDimmed(t) ? 'opacity-60' : '',
+						]"
 						:data-task-code="t.code"
+						:data-depth="row.depth"
+						:data-tree-match="isDimmed(t) ? 'false' : undefined"
+						:title="isDimmed(t) ? 'Việc này không khớp bộ lọc, hiện vì có việc con khớp' : undefined"
 					>
 						<td class="px-3 py-1.5 text-xs font-medium text-gray-500 dark:text-gray-400">
 							<span class="inline-flex items-center gap-1">
@@ -450,20 +699,21 @@
 							</span>
 						</td>
 						<td class="px-3 py-1.5">
-							<div class="flex items-start gap-1" :class="depth ? 'pl-6' : ''">
+							<div class="flex items-start gap-1" :class="row.depth ? 'pl-6' : ''">
 								<button
-									v-if="kids"
+									v-if="row.kids"
 									type="button"
 									class="-ml-1 flex shrink-0 rounded p-0.5 text-gray-600 hover:bg-gray-200 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-white"
-									:aria-expanded="!folded.has(t.id)"
-									:aria-label="`${folded.has(t.id) ? 'Mở' : 'Gập'} ${kids} việc con của ${t.code}`"
+									:aria-expanded="rowOpen(row)"
+									:aria-label="`${rowOpen(row) ? 'Gập' : 'Mở'} việc con của ${t.code}`"
 									data-testid="task-subtask-toggle"
-									@click="toggleFold(t.id)"
+									@click="onToggle(row)"
 								>
-									<Icon name="heroicons:chevron-down" class="h-4 w-4 transition-transform" :class="folded.has(t.id) ? '-rotate-90' : ''" />
+									<Icon name="heroicons:chevron-down" class="h-4 w-4 transition-transform" :class="rowOpen(row) ? '' : '-rotate-90'" />
 								</button>
+								<span v-else-if="tree && !row.depth" class="w-5 shrink-0" aria-hidden="true" />
 								<Icon
-									v-else-if="depth"
+									v-else-if="row.depth"
 									name="heroicons:arrow-turn-down-right"
 									class="mt-0.5 h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
 									aria-hidden="true"
@@ -472,15 +722,15 @@
 									<button
 										type="button"
 										class="text-left font-medium text-gray-900 hover:text-brand-600 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-500 dark:text-gray-100 dark:hover:text-brand-400"
-										:class="depth ? 'font-normal' : ''"
+										:class="row.depth ? 'font-normal' : ''"
 										@click="emit('open', t)"
 									>
 										{{ t.title }}
 									</button>
-									<span v-if="kids" class="ml-1.5 align-middle" :class="KIDS_CHIP" :title="`${kids} việc con`" data-testid="task-subtask-count">
-										<Icon name="heroicons:arrow-turn-down-right" class="h-3 w-3" aria-hidden="true" />{{ kids }}<span class="sr-only"> việc con</span>
+									<span v-if="showKidsChip(row)" class="ml-1.5 align-middle" :class="KIDS_CHIP" :title="kidsChipTitle(row)" data-testid="task-subtask-count">
+										<Icon name="heroicons:arrow-turn-down-right" class="h-3 w-3" aria-hidden="true" />{{ kidsChip(row) }}<span class="sr-only"> việc con</span>
 									</span>
-									<span v-if="t.parent && !depth" class="ml-1 text-xs text-gray-400">· việc phụ của {{ t.parent.title ?? t.parent.code }}</span>
+									<span v-if="t.parent && !row.depth" class="ml-1 text-xs text-gray-400">· việc phụ của {{ t.parent.title ?? t.parent.code }}</span>
 									<span v-if="t.recurrenceId" class="ml-1 rounded bg-teal-50 px-1 text-[11px] text-teal-700 dark:bg-teal-900/30 dark:text-teal-300">Định kỳ</span>
 									<span v-if="waitingText(t.dependencies?.openBlockers)" class="ml-1 rounded bg-amber-50 px-1 text-[11px] text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" data-testid="task-waiting">
 										{{ waitingText(t.dependencies?.openBlockers) }}
@@ -585,6 +835,8 @@
 							/>
 						</td>
 					</tr>
+					</template>
+					</template>
 					<tr v-if="quickCreate && !disabled">
 						<td :colspan="cols" class="px-3 py-2">
 							<TaskQuickCreate

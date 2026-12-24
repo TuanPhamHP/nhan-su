@@ -4,8 +4,9 @@ Cho web `nhan-su` và mobile. Thiết kế: `docs/modules/19-expense.md`. Phiế
 Kế hoạch từng việc: `docs/templates/expense/ke-hoach-trien-khai.md`. Mọi response bọc `{ success, data }` như các module khác.
 
 > **Module đang dựng.** Bản này có phần khung (V-04), danh mục khoản chi (V-07), lập phiếu nháp kèm chứng từ (V-08), gửi,
-> duyệt qua engine phê duyệt (V-09) và giấy in PDF (V-10). Chi tiền thêm dần ở các việc sau; mỗi lần thêm sẽ ghi vào mục "Nhật ký" cuối file. Web
-> **chưa cần làm màn hình** cho tới khi có bàn giao `_fe-prompt-expense-1.md` (V-12).
+> duyệt qua engine phê duyệt (V-09), giấy in PDF (V-10), người nhận và tài khoản (V-25), luật người duyệt (V-26, V-27) và phần
+> cấu hình, cảnh báo, thông báo phân quyền (V-12). Chi tiền, quyết toán thêm ở V-16, V-19; mỗi lần thêm ghi vào mục "Nhật ký"
+> cuối file. **Web làm màn hình theo bàn giao `_fe-prompt-expense-1.md` (V-13).** Tóm tắt mọi thứ web cần ở mục 3.
 
 ---
 
@@ -37,7 +38,9 @@ Lập, gửi, thu hồi phiếu của mình và duyệt bước được giao (t
 
 | Method | Path | Auth | Ghi chú |
 |---|---|---|---|
-| GET | `/v1/me/expense/capabilities` | JWT | Người gọi có quyền gì trong module, để ẩn hiện tab, nút |
+| GET | `/v1/me/expense/capabilities` | JWT | Người gọi có quyền gì trong module, để ẩn hiện tab, nút; `setupIncomplete` cho chấm đỏ menu Cài đặt (V-12) |
+| GET | `/v1/me/expense/beneficiary` | JWT | Tài khoản trong hồ sơ của chính người gọi, đã che số, để form tạm ứng hiện ngay khi mở (V-13) |
+| GET | `/v1/expense/flows/setup-warnings` | `expense:config` | Bước theo quyền chưa ai được giao quyền (V-12) |
 | GET | `/v1/expense/categories` | JWT | Danh mục khoản chi cho ô chọn khi lập phiếu; người cấu hình xem cả danh mục đã ngừng |
 | POST | `/v1/expense/categories` | `expense:config` | Thêm danh mục |
 | PATCH | `/v1/expense/categories/:id` | `expense:config` | Đổi tên, thứ tự, ngừng dùng hoặc dùng lại |
@@ -59,6 +62,7 @@ Lập, gửi, thu hồi phiếu của mình và duyệt bước được giao (t
 | PATCH | `/v1/expense/requests/:id/override` | ADMIN | Duyệt thay bước hiện tại, phải ghi lý do |
 | PATCH | `/v1/expense/requests/:id/transfer` | Người giữ lượt | Chuyển lượt của mình cho người khác |
 | PATCH | `/v1/expense/requests/:id/reassign` | `expense:reassign`, xem được phiếu | Đổi người duyệt của phiếu bị kẹt |
+| PATCH | `/v1/expense/requests/:id/beneficiary` | `expense:review` (ADMIN luôn được), xem được phiếu, không phải người lập | Kế toán sửa người nhận, tài khoản của phiếu tạm ứng (V-25) |
 | PATCH | `/v1/expense/requests/:id/cancel` | Người lập | Thu hồi (cả khi module chỉ xem) |
 | GET | `/v1/expense/requests/:id/submissions` | JWT, xem được phiếu | Các lần gửi |
 | GET | `/v1/expense/requests/:id/submissions/:round` | JWT, xem được phiếu | Một lần gửi kèm phần đổi so với lần trước |
@@ -76,10 +80,12 @@ interface ExpenseCapabilities {
   reviewChief: boolean;  // expense:review:chief
   config: boolean;       // expense:config
   reassign: boolean;     // expense:reassign (V-09)
+  setupIncomplete: boolean; // V-12: có bước theo quyền chưa ai được giao quyền; chỉ true với người có expense:config,
+                         // khi module bật. Web hiện chấm đỏ ở menu Cài đặt phiếu chi
 }
 ```
 
-ADMIN luôn nhận mọi cờ `true`. Người khác nhận `true` đúng với mã được tick qua vai trò. Chỉ để client ẩn hiện giao diện:
+ADMIN luôn nhận mọi cờ `true` (trừ `setupIncomplete`, theo cấu hình thật). Người khác nhận `true` đúng với mã được tick qua vai trò. Chỉ để client ẩn hiện giao diện:
 API vẫn kiểm lại ở từng route, nên client không được coi `false` là "server sẽ không chặn".
 
 | Tình huống | Kết quả |
@@ -170,6 +176,7 @@ interface ExpenseRequestDetail extends ExpenseRequestListItem {
   bankName: string | null;
   bankBranch: string | null;
   bankAccountNumber: string | null;
+  beneficiaryDiffersFromProfile: boolean; // V-25: khác hồ sơ người lập, web tô nổi bật cho người duyệt
   round: number;
   returnedAt: string | null;
   approvedAt: string | null;
@@ -206,6 +213,7 @@ interface CreateExpenseRequestBody {
   title: string;               // tối đa 200 ký tự
   description?: string;        // tối đa 5000
   paymentDeadline?: string;    // "YYYY-MM-DD"
+  // Tạm ứng (ADVANCE): bốn ô dưới bị bỏ qua, luôn lấy từ hồ sơ (V-25). Web ẩn ô nhập, hiện số của hồ sơ chỉ để xem.
   beneficiaryName?: string;    // bỏ trống: chủ tài khoản trong hồ sơ, không có thì họ tên người lập
   bankName?: string;           // ba ô ngân hàng bỏ trống thì lấy từ hồ sơ của người lập
   bankBranch?: string;
@@ -219,7 +227,7 @@ interface UpdateExpenseRequestBody {
   title?: string;
   description?: string | null;       // null hoặc "" là xoá; tương tự paymentDeadline và bốn ô người nhận, ngân hàng
   paymentDeadline?: string | null;
-  beneficiaryName?: string | null;
+  beneficiaryName?: string | null;   // bốn ô người nhận chỉ có tác dụng với đề nghị thanh toán; tạm ứng bị bỏ qua (V-25)
   bankName?: string | null;
   bankBranch?: string | null;
   bankAccountNumber?: string | null;
@@ -244,7 +252,9 @@ nhưng gửi lên số JSON `1200000`. Tổng và `amountInWords` do máy chủ 
 Nháp chỉ người lập thấy, kể cả ADMIN. Giám đốc chỉ thấy phiếu mình được giao duyệt, trừ khi được tick `expense:read:all`.
 
 **Danh sách:** `GET /v1/me/expense/requests` (tab "Phiếu của tôi") và `GET /v1/expense/requests` (tab "Phiếu cần xem", không
-có nháp) cùng tham số `page`, `limit` (tối đa 100), `status`, `kind`, `categoryId`, `code`. `code` so bằng cả số hiệu mới và số
+có nháp) cùng tham số `page`, `limit` (tối đa 100), `status`, `kind`, `categoryId`, `code`. `status` nhận một hoặc nhiều
+trạng thái, cách nhau dấu phẩy hoặc lặp tham số, ví dụ tab "Đã xong" gọi `status=APPROVED,REJECTED,CANCELLED`; một giá trị sai
+là 400. `code` so bằng cả số hiệu mới và số
 hiệu ở hệ thống cũ, không phân biệt hoa thường, bỏ khoảng trắng hai đầu; nửa số hiệu không khớp. Trả `{ data, meta }` như mọi
 danh sách, mới nhất trước.
 
@@ -278,13 +288,36 @@ thành chứng từ chung.
 | Danh mục không có hoặc đã ngừng | 400 `EXPENSE_CATEGORY_UNAVAILABLE` |
 | Tổng vượt 999.999.999.999.999 | 400 `EXPENSE_AMOUNT_TOO_LARGE` |
 | Không có file / sai loại / đã đủ 10 chứng từ | 400 `EXPENSE_FILE_REQUIRED` / `EXPENSE_FILE_TYPE` / `EXPENSE_FILE_LIMIT` |
-| File hơn 10 MB | 413 |
+| File hơn 10 MB | 413 `FILE_TOO_LARGE`, `details.maxBytes` = 10485760 (mã chung mọi route upload, [api-response-envelope.md](./api-response-envelope.md)) |
 | Phiếu không có, đã xoá, hoặc người gọi không xem được | 404 `EXPENSE_REQUEST_NOT_FOUND` |
 | Xem được phiếu nhưng không phải người lập mà sửa, xoá, đính kèm | 403 `EXPENSE_REQUEST_NOT_OWNER` |
 | Sửa, đính kèm khi phiếu đang chờ duyệt hoặc đã xong; xoá phiếu không phải nháp | 409 `EXPENSE_REQUEST_NOT_EDITABLE` |
 | Chứng từ không có trên phiếu này | 404 `EXPENSE_ATTACHMENT_NOT_FOUND` |
 | Bỏ hết `id` dòng cũ ở phiếu bị trả lại, dòng cũ có chứng từ | 422 `EXPENSE_LINES_REPLACE_UNCONFIRMED` |
 | Module chỉ xem | GET 200; POST, PATCH, DELETE 403 `MODULE_READ_ONLY` |
+
+### Giới hạn độ dài từng ô (thêm 15/12/2026)
+
+Máy chủ cắt khoảng trắng hai đầu rồi mới đếm; vượt giới hạn trả 400 kèm câu báo của ô đó. Web đặt `maxlength` theo bảng.
+
+| Ô | Tối đa | Nguồn |
+|---|---|---|
+| Tiêu đề phiếu `title` (bắt buộc) | 200 ký tự | `CreateExpenseRequestDto` (`src/modules/expense/dto/expense-request.dto.ts`) |
+| Mô tả `description` | 5000 ký tự | `CreateExpenseRequestDto`, `UpdateExpenseRequestDto` |
+| Người nhận `beneficiaryName`, ngân hàng `bankName`, chi nhánh `bankBranch` | 150 ký tự mỗi ô | `CreateExpenseRequestDto`, `UpdateExpenseRequestDto`, `UpdateExpenseBeneficiaryDto` |
+| Số tài khoản `bankAccountNumber` | 30 ký tự | như trên |
+| Số dòng `lines` | 100 dòng | `CreateExpenseRequestDto` (`EXPENSE_MAX_LINES`) |
+| Nội dung dòng `content` (bắt buộc) | 500 ký tự | `ExpenseLineInputDto` |
+| Số hoá đơn `invoiceNumber` | 50 ký tự | `ExpenseLineInputDto` |
+| Ghi chú dòng `note` | 500 ký tự | `ExpenseLineInputDto` |
+| Số tiền một dòng `amount` | 0 đến 999.999.999.999.999 | `ExpenseLineInputDto` (`EXPENSE_MAX_AMOUNT`) |
+| Lý do sửa tài khoản `note` (bắt buộc) | 500 ký tự | `UpdateExpenseBeneficiaryDto` |
+| Ghi chú, lý do khi duyệt, từ chối, trả lại, duyệt thay, chuyển lượt, đổi người duyệt | 2000 ký tự | `ApproveExpenseDto`, `RejectExpenseDto`, `ReturnExpenseDto`, `OverrideExpenseDto`, `TransferExpenseDto`, `ReassignExpenseDto` (`src/modules/expense/dto/expense-approval.dto.ts`) |
+| Tên danh mục `name` | 100 ký tự | `CreateExpenseCategoryDto` (`src/modules/expense/dto/expense-category.dto.ts`) |
+| Mã danh mục `code` | 2 đến 30 ký tự, chữ in hoa không dấu, số, dấu gạch dưới, bắt đầu bằng chữ | `CreateExpenseCategoryDto` |
+| Tên bước luồng duyệt `name` | 100 ký tự | `FlowStepDto` (`src/modules/approval-engine/dto/flow.dto.ts`) |
+| Ô tìm số hiệu `code` | 30 ký tự | `QueryExpenseRequestDto` |
+| Chứng từ | 10 MB mỗi file, 10 chứng từ mỗi phiếu | `EXPENSE_FILE_MAX_BYTES`, `EXPENSE_FILE_MAX_COUNT` (`src/modules/expense/utils/expense-file.util.ts`) |
 
 ### Gửi, duyệt (V-09)
 
@@ -321,6 +354,8 @@ interface ExpenseRequestDetail {
   adminApprovedStep: { order: number; name: string } | null; // chỉ ADMIN: bước khác mà người gọi đã đồng ý bằng quyền
                              // quản trị trên phiếu này (V-27); null khi không có
   canReassign: boolean;      // có expense:reassign, phiếu đang chờ, không phải phiếu của mình
+  canEditBeneficiary: boolean; // V-25: hiện nút "Sửa tài khoản nhận tiền" (tạm ứng; chờ duyệt, bị trả lại, đã duyệt;
+                             // expense:review hoặc ADMIN; không phải người lập)
 }
 ```
 
@@ -371,17 +406,69 @@ chú "Người duyệt đã nghỉ việc, hệ thống chuyển cho người đ
 phiếu, tính mọi vòng; vòng sau đồng ý lại đúng bước cũ thì được. "Bằng quyền quản trị" là duyệt thay (`PATCH …/override`,
 quyết định lượt của người khác), hoặc đồng ý ở bước theo quyền (ADMIN luôn có tên ở bước "Kế toán kiểm", "Kế toán trưởng").
 Từ chối, trả lại không tính. ADMIN giữ lượt ở bước Trưởng phòng, Giám đốc như người thường (VD ADMIN là giám đốc, hay được
-chuyển lượt) thì không tính. Web làm theo cờ:
+chuyển lượt) thì không tính. ADMIN còn được gán một vai trò khác vai trò Admin mặc định mang `expense:review` /
+`expense:review:chief` thì là người duyệt thường ở bước đòi đúng mã đó (V-27a): đồng ý không tính, không có thông báo, nhận
+lượt được. Web làm theo cờ:
 
-- `adminApprovedStep` khác null: hiện câu "Bạn đã đồng ý bằng quyền quản trị ở bước {name} của phiếu này nên không đồng ý thay
-  được bước đang chờ". `canApprove` false ở bước theo quyền, `canOverrideApprove` false; "Từ chối", "Trả lại" vẫn hiện.
+- `adminApprovedStep` khác null: trong hộp "Duyệt thay" hiện câu "Bạn đã đồng ý bằng quyền quản trị ở bước {name} của phiếu
+  này nên không đồng ý thay được bước khác"; `canOverrideApprove` false, "Từ chối", "Trả lại" vẫn hiện. Nút "Đồng ý" thường
+  theo `canApprove` (false ở bước theo quyền, trừ khi ADMIN có mã riêng của bước).
 - Bấm cũ (cờ chưa tải lại) thì máy chủ trả 403 `EXPENSE_ADMIN_STEP_LIMIT` kèm câu tiếng Việt, hiện nguyên câu đó.
 - Chuyển lượt, đổi người duyệt ở bước theo quyền cho một ADMIN đã đồng ý bằng quyền quản trị ở bước khác: 403
   `EXPENSE_RECEIVER_ADMIN_STEP_LIMIT`.
 
-Mỗi lần ADMIN đồng ý bằng quyền quản trị, người được tick `expense:review:chief` nhận thông báo `NAVIGATE_ONLY` "Thông tin:
+Mỗi lần ADMIN đồng ý bằng quyền quản trị, người được tick `expense:review:chief` (kể cả ADMIN có vai trò kế toán trưởng riêng) nhận thông báo `NAVIGATE_ONLY` "Thông tin:
 Quản trị viên duyệt thay {loại}" (type `EXPENSE_REQUEST_ADMIN_APPROVED`), kèm email và push; không ai được tick thì các ADMIN
 khác nhận, trừ chính người vừa duyệt thay.
+
+**Người nhận, tài khoản (V-25).** Tạm ứng luôn trả vào tài khoản trong hồ sơ của người lập: form lập, sửa phiếu tạm ứng ẩn bốn
+ô người nhận, ngân hàng (máy chủ bỏ qua nếu có gửi), chỉ hiện số của hồ sơ để xem (lấy ở `GET /v1/me/expense/beneficiary`, mô tả dưới); lần gửi đầu máy chủ chép lại từ hồ sơ. Đề
+nghị thanh toán nhập tự do như cũ. Chi tiết có `beneficiaryDiffersFromProfile`: true thì tô nổi bật khối tài khoản cho người
+duyệt, kèm câu "Tài khoản nhận tiền khác hồ sơ của người lập". Ảnh chụp lần gửi mới có cùng cờ ở `snapshot.request`.
+
+**Tài khoản hồ sơ đã che (V-13, 15/12/2026).** `GET /v1/me/expense/beneficiary` trả tài khoản trong hồ sơ của chính người
+gọi, không nhận tham số nên không xem được của người khác:
+
+```typescript
+interface ExpenseProfileBeneficiary {
+  hasAccount: boolean;                    // false: hồ sơ chưa có số tài khoản, web nhắc bổ sung ở hồ sơ
+  bankName: string | null;                // "Vietcombank"
+  bankAccountHolder: string | null;       // "NGUYEN THI LAN"
+  bankAccountNumberMasked: string | null; // "****5667": chỉ 4 số cuối, số ngắn hơn 5 ký tự che hết
+}
+```
+
+Không có số đầy đủ, chi nhánh cũng không trả. Muốn xem đủ số thì vào hồ sơ (`POST /v1/me/profile/private`, cần nhập lại mật
+khẩu); web đặt link "Sửa trong hồ sơ" cạnh khối này. Sau khi lưu nháp, chi tiết phiếu vẫn trả bốn trường đầy đủ như cũ cho
+người lập.
+
+Kế toán sửa tài khoản phiếu tạm ứng khi `canEditBeneficiary`:
+
+```typescript
+// PATCH …/beneficiary — trả chi tiết phiếu sau khi sửa
+{
+  beneficiaryName?: string | null;   // ô không gửi giữ nguyên; null hoặc "" là xoá trắng
+  bankName?: string | null;
+  bankBranch?: string | null;
+  bankAccountNumber?: string | null;
+  note: string;                      // lý do, bắt buộc, tối đa 500 ký tự
+}
+```
+
+Phiếu chờ duyệt hoặc đã duyệt thì sau khi sửa quay lại duyệt từ bước đầu (vòng mới, `round` tăng, `status: PENDING`): web hỏi
+xác nhận trước khi gửi, câu như "Phiếu sẽ quay lại duyệt từ bước đầu. Bạn sửa tài khoản?". Phiếu bị trả lại thì chỉ ghi, người
+lập nộp lại như thường. Lỗi: 400 `EXPENSE_BENEFICIARY_UNCHANGED` (bốn ô y như cũ), 403 `EXPENSE_BENEFICIARY_SELF_EDIT` (phiếu
+của chính mình), 409 `EXPENSE_BENEFICIARY_NOT_EDITABLE` (đề nghị thanh toán, phiếu từ chối, đã thu hồi); hiện nguyên câu máy
+chủ trả. Người lập nhận thông báo `NAVIGATE_ONLY` "Kế toán đã sửa tài khoản nhận tiền" (type
+`EXPENSE_REQUEST_BENEFICIARY_CHANGED`), kèm email và push; thông báo ghi ngân hàng mới và 4 số cuối tài khoản dạng `****1234`,
+không bao giờ có số đầy đủ (V-25b).
+
+Dòng thời gian của vòng mới (V-25b): ngay trước dòng `RESUBMIT` ("Nộp lại", đứng tên người lập) có một dòng `action: 'AMEND'`,
+`actionLabel: 'Sửa phiếu'`, `actor` là kế toán, `note` là "{kế toán} sửa tài khoản: {lý do} → duyệt lại từ đầu". Web hiện như
+các dòng khác (người làm, nhãn, ghi chú); không cần xử lý riêng. Bị trả lại thì không mở vòng nên không có dòng này.
+Vòng cũ (đang chờ duyệt) kết thúc bằng một dòng `action: 'CANCEL'`, `actionLabel: 'Đóng vòng (sửa tài khoản)'`, `actor` là kế
+toán, `note` "Đóng vòng vì kế toán sửa tài khoản nhận tiền.". Đây không phải người lập thu hồi phiếu (thu hồi thật vẫn có nhãn
+"Thu hồi"); dòng ghi trước 16/12/2026 có nhãn "Đóng vòng".
 
 **Một người duyệt nhiều bước (B20, giữ nguyên).** Người giữ lượt của bước kế đều vừa đồng ý ở bước trước thì bước kế tự qua.
 Dòng thời gian có dòng `AUTO_APPROVE` ("Tự duyệt vì vừa đồng ý ở bước trước"), từ V-27 `detail` là tên người đó; giấy in ghi
@@ -395,17 +482,25 @@ Phiếu nháp thì xoá bằng `DELETE`. Vẫn thu hồi được khi module ở
 theo uỷ quyền). Số đếm cùng nghĩa ở `expenseRequests` của `GET /v1/approval/counts` ([approval.md](./approval.md)).
 
 **Lần gửi:** mỗi lần gửi lưu một ảnh chụp không sửa được. `GET …/submissions` trả
-`{ round, submittedAt, submittedBy }[]`; `GET …/submissions/:round` trả thêm:
+`{ round, submittedAt, owner, triggeredBy, submittedBy }[]`; `GET …/submissions/:round` trả thêm `snapshot`, `diff`. `owner` là
+người lập phiếu. `triggeredBy` là người thao tác làm mở lần gửi: người lập khi gửi, nộp lại; kế toán khi sửa tài khoản làm phiếu
+duyệt lại (V-25b), nên web ghi "Kế toán X sửa tài khoản" thay vì "X gửi". `submittedBy` giữ cho client cũ, cùng giá trị
+`triggeredBy` (thêm 16/12/2026).
 
 ```typescript
 interface ExpenseSubmission {
   round: number;
   submittedAt: string;
-  submittedBy: { id: number; code: string; fullName: string } | null;
+  owner: { id: number; code: string; fullName: string } | null;
+  triggeredBy: { id: number; code: string; fullName: string } | null;
+  submittedBy: { id: number; code: string; fullName: string } | null;   // cũ, = triggeredBy
   snapshot: {
     schemaVersion: 1;
+    ownerId?: number;          // vắng ở ảnh chụp trước 16/12/2026
+    triggeredById?: number;    // vắng ở ảnh chụp trước 16/12/2026
     request: { kind; code; title; description; categoryId; categoryName; amount: string; paymentDeadline;
-               departmentId; departmentName; beneficiaryKind; beneficiaryName; bankName; bankBranch; bankAccountNumber };
+               departmentId; departmentName; beneficiaryKind; beneficiaryName; bankName; bankBranch; bankAccountNumber;
+               beneficiaryDiffersFromProfile?: boolean };   // vắng ở ảnh chụp trước V-25
     lines: { lineId: number; order: number; content: string; invoiceNumber: string | null; amount: string; note: string | null }[];
     attachments: { attachmentId: number; lineId: number | null; fileName: string; mimeType: string; size: number }[];
   };
@@ -421,11 +516,38 @@ interface ExpenseSubmission {
 Số tiền trong ảnh chụp là chuỗi (`"1200000"`). Ảnh chụp không có link file: mở chứng từ của vòng cũ bằng
 `GET …/attachments/:attachmentId/url`, kể cả chứng từ đã gỡ sau đó.
 
+**Các trường có thể có trong phần đổi** (nguồn `REQUEST_FIELDS`, `LINE_FIELDS` ở
+`src/modules/expense/utils/expense-submission-diff.util.ts`). `ownerId`, `triggeredById`, `code`, `kind`,
+`beneficiaryDiffersFromProfile` không bao giờ có.
+
+| Ở đâu | `field` | Kiểu `before`, `after` | Nhãn gợi ý cho web |
+|---|---|---|---|
+| `diff.request` | `title` | chuỗi | Tiêu đề |
+| | `description` | chuỗi, null | Mô tả |
+| | `categoryId` | số (id) | ẩn, hiện bằng dòng `categoryName` |
+| | `categoryName` | chuỗi | Danh mục |
+| | `amount` | chuỗi số VND | Tổng tiền |
+| | `paymentDeadline` | chuỗi `YYYY-MM-DD`, null | Hạn thanh toán |
+| | `departmentId` | số, null | ẩn, hiện bằng dòng `departmentName` |
+| | `departmentName` | chuỗi, null | Phòng |
+| | `beneficiaryKind` | mã `EMPLOYEE` | ẩn (hiện chỉ có một giá trị) |
+| | `beneficiaryName` | chuỗi, null | Người nhận |
+| | `bankName` | chuỗi, null | Ngân hàng |
+| | `bankBranch` | chuỗi, null | Chi nhánh |
+| | `bankAccountNumber` | chuỗi, null | Số tài khoản |
+| `diff.lines.changed[].changes` | `order` | số | Thứ tự |
+| | `content` | chuỗi | Nội dung |
+| | `invoiceNumber` | chuỗi, null | Số hoá đơn |
+| | `amount` | chuỗi số VND | Số tiền |
+| | `note` | chuỗi, null | Ghi chú |
+
 **Luồng duyệt (cài đặt):** `GET /v1/expense/flows` trả `{ kind, kindLabel, version, steps }[]` cho `ADVANCE`, `PAYMENT`,
 `SETTLEMENT`. `PUT /v1/expense/flows/:kind` nhận `{ steps, expectedVersion }` cùng dạng với luồng phiếu đề xuất. Trường
 dùng được trong điều kiện: `amountVnd` (số, VD bước Giám đốc chỉ khi `amountVnd >= 10000000`), `categoryId` (id danh mục,
 so như lựa chọn), `submitter.departmentId`, `submitter.role`. Không nhận kiểu người duyệt `SUBMITTER_PICK`. Lưu là thêm
-phiên bản mới: phiếu đang chờ duyệt giữ chuỗi đã tính lúc gửi.
+phiên bản mới: phiếu đang chờ duyệt giữ chuỗi đã tính lúc gửi. Mỗi bước trả về có thêm `order`. Sau lần lưu đầu tiên,
+bước không có hạn hay không có điều kiện mang `slaHours: null`, `condition: null`, còn luồng mặc định chưa từng lưu thì
+vắng hai trường này, nên web coi null và vắng là như nhau.
 
 **Thông báo:** `refType: 'expense_request'`, `refId` là id phiếu. Người tới lượt nhận thông báo `APPROVE_REJECT` (nút duyệt
 nhanh gọi `/v1/expense/requests/{id}/approve`, `/reject`); người điều phối nhận lượt của người nghỉ việc nhận `NAVIGATE_ONLY`
@@ -484,9 +606,60 @@ Nội dung giấy in:
   xong, chưa dùng để chi". Phiếu đã duyệt không có dấu chìm.
 - Chân trang: giờ in, người in, số trang.
 
+### Cấu hình, uỷ quyền, phân quyền (V-12)
+
+**Cảnh báo cấu hình.** `GET /v1/expense/flows/setup-warnings` (`expense:config`) trả mảng; rỗng khi đủ người hoặc module không ở
+trạng thái bật. Mỗi phần tử là một mã quyền mà luồng tạm ứng, đề nghị thanh toán dùng ở bước kiểu `PERMISSION` nhưng chưa người
+đang làm việc nào có qua vai trò riêng (vai trò Admin mặc định tick sẵn mọi mã nên không tính). Khi đó bước chỉ quản trị viên
+duyệt được, mà mỗi quản trị viên chỉ đồng ý thay một bước trên một phiếu (V-27).
+
+```typescript
+interface ExpenseSetupWarning {
+  permission: string;          // 'expense:review:chief'
+  permissionName: string;      // 'Duyệt bước kế toán trưởng của phiếu chi'
+  usedIn: { kind: 'ADVANCE' | 'PAYMENT'; kindLabel: string; stepName: string }[];
+  message: string;             // câu tiếng Việt, hiện nguyên
+}
+```
+
+Màn Cài đặt (luồng duyệt) hiện khung cảnh báo trên cùng, mỗi phần tử một dòng `message`, kèm nút "Mở màn Phân quyền"
+(`/management/roles`). Menu Cài đặt có chấm đỏ khi `capabilities.setupIncomplete`. Không chặn thao tác nào. Tải lại cảnh báo sau
+khi lưu luồng (đổi mã quyền của bước thì cảnh báo đổi theo).
+
+**Uỷ quyền (B23).** `POST /v1/approval-delegations` trả thêm `warnings[]` (mô tả kiểu ở `general-requests.md` mục 2.4). Phiếu chi
+cho hai loại dòng: theo phiếu (`targetId`, `targetCode`, `stepName`: người được uỷ quyền thiếu quyền của bước đang đợi người uỷ
+quyền ở phiếu đó) và theo mã (`targetId: null`: người uỷ quyền có `expense:review` / `expense:review:chief`, người nhận không có).
+Người nhận là ADMIN (V-12b, 15/12/2026) chỉ tính mã qua vai trò riêng, không tính vai trò Admin mặc định: thiếu thì vẫn có hai
+loại dòng trên, `message` nói đồng ý ở bước đó sẽ tính là duyệt thay, mỗi quản trị viên tối đa một bước trên một phiếu. Dạng
+dòng không đổi. Uỷ quyền vẫn tạo; web hiện cảnh báo, không chặn.
+
+**Thông báo N-11.** Khi có người mới được cấp `expense:review` / `expense:review:chief` qua một vai trò, kế toán trưởng và các
+ADMIN (trừ người thao tác, người vừa được cấp) nhận thông báo `NAVIGATE_ONLY` "Thông tin: Có người được cấp quyền kế toán"
+(type `EXPENSE_REVIEWER_GRANTED`, `refType: 'role'`, `targetUrl: '/management/roles'`), kèm email và push. Nhân viên chuyển tới
+từ công ty khác mà vai trò được gán có mã này cũng báo ở công ty nhận, người thao tác ghi "Hệ thống (chuyển công ty)" (V-12b).
+Web chỉ mở đường dẫn, không cần màn mới.
+
 ---
 
-## 3. Nhật ký
+## 3. Tóm tắt cho web (V-13)
+
+| Việc | Lấy từ đâu | Ghi chú |
+|---|---|---|
+| Đường dẫn | `/tam-ung-thanh-toan?id={id}` (chi tiết), `/tam-ung-thanh-toan?tab=cho-duyet` (hộp chờ duyệt) | Thông báo phiếu chi mở hai đường này; nằm ngoài `/management` vì người duyệt có vai trò EMPLOYEE |
+| Tab, nút theo quyền | `GET /v1/me/expense/capabilities` | `config` mở Cài đặt; `setupIncomplete` chấm đỏ; `reassign` cho nút đổi người duyệt |
+| Lập, sửa tạm ứng | V-25 | Ẩn bốn ô người nhận, ngân hàng; hiện số của hồ sơ chỉ để xem |
+| Người duyệt thấy tài khoản khác hồ sơ | `beneficiaryDiffersFromProfile` | Tô nổi bật khối tài khoản |
+| Kế toán sửa tài khoản tạm ứng | `canEditBeneficiary`, `PATCH …/beneficiary` | Hỏi xác nhận khi phiếu chờ duyệt, đã duyệt (duyệt lại từ đầu) |
+| Nút đồng ý, từ chối, trả lại | `canApprove`, `canReject`, `canReturn` | Theo quyền bước (V-26) và giới hạn ADMIN (V-27); không tự suy |
+| Chuyển lượt, đổi người duyệt | `canTransfer`, `canReassign` | Bấm sai người thì hiện câu 403 server trả |
+| Duyệt thay (ADMIN) | `canOverride`, `canOverrideApprove`, `adminApprovedStep` | `adminApprovedStep` khác null: hộp duyệt thay chỉ còn từ chối, trả lại, kèm câu giải thích |
+| Dòng thời gian | `timeline[]` | Hiện `actionLabel`, người làm, ghi chú; có cả `AMEND` ("Sửa phiếu", V-25b) |
+| Cảnh báo cấu hình | `GET /v1/expense/flows/setup-warnings` | Khung trên cùng màn Cài đặt |
+| Uỷ quyền | `warnings[]` của `POST /v1/approval-delegations` | Màn Uỷ quyền đã có (trang hồ sơ), hiện cảnh báo sau khi lưu |
+
+---
+
+## 4. Nhật ký
 
 | Ngày | Việc | Thay đổi |
 |---|---|---|
@@ -497,3 +670,11 @@ Nội dung giấy in:
 | 11/12/2026 | V-10 | Giấy in `GET /v1/expense/requests/:id/print.pdf`: người duyệt thật của vòng mới nhất, dấu chìm khi chưa duyệt xong, logo công ty |
 | 11/12/2026 | V-26 | Bước theo quyền: chỉ người có quyền hoặc ADMIN quyết định, nhận lượt; `canApprove`, `canReject`, `canReturn` tính thêm quyền của bước, `canTransfer` giữ theo người giữ lượt; 403 `EXPENSE_STEP_PERMISSION_REQUIRED`, `EXPENSE_RECEIVER_PERMISSION_REQUIRED`. Người duyệt nghỉ việc thì lượt về người điều phối (`expense:reassign`), không có thì ADMIN, thông báo `NAVIGATE_ONLY` |
 | 11/12/2026 | V-27 | ADMIN đồng ý bằng quyền quản trị tối đa một bước trên phiếu (mọi vòng; từ chối, trả lại không tính): chi tiết thêm `canOverrideApprove`, `adminApprovedStep`, `canApprove` xét thêm giới hạn; 403 `EXPENSE_ADMIN_STEP_LIMIT`, `EXPENSE_RECEIVER_ADMIN_STEP_LIMIT`; thông báo `EXPENSE_REQUEST_ADMIN_APPROVED` cho người có `expense:review:chief` (không có thì ADMIN khác). Dòng `AUTO_APPROVE` có `detail` là tên người; giấy in ghi bước tự qua và ô ký của bước đó |
+| 14/12/2026 | V-27a | ADMIN còn được gán vai trò khác vai trò Admin mặc định mang `expense:review` / `expense:review:chief` là người duyệt thường ở bước đòi mã đó: `canApprove` true, không tính giới hạn, không có thông báo `EXPENSE_REQUEST_ADMIN_APPROVED`, nhận lượt được; ADMIN có vai trò kế toán trưởng riêng cũng nhận thông báo đó khi ADMIN khác duyệt thay. Không đổi trường nào |
+| 14/12/2026 | V-25 | Tạm ứng: bốn ô người nhận, ngân hàng khi lập, sửa bị bỏ qua, luôn lấy từ hồ sơ. Route mới `PATCH /v1/expense/requests/:id/beneficiary` cho kế toán, ADMIN (lý do bắt buộc; chờ duyệt, đã duyệt thì duyệt lại từ đầu). Chi tiết thêm `beneficiaryDiffersFromProfile`, `canEditBeneficiary`; ảnh chụp lần gửi thêm `beneficiaryDiffersFromProfile`. Thông báo mới `EXPENSE_REQUEST_BENEFICIARY_CHANGED` cho người lập |
+| 14/12/2026 | V-25b | Thông báo, email `EXPENSE_REQUEST_BENEFICIARY_CHANGED` ghi ngân hàng mới và `****1234`. Dòng thời gian có loại hành động mới `AMEND` ("Sửa phiếu") ngay trước dòng nộp lại của vòng mở vì kế toán sửa tài khoản |
+| 14/12/2026 | V-12 | `GET /v1/expense/flows/setup-warnings`; capabilities thêm `setupIncomplete`; `POST /v1/approval-delegations` thêm `warnings[]`; thông báo mới `EXPENSE_REVIEWER_GRANTED` (`refType: 'role'`). Thêm mục 3 tóm tắt cho web; bàn giao `_fe-prompt-expense-1.md` |
+| 15/12/2026 | V-12b | Uỷ quyền cho ADMIN không có mã kế toán qua vai trò riêng vẫn có `warnings[]` (câu duyệt thay). N-11 gửi cả khi nhân viên chuyển tới từ công ty khác. Rà Swagger mọi route phiếu chi với response thật: hai danh sách khai đúng `{ data, meta }`, ảnh chụp lần gửi và phần đổi có đủ trường, bước luồng duyệt có `slaHours`, `condition` null được, PDF khai kiểu file, route có `:id` khai 400 khi id không phải số; bridge thêm `beneficiaryDiffersFromProfile` ở `snapshot.request` và câu về null của bước luồng. Không đổi response nào |
+| 15/12/2026 | V-13 (hỗ trợ web) | `status` của hai danh sách phiếu nhận nhiều trạng thái (`A,B` hoặc lặp tham số), để tab "Đã xong" gọi một lần. Một giá trị vẫn như cũ |
+| 15/12/2026 | V-13 (contract) | Route mới `GET /v1/me/expense/beneficiary` (tài khoản hồ sơ đã che). File quá cỡ trả 413 `FILE_TOO_LARGE` kèm `details.maxBytes` ở mọi route upload. Bảng giới hạn độ dài từng ô kèm DTO nguồn |
+| 16/12/2026 | V-13 (sau lô C) | Lần gửi có `owner` (người lập), `triggeredBy` (người thao tác); ảnh chụp mới lưu `ownerId`, `triggeredById`; `submittedBy` giữ, cùng giá trị `triggeredBy`. Dòng vòng cũ bị đóng khi kế toán sửa tài khoản có nhãn "Đóng vòng (sửa tài khoản)" thay cho "Thu hồi". Bảng các `field` có thể có trong phần đổi |

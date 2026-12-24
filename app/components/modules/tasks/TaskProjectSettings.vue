@@ -2,12 +2,12 @@
 	import { useTasksService } from '~/services/tasks.service';
 	import { useTaskWorkflowsService } from '~/services/task-workflows.service';
 	import type { TaskProjectDetail, TaskWipLimits, TaskWorkflowDetail, TaskWorkflowSummary } from '~/types/tasks.types';
-	import { STATUS_LABELS, STATUS_TONE, TASK_HINTS, WORKFLOW_HINTS, taskErrorInfo } from '~/utils/tasks.utils';
+	import { STATUS_LABELS, STATUS_TONE, TASK_HINTS, WORKFLOW_HINTS, remindersPausedText, taskErrorInfo } from '~/utils/tasks.utils';
 
 	/**
 	 * Cài đặt dự án, chỉ quản lý dự án và ADMIN (thẻ Cài đặt chỉ hiện cho họ): quy trình của dự án (đổi kèm hộp ánh xạ
-	 * trạng thái, bridge mục 34.5); bật, tắt đợt; giới hạn số thẻ theo cột trạng thái. Giai đoạn (trước là nhóm việc ở
-	 * đây) có thẻ riêng từ 01/12/2026, xem `TaskProjectPhases`.
+	 * trạng thái, bridge mục 34.5); bật, tắt đợt; tạm dừng nhắc hạn (bridge mục 12.4); giới hạn số thẻ theo cột trạng thái.
+	 * Giai đoạn (trước là nhóm việc ở đây) có thẻ riêng từ 01/12/2026, xem `TaskProjectPhases`.
 	 */
 	const props = withDefaults(defineProps<{ project: TaskProjectDetail; readOnly?: boolean }>(), { readOnly: false });
 	const emit = defineEmits<{ saved: [project: TaskProjectDetail] }>();
@@ -125,6 +125,29 @@
 			toast.error(taskErrorInfo(err).message);
 		} finally {
 			savingSprints.value = false;
+		}
+	}
+
+	// ─── Tạm dừng nhắc hạn ───────────────────────────────────────────────────
+	/**
+	 * Lưu ngay khi bấm như công tắc Đợt. Công tắc đọc thẳng `project.remindersPausedAt`, chỉ đổi khi máy chủ trả dự án mới
+	 * (`saved`), nên lưu lỗi thì công tắc tự ở nguyên trạng thái cũ.
+	 */
+	const remindersPaused = computed(() => !!props.project.remindersPausedAt);
+	const remindersText = computed(() => remindersPausedText(props.project.remindersPausedAt));
+	const savingReminders = ref(false);
+	async function toggleReminders() {
+		if (savingReminders.value) return;
+		savingReminders.value = true;
+		const nextValue = !remindersPaused.value;
+		try {
+			const p = await service.updateProject(props.project.id, { remindersPaused: nextValue });
+			toast.success(nextValue ? 'Đã tạm dừng nhắc hạn cho dự án' : 'Đã bật lại nhắc hạn cho dự án');
+			emit('saved', p);
+		} catch (err) {
+			toast.error(taskErrorInfo(err).message);
+		} finally {
+			savingReminders.value = false;
 		}
 	}
 
@@ -287,6 +310,36 @@
 					@click="toggleSprints"
 				>
 					<span class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform" :class="project.useSprints ? 'translate-x-5' : 'translate-x-0.5'" />
+				</button>
+			</div>
+		</section>
+
+		<!-- Tạm dừng nhắc hạn (bridge mục 12.4) -->
+		<section :class="CARD" aria-label="Tạm dừng nhắc hạn" data-testid="settings-reminders">
+			<div class="flex items-start gap-3">
+				<div class="min-w-0 flex-1">
+					<h3 class="flex items-center gap-1 text-sm font-semibold text-gray-900 dark:text-white">
+						Tạm dừng nhắc hạn
+						<span class="cursor-help text-xs font-normal text-gray-400" :title="TASK_HINTS.remindersPause" aria-label="Tạm dừng nhắc hạn là gì">ⓘ</span>
+					</h3>
+					<p v-if="remindersText" class="mt-0.5 text-sm font-medium text-amber-700 dark:text-amber-300" data-testid="settings-reminders-since">
+						{{ remindersText }}
+					</p>
+					<p v-else class="mt-0.5 text-sm text-gray-600 dark:text-gray-300">Đang nhắc hạn việc như bình thường.</p>
+				</div>
+				<button
+					type="button"
+					role="switch"
+					:aria-checked="remindersPaused"
+					aria-label="Tạm dừng nhắc hạn"
+					:aria-busy="savingReminders"
+					:disabled="readOnly || savingReminders"
+					class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:opacity-50"
+					:class="remindersPaused ? 'bg-brand-600' : 'bg-gray-300 dark:bg-gray-600'"
+					data-testid="settings-reminders-paused"
+					@click="toggleReminders"
+				>
+					<span class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform" :class="remindersPaused ? 'translate-x-5' : 'translate-x-0.5'" />
 				</button>
 			</div>
 		</section>

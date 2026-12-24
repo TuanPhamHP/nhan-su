@@ -8,14 +8,28 @@
 	import type { SortableDropEvent } from '~/composables/useSortableList';
 	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskDetail, TaskListItem, TaskProjectDetail, TaskSprint, TaskSprintCloseResult } from '~/types/tasks.types';
+	import { useAuthStore } from '~/stores/auth';
 	import { timelineAddDays } from '~/utils/task-timeline';
+	import {
+		SPRINT_ZONE_PAGE,
+		mergeTaskPages,
+		readCollapsedZones,
+		sprintCollapseKey,
+		writeCollapsedZones,
+		zoneRemaining,
+		zoneSummary,
+	} from '~/utils/task-sprint-plan';
 	import { STATUS_LABELS, TASK_HINTS, shortDate, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
 
 	/**
 	 * Việc chờ xếp và Đợt (mục 9.2, S-08): trên là các đợt (đang chạy, chưa bắt đầu), dưới là việc chờ
 	 * xếp. Kéo việc giữa các khối (hoặc menu Đưa vào đợt) là `PATCH /tasks/:id { sprintId }` có
-	 * `version`, hiện ngay rồi trả về chỗ cũ nếu máy chủ từ chối. Đầu mỗi đợt có tổng điểm và điểm theo
-	 * trạng thái; quản lý dự án tạo, bắt đầu, đóng đợt.
+	 * `version`, hiện ngay rồi trả về chỗ cũ nếu máy chủ từ chối. Đầu mỗi đợt có số việc, tổng điểm và
+	 * điểm theo trạng thái; quản lý dự án tạo, bắt đầu, đóng đợt.
+	 *
+	 * Kiểu màn Backlog của Jira (23/12/2026): mỗi khối tải 100 việc cấp trên một trang, còn thì có nút Tải thêm; đầu khối
+	 * ghi "n việc · x điểm" với n là `meta.total`; bấm đầu khối để gập, nhớ theo dự án trong trình duyệt. Việc có việc con
+	 * mở ra được (`GET /tasks?parentId=`, bridge mục 36.3), trạng thái mở giữ theo id việc cha nên kéo sang khối khác vẫn mở.
 	 */
 	const props = withDefaults(
 		defineProps<{
@@ -65,24 +79,40 @@
 
 	const OPEN_STATUSES = 'TODO,IN_PROGRESS,IN_REVIEW,DONE';
 
+	/** Tổng việc cấp trên của mỗi khối (`meta.total`) và số trang đã tải (Tải thêm). */
+	const totals = ref<Record<string, number>>({});
+	const pagesLoaded = ref<Record<string, number>>({});
+
+	function zoneQuery(key: string) {
+		const base = { projectId: props.project.id, topLevel: true, sort: 'dueDate' as const, limit: SPRINT_ZONE_PAGE };
+		return key === 'backlog' ? { ...base, backlog: true } : { ...base, sprintId: Number(key.slice(2)), status: OPEN_STATUSES };
+	}
+	/**
+	 * Tải trang 1..`pages` của một khối và nối lại. Tải thêm cũng tải lại từ trang 1: việc vừa kéo ra, vào khối làm lệch
+	 * vị trí trang trên máy chủ, tải tiếp đúng trang sau sẽ sót hay trùng việc.
+	 */
+	async function fetchZone(key: string, pages: number) {
+		const res = await Promise.all(Array.from({ length: pages }, (_, i) => service.list({ ...zoneQuery(key), page: i + 1 })));
+		return { tasks: mergeTaskPages(res.map(r => r.data)), total: res[0]?.meta.total ?? 0 };
+	}
+
 	async function load(silent = false) {
 		if (!silent) loading.value = true;
 		loadError.value = '';
 		try {
 			const list = await service.listSprints(props.project.id);
 			sprints.value = list;
-			const open = list.filter(s => s.status !== 'CLOSED');
-			const [backlog, ...perSprint] = await Promise.all([
-				service.list({ projectId: props.project.id, backlog: true, topLevel: true, sort: 'dueDate', limit: 100 }),
-				...open.map(s =>
-					service.list({ projectId: props.project.id, sprintId: s.id, topLevel: true, status: OPEN_STATUSES, sort: 'dueDate', limit: 100 }),
-				),
-			]);
-			const next: Record<string, TaskListItem[]> = { backlog: backlog!.data };
-			open.forEach((s, i) => {
-				next[`s-${s.id}`] = perSprint[i]!.data;
+			const keys = ['backlog', ...list.filter(s => s.status !== 'CLOSED').map(s => `s-${s.id}`)];
+			const results = await Promise.all(keys.map(k => fetchZone(k, pagesLoaded.value[k] ?? 1)));
+			const next: Record<string, TaskListItem[]> = {};
+			const nextTotals: Record<string, number> = {};
+			keys.forEach((k, i) => {
+				next[k] = results[i]!.tasks;
+				nextTotals[k] = results[i]!.total;
 			});
 			zones.value = next;
+			totals.value = nextTotals;
+			if (silent) refreshOpenKids();
 		} catch (err) {
 			if (!silent) loadError.value = taskErrorInfo(err, 'Chưa tải được đợt và việc chờ xếp.').message;
 		} finally {
@@ -90,6 +120,96 @@
 		}
 	}
 	onMounted(() => load());
+
+	const loadingMore = ref<string | null>(null);
+	async function loadMore(key: string) {
+		const pages = (pagesLoaded.value[key] ?? 1) + 1;
+		loadingMore.value = key;
+		try {
+			const r = await fetchZone(key, pages);
+			zones.value = { ...zones.value, [key]: r.tasks };
+			totals.value = { ...totals.value, [key]: r.total };
+			pagesLoaded.value = { ...pagesLoaded.value, [key]: pages };
+		} catch (err) {
+			toast.error(taskErrorInfo(err, 'Chưa tải thêm được việc.').message);
+		} finally {
+			loadingMore.value = null;
+		}
+	}
+	const remainingOf = (key: string) => zoneRemaining(zones.value[key]?.length ?? 0, totals.value[key] ?? 0);
+
+	// ─── Việc con (mặc định gập) ────────────────────────────────────────────
+	/** Theo id việc cha: đang mở, việc con đã tải, đang tải, tải hỏng. Giữ qua lần kéo sang khối khác. */
+	const openKids = ref(new Set<number>());
+	const kids = ref(new Map<number, TaskListItem[]>());
+	const kidsLoading = ref(new Set<number>());
+	const kidsError = ref(new Set<number>());
+	function withSet(set: Set<number>, id: number, on: boolean) {
+		const next = new Set(set);
+		if (on) next.add(id);
+		else next.delete(id);
+		return next;
+	}
+	/** Tải đủ việc con (cả việc huỷ, bridge mục 36.3). `silent`: tải lại ngầm, giữ bản cũ tới khi có bản mới, hỏng thì thôi. */
+	async function loadKids(t: TaskListItem, silent = false) {
+		if (!silent) {
+			kidsLoading.value = withSet(kidsLoading.value, t.id, true);
+			kidsError.value = withSet(kidsError.value, t.id, false);
+		}
+		try {
+			const res = await service.list({ parentId: t.id, sort: 'dueDate', limit: 500 });
+			const next = new Map(kids.value);
+			next.set(t.id, res.data);
+			kids.value = next;
+		} catch (err) {
+			if (silent) return;
+			kidsError.value = withSet(kidsError.value, t.id, true);
+			toast.error(taskErrorInfo(err, 'Chưa tải được việc con.').message);
+		} finally {
+			if (!silent) kidsLoading.value = withSet(kidsLoading.value, t.id, false);
+		}
+	}
+	function toggleKids(t: TaskListItem) {
+		const open = !openKids.value.has(t.id);
+		openKids.value = withSet(openKids.value, t.id, open);
+		if (open && !kids.value.has(t.id) && !kidsLoading.value.has(t.id)) loadKids(t);
+	}
+	function retryKids(t: TaskListItem) {
+		const next = new Map(kids.value);
+		next.delete(t.id);
+		kids.value = next;
+		loadKids(t);
+	}
+	const findTask = (id: number) => Object.values(zones.value).flat().find(t => t.id === id);
+	/** Khối vừa tải lại: bỏ việc con đã tải của dòng đang gập, tải lại ngầm dòng đang mở. */
+	function refreshOpenKids() {
+		const next = new Map<number, TaskListItem[]>();
+		for (const [id, list] of kids.value) if (openKids.value.has(id)) next.set(id, list);
+		kids.value = next;
+		for (const id of openKids.value) {
+			const t = findTask(id);
+			if (t) loadKids(t, true);
+		}
+	}
+
+	// ─── Gập khối, nhớ theo dự án ───────────────────────────────────────────
+	const auth = useAuthStore();
+	function safeStorage(): Storage | null {
+		try {
+			return window.localStorage;
+		} catch {
+			return null;
+		}
+	}
+	const collapseKey = computed(() => sprintCollapseKey(auth.company?.code, auth.user?.id, props.project.id));
+	const collapsed = ref(readCollapsedZones(safeStorage(), collapseKey.value));
+	function toggleZone(key: string) {
+		const next = new Set(collapsed.value);
+		if (next.has(key)) next.delete(key);
+		else next.add(key);
+		collapsed.value = next;
+		writeCollapsedZones(safeStorage(), collapseKey.value, next);
+	}
 
 	// Thời gian thực: việc đổi đợt (đóng đợt, người khác kéo) thì tải lại êm.
 	const { subscribe } = useTaskRealtime();
@@ -119,6 +239,7 @@
 	async function moveTask(task: TaskListItem, from: string, to: string) {
 		if (from === to) return;
 		const before = { ...zones.value };
+		const beforeTotals = { ...totals.value };
 		const sprint = sprints.value.find(s => `s-${s.id}` === to) ?? null;
 		zones.value = {
 			...zones.value,
@@ -128,13 +249,17 @@
 				{ ...task, sprint: sprint ? { id: sprint.id, name: sprint.name, status: sprint.status, statusLabel: sprint.statusLabel } : null },
 			],
 		};
+		totals.value = { ...totals.value, [from]: Math.max(0, (totals.value[from] ?? 0) - 1), [to]: (totals.value[to] ?? 0) + 1 };
 		const result = await actions.updateFields(task, { sprintId: sprintIdOf(to) });
 		if (!result.ok) {
 			zones.value = before;
+			totals.value = beforeTotals;
 			if (result.conflict || result.stale) load(true);
 			return;
 		}
 		zones.value = { ...zones.value, [to]: (zones.value[to] ?? []).map(t => (t.id === task.id ? result.task : t)) };
+		// Việc con theo đợt của việc cha: phần đang mở tải lại cho đúng.
+		if (openKids.value.has(task.id)) loadKids(result.task, true);
 		toast.success(to === 'backlog' ? `${task.code} về Việc chờ xếp` : `${task.code} vào ${sprint?.name ?? 'đợt'}`);
 		refreshSprints();
 		emit('changed');
@@ -195,6 +320,7 @@
 
 	function onQuickCreated(t: TaskDetail) {
 		zones.value = { ...zones.value, backlog: [...(zones.value.backlog ?? []), t] };
+		totals.value = { ...totals.value, backlog: (totals.value.backlog ?? 0) + 1 };
 		emit('changed');
 	}
 
@@ -247,10 +373,24 @@
 				:data-testid="`sprint-${s.id}`"
 				data-tour="task-sprint"
 			>
-				<header class="flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-gray-100 px-4 py-3 dark:border-gray-800">
+				<header
+					class="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3"
+					:class="collapsed.has(`s-${s.id}`) ? '' : 'border-b border-gray-100 dark:border-gray-800'"
+				>
 					<div class="min-w-0 flex-1">
 						<h3 class="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
-							{{ s.name }}
+							<button
+								type="button"
+								class="-ml-1.5 flex min-w-0 items-center gap-1 rounded px-0.5 text-left hover:text-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:text-brand-300"
+								:aria-expanded="!collapsed.has(`s-${s.id}`)"
+								:aria-controls="`sprint-body-s-${s.id}`"
+								:title="collapsed.has(`s-${s.id}`) ? 'Mở khối đợt' : 'Gập khối đợt'"
+								:data-testid="`sprint-toggle-s-${s.id}`"
+								@click="toggleZone(`s-${s.id}`)"
+							>
+								<Icon name="heroicons:chevron-down" class="h-4 w-4 shrink-0 transition-transform" :class="collapsed.has(`s-${s.id}`) ? '-rotate-90' : ''" aria-hidden="true" />
+								<span class="min-w-0 break-words">{{ s.name }}</span>
+							</button>
 							<span
 								class="rounded-full px-2 py-0.5 text-xs font-medium"
 								:class="s.status === 'ACTIVE' ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'"
@@ -261,7 +401,10 @@
 						</h3>
 						<p v-if="s.goal" class="mt-0.5 text-xs text-gray-600 dark:text-gray-300">{{ s.goal }}</p>
 						<p class="mt-1 text-xs text-gray-600 dark:text-gray-300" :data-testid="`sprint-points-${s.id}`">
-							<strong>{{ s.totalPoints }} điểm</strong> · {{ pointsLine(s) }}
+							<strong :data-testid="`sprint-summary-s-${s.id}`">{{
+								zoneSummary({ total: totals[`s-${s.id}`] ?? 0, points: s.totalPoints, loaded: (zones[`s-${s.id}`] ?? []).length, pointsComplete: true })
+							}}</strong>
+							· {{ pointsLine(s) }}
 						</p>
 					</div>
 					<div v-if="canManage && !readOnly" class="flex items-center gap-2">
@@ -281,44 +424,97 @@
 						<CommonAppButton v-if="s.status === 'ACTIVE'" size="sm" :data-testid="`sprint-close-${s.id}`" @click="closing = s">Đóng đợt</CommonAppButton>
 					</div>
 				</header>
-				<TaskSprintZone
-					:zone="`s-${s.id}`"
-					:tasks="zones[`s-${s.id}`] ?? []"
-					:group="dnd"
-					:today="today"
-					:targets="targets"
-					:disabled="!canDrag"
-					:active-code="panel.code.value"
-					empty-text="Chưa có việc. Kéo việc chờ xếp vào đây."
-					@drop="onDrop"
-					@open="t => panel.open(t.code)"
-					@move-to="(t, key) => onMoveTo(t, `s-${s.id}`, key)"
-				/>
+				<div v-if="!collapsed.has(`s-${s.id}`)" :id="`sprint-body-s-${s.id}`">
+					<TaskSprintZone
+						:zone="`s-${s.id}`"
+						:tasks="zones[`s-${s.id}`] ?? []"
+						:group="dnd"
+						:today="today"
+						:targets="targets"
+						:disabled="!canDrag"
+						:active-code="panel.code.value"
+						:open-kids="openKids"
+						:kids="kids"
+						:kids-loading="kidsLoading"
+						:kids-error="kidsError"
+						empty-text="Chưa có việc. Kéo việc chờ xếp vào đây."
+						@drop="onDrop"
+						@open="t => panel.open(t.code)"
+						@move-to="(t, key) => onMoveTo(t, `s-${s.id}`, key)"
+						@toggle-kids="toggleKids"
+						@retry-kids="retryKids"
+					/>
+					<div v-if="remainingOf(`s-${s.id}`)" class="px-2 pb-2">
+						<CommonAppButton
+							size="sm"
+							variant="outline"
+							class="w-full"
+							:loading="loadingMore === `s-${s.id}`"
+							:data-testid="`sprint-more-s-${s.id}`"
+							@click="loadMore(`s-${s.id}`)"
+						>
+							Tải thêm (còn {{ remainingOf(`s-${s.id}`) }} việc)
+						</CommonAppButton>
+					</div>
+				</div>
 			</section>
 
 			<section class="rounded-xl border border-dashed border-gray-300 bg-gray-50/60 dark:border-gray-700 dark:bg-gray-800/30" aria-label="Việc chờ xếp" data-tour="task-backlog">
-				<header class="flex items-center gap-2 px-4 py-3">
+				<header class="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3">
 					<h3 class="flex items-center gap-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
-						Việc chờ xếp
+						<button
+							type="button"
+							class="-ml-1.5 flex items-center gap-1 rounded px-0.5 hover:text-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:text-brand-300"
+							:aria-expanded="!collapsed.has('backlog')"
+							aria-controls="sprint-body-backlog"
+							:title="collapsed.has('backlog') ? 'Mở khối Việc chờ xếp' : 'Gập khối Việc chờ xếp'"
+							data-testid="sprint-toggle-backlog"
+							@click="toggleZone('backlog')"
+						>
+							<Icon name="heroicons:chevron-down" class="h-4 w-4 shrink-0 transition-transform" :class="collapsed.has('backlog') ? '-rotate-90' : ''" aria-hidden="true" />
+							Việc chờ xếp
+						</button>
 						<span class="cursor-help text-xs font-normal text-gray-400" :title="TASK_HINTS.backlog" aria-label="Việc chờ xếp là gì">ⓘ</span>
 					</h3>
-					<span class="text-xs text-gray-500">{{ (zones.backlog ?? []).length }} việc · {{ backlogPoints }} điểm</span>
+					<span class="text-xs text-gray-500" data-testid="sprint-summary-backlog">{{
+						zoneSummary({ total: totals.backlog ?? 0, points: backlogPoints, loaded: (zones.backlog ?? []).length })
+					}}</span>
 				</header>
-				<TaskSprintZone
-					zone="backlog"
-					:tasks="zones.backlog ?? []"
-					:group="dnd"
-					:today="today"
-					:targets="targets"
-					:disabled="!canDrag"
-					:active-code="panel.code.value"
-					empty-text="Không còn việc chờ xếp."
-					@drop="onDrop"
-					@open="t => panel.open(t.code)"
-					@move-to="(t, key) => onMoveTo(t, 'backlog', key)"
-				/>
-				<div v-if="canDrag && project.status === 'ACTIVE'" class="px-2 pb-2">
-					<TaskQuickCreate :project-id="project.id" :default-assignee-id="defaultAssigneeId" @created="onQuickCreated" />
+				<div v-if="!collapsed.has('backlog')" id="sprint-body-backlog">
+					<TaskSprintZone
+						zone="backlog"
+						:tasks="zones.backlog ?? []"
+						:group="dnd"
+						:today="today"
+						:targets="targets"
+						:disabled="!canDrag"
+						:active-code="panel.code.value"
+						:open-kids="openKids"
+						:kids="kids"
+						:kids-loading="kidsLoading"
+						:kids-error="kidsError"
+						empty-text="Không còn việc chờ xếp."
+						@drop="onDrop"
+						@open="t => panel.open(t.code)"
+						@move-to="(t, key) => onMoveTo(t, 'backlog', key)"
+						@toggle-kids="toggleKids"
+						@retry-kids="retryKids"
+					/>
+					<div v-if="remainingOf('backlog')" class="px-2 pb-2">
+						<CommonAppButton
+							size="sm"
+							variant="outline"
+							class="w-full"
+							:loading="loadingMore === 'backlog'"
+							data-testid="sprint-more-backlog"
+							@click="loadMore('backlog')"
+						>
+							Tải thêm (còn {{ remainingOf('backlog') }} việc)
+						</CommonAppButton>
+					</div>
+					<div v-if="canDrag && project.status === 'ACTIVE'" class="px-2 pb-2">
+						<TaskQuickCreate :project-id="project.id" :default-assignee-id="defaultAssigneeId" @created="onQuickCreated" />
+					</div>
 				</div>
 			</section>
 

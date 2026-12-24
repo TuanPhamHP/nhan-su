@@ -9,6 +9,8 @@
 	import TaskLinkForm from '~/components/modules/tasks/TaskLinkForm.vue';
 	import { useDirectoryStore } from '~/stores/directory';
 	import { useTasksService } from '~/services/tasks.service';
+	import { activityQueryValue, activityTabOf } from '~/utils/task-nav';
+	import { jiraHistoryLines, jiraSourceOf } from '~/utils/task-jira-history';
 	import type {
 		MentionCandidate,
 		TaskActivityItem,
@@ -33,7 +35,7 @@
 	} from '~/utils/tasks.utils';
 
 	/**
-	 * Hoạt động của việc: Bình luận và Lịch sử, mặc định Bình luận (mục 9.2). Ô bình luận dính đáy khung.
+	 * Hoạt động của việc: Tất cả, Bình luận, Lịch sử, mặc định Bình luận (mục 9.2). Ô bình luận dính đáy khung.
 	 * Bản nháp giữ trong trình duyệt theo từng việc, lỡ đóng khung vẫn còn.
 	 *
 	 * Nhắc người không xem được việc: máy chủ vẫn nhận bình luận nhưng người đó không nhận thông báo
@@ -54,18 +56,30 @@
 	const today = vnToday();
 
 	/**
-	 * Thẻ đang xem là trạng thái riêng của khung, không nằm trên đường dẫn: đổi thẻ không làm đổi đường dẫn
-	 * nên trang phía sau không phản ứng gì. Mỗi thẻ giữ phần đã tải; quay lại thẻ cũ thì hiện ngay, chỉ tải
-	 * lại khi thẻ đó đã bị đánh dấu cũ (có bình luận mới, việc vừa đổi).
+	 * Thẻ đang xem nằm trên đường dẫn (`?activity=all|history`, Bình luận thì không ghi), ở khung lẫn trang đầy đủ
+	 * (bridge mục 22.1): tải lại trang hay gửi đường dẫn thì mở đúng thẻ. Đổi thẻ thay đường dẫn tại chỗ
+	 * (`router.replace`); đóng khung hay đổi việc thì `useTaskPanel` bỏ tham số này.
+	 *
+	 * Commit 59989a2 (27/11/2026) từng chuyển thẻ vào state riêng của khung để mỗi thẻ giữ phần đã tải, nên mất đọc
+	 * `activity`; user chốt 23/12/2026 giữ tham số. Ở đây thẻ đọc từ đường dẫn, còn phần đã tải vẫn giữ theo thẻ
+	 * như 59989a2: quay lại thẻ cũ thì hiện ngay, chỉ tải lại khi thẻ đó đã bị đánh dấu cũ (có bình luận mới, việc
+	 * vừa đổi). Trang phía sau chỉ đọc đúng tham số của nó (`task`, bộ lọc…), nên đổi `activity` không làm nó tải lại.
 	 */
-	type Kind = Exclude<TaskActivityKind, 'all'>;
+	type Kind = TaskActivityKind;
 	interface Loaded {
 		items: TaskActivityItem[];
 		page: number;
 		totalPages: number;
 		stale: boolean;
 	}
-	const kind = ref<Kind>('comments');
+	const route = useRoute();
+	const router = useRouter();
+	const kind = computed<Kind>(() => activityTabOf(route.query.activity));
+	/** Ghi thẻ lên đường dẫn; Bình luận là mặc định nên bỏ tham số. */
+	function setKind(k: Kind) {
+		if (k === kind.value) return Promise.resolve();
+		return router.replace({ query: { ...route.query, activity: activityQueryValue(k) } });
+	}
 	const loaded = reactive<Partial<Record<Kind, Loaded>>>({});
 	const items = computed(() => loaded[kind.value]?.items ?? []);
 	const page = computed(() => loaded[kind.value]?.page ?? 1);
@@ -75,9 +89,11 @@
 	const loadError = ref('');
 
 	const TABS: Array<{ key: Kind; label: string }> = [
+		{ key: 'all', label: 'Tất cả' },
 		{ key: 'comments', label: 'Bình luận' },
 		{ key: 'history', label: 'Lịch sử' },
 	];
+	const ALL_KINDS: Kind[] = ['all', 'comments', 'history'];
 
 	async function load(reset = true) {
 		const k = kind.value;
@@ -99,11 +115,10 @@
 		}
 	}
 
+	/** Bấm một thẻ: chỉ đổi đường dẫn, phần tải do `watch` bên dưới lo (F5, gửi đường dẫn cũng đi đúng đường đó). */
 	function selectKind(k: Kind) {
-		kind.value = k;
 		loadError.value = '';
-		const cur = loaded[k];
-		if (!cur || cur.stale) load(true);
+		setKind(k);
 	}
 
 	/** Đánh dấu các thẻ đã cũ; thẻ đang xem thì tải lại ngay, thẻ kia đợi lúc được mở. */
@@ -118,15 +133,23 @@
 	// Bình luận mình vừa gửi cũng về qua kênh thời gian thực: bỏ tiếng vọng đó, khỏi tải lại lần hai.
 	let sentAt = 0;
 	function onRemoteComment() {
-		if (Date.now() - sentAt > 3000) refresh(['comments']);
+		if (Date.now() - sentAt > 3000) refresh(['comments', 'all']);
 	}
 
+	/**
+	 * Đổi việc thì bỏ phần đã tải của việc cũ và lấy lại bản nháp; đổi thẻ (bấm, Quay lại) thì tải thẻ đó nếu chưa có
+	 * hoặc đã cũ. Lần đầu (`onMounted`) tải thẻ đang ghi trên đường dẫn, nên F5 hay gửi đường dẫn mở đúng thẻ.
+	 */
 	watch(
-		() => props.task.id,
-		() => {
-			for (const k of Object.keys(loaded) as Kind[]) delete loaded[k];
-			restoreDraft();
-			load(true);
+		() => [props.task.id, kind.value] as const,
+		([id], [prevId]) => {
+			if (prevId !== id) {
+				for (const k of Object.keys(loaded) as Kind[]) delete loaded[k];
+				restoreDraft();
+			}
+			loadError.value = '';
+			const cur = loaded[kind.value];
+			if (!cur || cur.stale) load(true);
 		},
 	);
 	onMounted(() => {
@@ -135,9 +158,9 @@
 	});
 
 	defineExpose({
-		reload: () => refresh(['comments', 'history']),
-		/** Việc vừa đổi (trạng thái, hạn, trường…): chỉ Lịch sử có thêm dòng. */
-		historyChanged: () => refresh(['history']),
+		reload: () => refresh(ALL_KINDS),
+		/** Việc vừa đổi (trạng thái, hạn, trường…): Lịch sử và Tất cả có thêm dòng. */
+		historyChanged: () => refresh(['history', 'all']),
 		onRemoteComment,
 	});
 
@@ -276,8 +299,13 @@
 			} catch {
 				// bỏ qua
 			}
-			kind.value = 'comments';
-			await load(true);
+			// Đang ở Lịch sử thì sang Bình luận để thấy bình luận vừa gửi (watch tải thẻ đó); Tất cả, Bình luận thì tải lại tại chỗ.
+			for (const k of ['comments', 'all'] as Kind[]) {
+				const cur = loaded[k];
+				if (cur) cur.stale = true;
+			}
+			if (kind.value === 'history') await setKind('comments');
+			else await load(true);
 		} catch (err) {
 			toast.error(taskErrorInfo(err).message);
 		} finally {
@@ -330,6 +358,8 @@
 	const menuFor = ref<number | null>(null);
 
 	/** Chip file, link trong bình luận đã gửi. */
+	/** Link mã issue Jira trong Lịch sử: màu, gạch chân như link trong bình luận; mã ngắn nên không ngắt giữa "CMS-" và số. */
+	const JIRA_LINK = 'whitespace-nowrap text-brand-600 underline hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300';
 	const CHIP =
 		'inline-flex max-w-full items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800';
 
@@ -481,7 +511,13 @@
 			<button type="button" class="font-medium underline" @click="load(true)">Thử lại</button>
 		</div>
 		<p v-else-if="!items.length" class="text-sm text-gray-500 dark:text-gray-400">
-			{{ kind === 'history' ? 'Chưa có thay đổi nào.' : 'Chưa có bình luận. Bạn là người đầu tiên trao đổi về việc này.' }}
+			{{
+				kind === 'history'
+					? 'Chưa có thay đổi nào.'
+					: kind === 'all'
+						? 'Chưa có hoạt động nào.'
+						: 'Chưa có bình luận. Bạn là người đầu tiên trao đổi về việc này.'
+			}}
 		</p>
 
 		<ol class="space-y-3" data-testid="task-activity">
@@ -557,13 +593,41 @@
 				<!-- Sự kiện lịch sử -->
 				<div v-else-if="it.event" class="flex gap-2.5 text-sm">
 					<span class="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-gray-300 dark:bg-gray-600" aria-hidden="true" />
-					<p class="text-gray-600 dark:text-gray-300">
-						<!-- `{{ ' ' }}`: Vue bỏ khoảng trắng xuống dòng giữa tên và câu, trước đây hiện "PC Admintạo việc". -->
-						<span class="font-medium text-gray-800 dark:text-gray-100">{{ it.event.actor?.fullName ?? 'Hệ thống' }}</span>{{ ' ' }}
-						<template v-if="eventSentence(it.event)">{{ eventSentence(it.event) }}</template>
-						<template v-else>{{ it.event.typeLabel.toLowerCase() }}<template v-if="eventDetail(it.event)">, {{ eventDetail(it.event) }}</template></template>
-						<time class="ml-1 text-xs text-gray-400" :title="formatDateTime(it.event.createdAt)">{{ formatTimeAgo(it.event.createdAt) }}</time>
-					</p>
+					<div class="min-w-0 flex-1">
+						<p class="break-words text-gray-600 dark:text-gray-300">
+							<!-- `{{ ' ' }}`: Vue bỏ khoảng trắng xuống dòng giữa tên và câu, trước đây hiện "PC Admintạo việc". -->
+							<span class="font-medium text-gray-800 dark:text-gray-100">{{ it.event.actor?.fullName ?? 'Hệ thống' }}</span>{{ ' ' }}
+							<template v-if="eventSentence(it.event)">{{ eventSentence(it.event) }}</template>
+							<template v-else>{{ it.event.typeLabel.toLowerCase() }}<template v-if="eventDetail(it.event)">, {{ eventDetail(it.event) }}</template></template>
+							<!-- Việc nhập từ Jira (bridge 37.2): mã issue là link khi có `payload.jira.url`, việc nhập cũ chỉ có chữ. -->
+							<template v-if="jiraSourceOf(it.event)">
+								{{ ' · nhập từ Jira ' }}<a
+									v-if="jiraSourceOf(it.event)!.href"
+									:href="jiraSourceOf(it.event)!.href!"
+									target="_blank"
+									rel="noopener noreferrer"
+									:class="JIRA_LINK"
+									data-testid="jira-source-link"
+								>{{ jiraSourceOf(it.event)!.key }}</a><span v-else class="whitespace-nowrap" data-testid="jira-source-key">{{ jiraSourceOf(it.event)!.key }}</span>
+							</template>
+							<time class="ml-1 text-xs text-gray-400" :title="formatDateTime(it.event.createdAt)">{{ formatTimeAgo(it.event.createdAt) }}</time>
+						</p>
+						<ul v-if="jiraHistoryLines(it.event).length" class="mt-0.5 space-y-0.5 break-words text-xs text-gray-500 dark:text-gray-400" data-testid="jira-history-lines">
+							<li v-for="line in jiraHistoryLines(it.event)" :key="line.id" :data-testid="`jira-line-${line.id}`">
+								<span v-if="line.label" class="text-gray-400 dark:text-gray-500">{{ line.label }}:{{ ' ' }}</span>
+								<template v-if="'links' in line">
+									<template v-for="(l, i) in line.links" :key="`${l.key}-${i}`">
+										<template v-if="i">{{ '; ' }}</template>
+										<template v-if="l.phrase">{{ l.phrase }}{{ ' ' }}</template>
+										<a v-if="l.href" :href="l.href" target="_blank" rel="noopener noreferrer" :class="JIRA_LINK">{{ l.key }}</a>
+										<template v-else>{{ l.key }}</template>
+										<template v-if="l.summary">{{ ` (${l.summary})` }}</template>
+									</template>
+								</template>
+								<template v-else>{{ line.text }}</template>
+							</li>
+						</ul>
+					</div>
 				</div>
 			</li>
 		</ol>

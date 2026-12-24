@@ -127,6 +127,7 @@ Shape đồng nhất cho mọi lỗi:
 | 403  | `FORBIDDEN` |
 | 404  | `NOT_FOUND` |
 | 409  | `CONFLICT` |
+| 413  | `FILE_TOO_LARGE`: file vượt giới hạn của route upload, kèm `details.maxBytes` (số byte tối đa mỗi file). Áp cho mọi route upload qua `src/common/interceptors/file-upload.interceptor.ts` (từ 15/12/2026; trước đó 413 không có mã, client nhận `UNKNOWN_ERROR`). Riêng ảnh sự cố tài sản giữ 400 `ASSET_FILE_TOO_LARGE` của module |
 | 500  | `INTERNAL_SERVER_ERROR` |
 | 503  | `SERVER_BUSY` (hệ thống đang quá tải, giữ nguyên phiên và cho thử lại), `TENANT_MAINTENANCE` |
 
@@ -163,6 +164,8 @@ export interface ApiError {
   error: {
     code: string;
     message: string;
+    /** Dữ liệu kèm lỗi, VD `{ maxBytes }` của 413 `FILE_TOO_LARGE`. */
+    details?: Record<string, unknown>;
   };
 }
 

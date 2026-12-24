@@ -21,6 +21,11 @@ export interface ApprovalCountsResponseDto {
 	 */
 	generalRequests: number;
 	/**
+	 * V-13: phiếu tạm ứng, đề nghị thanh toán chờ chính người xem duyệt ở bước hiện tại, cùng nghĩa với
+	 * `GET /v1/me/expense/approvals`; đã cộng vào `total`. 0 khi module `EXPENSE` không bật. BE cũ không có.
+	 */
+	expenseRequests?: number;
+	/**
 	 * Công việc lô 1: việc Chờ nghiệm thu mà người xem là người nghiệm thu. KHÔNG cộng vào `total`
 	 * (nghiệm thu làm ở trang Công việc); 0 khi module `TASKS` không dùng đầy đủ. BE cũ không có.
 	 */
@@ -52,7 +57,8 @@ export type ApprovalModuleKey =
 	| 'onlineWorkRequests'
 	| 'assetDisposals'
 	| 'profileChanges'
-	| 'generalRequests';
+	| 'generalRequests'
+	| 'expenseRequests';
 
 // ─── Bộ lọc hộp thư phê duyệt ─────────────────────────────────────────────────
 // Mỗi tab chỉ bật những field mà endpoint tương ứng thực sự nhận (xem

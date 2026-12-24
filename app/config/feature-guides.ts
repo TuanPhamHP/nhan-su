@@ -170,6 +170,7 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		audience: 'staff',
 		title: 'Làm việc được giao',
 		description: 'Xem việc theo hạn, báo xong ngay trên dòng, nghiệm thu việc người khác báo xong và giao việc mới.',
+		// Thẻ Việc của tôi. Mục Công việc ở thanh bên mở thẻ Dự án, còn `/cong-viec` luôn là Việc của tôi (bridge mục 22.2).
 		to: '/cong-viec',
 		access: { module: 'TASKS' },
 	},
@@ -179,7 +180,8 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		audience: 'staff',
 		title: 'Kéo việc trên Bảng việc',
 		description: 'Đổi trạng thái việc bằng cách kéo thẻ sang cột khác.',
-		// Đang ở thẻ Việc của một dự án thì chạy luôn trên bảng của dự án đó.
+		// Đang ở Việc của tôi hay ở một dự án thì chạy luôn tại chỗ (trang dự án chuyển về thẻ Việc). Ở trang khác thì vào
+		// Việc của tôi (`/cong-viec`).
 		to: '/cong-viec',
 		access: { module: 'TASKS' },
 	},
@@ -189,7 +191,7 @@ export const FEATURE_GUIDES: FeatureGuide[] = [
 		audience: 'staff',
 		title: 'Đổi hạn trên biểu đồ Tiến độ',
 		description: 'Kéo thanh việc để đổi hạn và nối hai việc phải chờ nhau.',
-		// Tiến độ có ở mọi phạm vi của trang Công việc; nối việc chỉ có khi đang xem một dự án.
+		// Tiến độ có ở Việc của tôi và thẻ Việc của dự án; nối việc chỉ có ở dự án, với thành viên.
 		to: '/cong-viec',
 		access: { module: 'TASKS' },
 	},

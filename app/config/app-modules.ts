@@ -422,6 +422,26 @@ export const APP_MODULES: AppScreensDef[] = [
 	},
 	{
 		/**
+		 * EXP — Tạm ứng và thanh toán (module bán riêng `EXPENSE`, V-13). Mục là `personal` vì mọi nhân viên lập phiếu
+		 * của mình, và người duyệt (trưởng phòng, kế toán, giám đốc) có thể mang vai trò EMPLOYEE: nút duyệt theo cờ
+		 * máy chủ trả trên từng phiếu, không theo vai trò. Hộp chờ duyệt là một tab trong cùng trang
+		 * (`?tab=cho-duyet`). Cài đặt phiếu chi (`/management/expense`) thêm ở lô E.
+		 */
+		code: 'exp',
+		home: '/tam-ung-thanh-toan',
+		routes: ['/tam-ung-thanh-toan', '/management/expense'],
+		items: [
+			{
+				label: 'Tạm ứng và thanh toán',
+				route: '/tam-ung-thanh-toan',
+				icon: 'M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z',
+				module: 'EXPENSE',
+				scope: 'personal',
+			},
+		],
+	},
+	{
+		/**
 		 * ADM — Hành chính văn phòng (lô 1: văn phòng phẩm theo kỳ và đặt phòng họp). Cả phân hệ
 		 * nằm trong module bán riêng `OFFICE`, như Tuyển dụng và Tài sản.
 		 *
@@ -484,31 +504,28 @@ export const APP_MODULES: AppScreensDef[] = [
 		/**
 		 * TSK — Công việc và KPI, lô 1 (module bán riêng `TASKS`). Mọi mục là `personal` vì ai cũng giao
 		 * việc, tạo dự án (Q-07, Q-20): máy chủ quyết theo vai trên từng việc, không theo vai trò hệ
-		 * thống. "Công việc" là một trang cho mọi phạm vi (Tôi làm, Tôi giao, Tôi theo dõi, Phòng, Dự án);
-		 * phạm vi Phòng chỉ hiện khi `GET /v1/tasks/scope` cho biết người xem làm trưởng phòng hoặc xem mọi
-		 * việc. "Dự án" là nơi tạo và quản lý dự án.
+		 * thống. "Công việc" có hai thẻ trên cùng (bridge tasks mục 22.2, 23/12/2026): Dự án
+		 * (`/cong-viec/du-an`, mở một dự án là vào thẻ Giai đoạn, rồi tới thẻ Việc, mục 37.5) đứng trước, Việc của tôi
+		 * (`/cong-viec`, phạm vi Tôi làm, Tôi giao, Tôi theo dõi, Tôi nghiệm thu, Phòng) đứng sau. Mục Công
+		 * việc (và ô phân hệ) luôn mở danh sách mọi dự án, không tự mở lại dự án xem lần trước; mục sáng ở cả
+		 * Việc của tôi và trang việc nhờ `activePaths`. Mục Dự án riêng trên thanh bên đã bỏ.
+		 * Phạm vi Phòng chỉ hiện khi `GET /v1/tasks/scope` cho biết người xem làm trưởng phòng hoặc xem mọi việc.
 		 * Lô 2 thêm Việc định kỳ và Báo cáo công việc (`showWhen: 'taskReports'`).
 		 * Lô 3 thêm KPI: KPI của tôi (mọi người), Đánh giá nhân viên (`showWhen: 'kpiReviewer'`, huy hiệu
 		 * `kpiReviews`), Kết quả KPI cho giám đốc, trưởng phòng, `kpi:manage` (`showWhen: 'kpiResults'`); Kỳ đánh giá và Cài
 		 * đặt KPI chỉ cho `kpi:manage` (ADMIN luôn có).
 		 */
 		code: 'tsk',
-		home: '/cong-viec',
+		home: '/cong-viec/du-an',
 		routes: ['/cong-viec', '/kpi', '/management/kpi'],
 		items: [
 			{
 				label: 'Công việc',
-				route: '/cong-viec',
+				route: '/cong-viec/du-an',
+				activePaths: ['/cong-viec'],
 				icon: 'M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
 				module: 'TASKS',
 				badgeKey: 'taskReviews',
-				scope: 'personal',
-			},
-			{
-				label: 'Dự án',
-				route: '/cong-viec/du-an',
-				icon: 'M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z',
-				module: 'TASKS',
 				scope: 'personal',
 			},
 			{

@@ -11,6 +11,9 @@
  * lại một bước, còn vào thẳng từ đường dẫn thì bỏ `task` tại chỗ và ở lại trang.
  *
  * Trang đầy đủ `pages/cong-viec/[code].vue` vẫn dùng cho thông báo, Ctrl+bấm, nút Mở trang đầy đủ.
+ *
+ * Thẻ Hoạt động trong khung (`?activity=all|history`, bridge mục 22.1) do `TaskActivity` đọc ghi; ở đây chỉ bỏ nó khi
+ * đóng khung hay mở việc khác.
  */
 export function useTaskPanel() {
 	const route = useRoute();
@@ -24,15 +27,18 @@ export function useTaskPanel() {
 
 	function open(taskCode: string) {
 		const query = { ...route.query, task: taskCode };
+		// Mở một việc thì thẻ Hoạt động về mặc định Bình luận (bridge mục 22.1: đổi việc thì bỏ `activity`).
+		if (taskCode !== code.value) delete query.activity;
 		// Đang mở việc khác: thay tại chỗ, không chồng thêm một bước Quay lại.
 		if (code.value) router.replace({ query });
 		else router.push({ query });
 	}
 
-	/** Query của trang khi không có khung: bỏ việc đang mở. */
+	/** Query của trang khi không có khung: bỏ việc đang mở và thẻ Hoạt động của nó. */
 	function queryWithoutPanel() {
 		const query = { ...route.query };
 		delete query.task;
+		delete query.activity;
 		return query;
 	}
 

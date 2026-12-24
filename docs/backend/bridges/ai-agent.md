@@ -1048,7 +1048,9 @@ chưa chấm. Chủ đề (`playbookId`) chỉ có ở lượt đã được ch�
 | `office-overview` | Tiến độ kỳ văn phòng phẩm, chi phí văn phòng phẩm theo phòng — chỉ đọc | `ADMIN` `HR` `DIRECTOR` `MANAGER` `CHIEF` (cần `office:supply:report`) |
 | `task-my` | Việc của tôi: lịch việc theo hạn, việc chờ tôi nghiệm thu, chi tiết một việc, tìm việc; chuyển trạng thái, đổi hạn (**có tool ghi** `L2_CHANGE`) — thêm 26/11/2026 | mọi role |
 | `task-assign` | Giao việc mới (**có tool ghi** `L1_CREATE`) | mọi role |
-| `task-team` | Việc của phòng, tiến độ dự án, báo cáo tiến độ — chỉ đọc, server quyết phạm vi (trưởng phòng, quản lý dự án, giám đốc) | mọi role |
+| `task-team` | Việc của phòng, việc của một người, báo cáo tiến độ theo người — chỉ đọc, server quyết phạm vi (từ 23/12/2026 câu về dự án sang hai playbook dưới) | mọi role |
+| `task-portfolio` | Danh mục dự án cho giám đốc: đang chạy, sắp chạy (30 ngày), tạm dừng, đã xong; tiến độ, rủi ro, dự án cần chú ý, bước tiếp đề xuất — chỉ đọc, thêm 23/12/2026 | mọi role (người không phải giám đốc, quản trị chỉ thấy dự án mình tham gia) |
+| `task-project-manage` | Sức khoẻ một dự án cho quản lý dự án: mốc, tốc độ theo tuần, dự báo ngày xong, khâu đang dồn, ai quá tải, giải pháp — chỉ đọc, thêm 23/12/2026 | mọi role (server quyết ai xem được dự án) |
 | `kpi-my` | KPI của tôi: phiếu, điểm, xếp loại; phản hồi phiếu (**có tool ghi** `L2_CHANGE`) | mọi role |
 | `kpi-review` | Phiếu KPI chờ tôi chấm (chấm trên web), kết quả KPI theo kỳ, cả năm — chỉ đọc | mọi role (server quyết phạm vi) |
 | `capabilities` | "Trợ lý làm được gì?" — trả lời về chính năng lực hệ thống, không gọi tool | mọi role |
@@ -1080,7 +1082,7 @@ hiện "Đang tra dữ liệu…".
 | Tool | Mức | Việc |
 |---|---|---|
 | `task_create` | `L1_CREATE` | Giao một việc mới (người hỏi là người giao, người nghiệm thu). Ô người làm là `select` dựng từ tên người dùng nói: một người thì chọn sẵn, nhiều người trùng tên thì để trống cho người dùng chọn |
-| `task_transition` | `L2_CHANGE` | Bắt đầu làm, báo xong, nghiệm thu (kèm sao 1–5), trả lại, đóng việc, mở lại, huỷ, về Chưa làm. Ô thao tác chỉ có thao tác người hỏi làm được. Panel `context` là việc hiện tại (có `Phiên bản`) |
+| `task_transition` | `L2_CHANGE` | Bắt đầu làm, báo xong, nghiệm thu (kèm sao 1–5), trả lại, đóng việc, mở lại, huỷ, về Chưa làm. Ô thao tác chỉ có thao tác người hỏi làm được. Panel `context` là việc hiện tại (có `Phiên bản`). Từ 23/12/2026 có thêm dạng **chuyển theo bước** của quy trình dự án ("chuyển CMS-71 sang Chờ test"): form có ô `select` tên `transitionId`, nhãn "Bước", giá trị là SỐ (id bước), thay cho ô `action`; ô Lý do, Chất lượng hiện theo `visibleWhen` trên `transitionId`. Render tổng quát như mọi form, gửi nguyên giá trị option |
 | `task_changeDue` | `L2_CHANGE` | Đổi hạn có lý do (người giao, quản lý dự án, trưởng phòng của người giao). Panel: hạn hiện tại, hạn ban đầu, số lần đã đổi |
 | `task_requestDue` | `L2_CHANGE` | Thêm 27/11/2026. Người làm xin dời hạn, người giao duyệt trên chuông hoặc trang việc. Panel: việc, hạn hiện tại, người duyệt |
 | `kpi_giveFeedback` | `L2_CHANGE` | Đồng ý hay chưa đồng ý với phiếu KPI của chính mình, kèm phản hồi. Panel: kỳ, bước, điểm, xếp loại, người chấm, nhận xét |
@@ -1269,6 +1271,19 @@ Phía client cần làm (bàn giao chi tiết: [`_fe-prompt-agent-tasks.md`](./_
 3. `message` của `POST /agent/actions/:id/confirm` dựng từ kết quả thật (số hiệu việc mới, trạng thái sau khi chuyển,
    hạn mới): hiện `message`, đừng hiện lại `form.successMessage`.
 4. Ô `select` có thể mang giá trị chuỗi dạng `"12:3"` (`taskRef`): gửi nguyên giá trị option, đừng ép sang số.
+
+**Thay đổi 23/12/2026 — Công việc theo ba vai (giám đốc, quản lý dự án, người làm):**
+
+| Tool (đọc) | Playbook | Việc | Quyền |
+|---|---|---|---|
+| `task_portfolioOverview` | `task-portfolio` | Danh mục dự án: tiến độ, hạn, rủi ro, ngày xong dự kiến, tín hiệu cần chú ý; bảng "Dự án đang chạy" (mỗi dự án một dòng) | ADMIN, DIRECTOR mọi dự án; người khác dự án mình xem được |
+| `task_projectHealth` | `task-project-manage`, `task-portfolio` | Sức khoẻ một dự án; bảng "Việc theo trạng thái, dự án …" | thành viên dự án, trưởng phòng của thành viên, giám đốc, ADMIN |
+| `task_myCollaboration` | `task-my` | Tôi đang chờ ai, ai đang chờ việc của tôi, ai giao, ai nghiệm thu, người cùng dự án; bảng "Việc chờ nhau" | mọi role |
+| `task_workflowGuide` | `task-my` | Quy trình của dự án hoặc của một việc, bước người hỏi bấm được ngay; bảng "Bước bạn bấm được với …" hoặc "Quy trình …" | người xem được việc, dự án đó |
+
+Client **không phải sửa gì** về giao thức: không endpoint, không sự kiện SSE mới, bảng đi qua sự kiện `table` như cũ. Cần:
+(1) nhãn cho hai `playbookId` mới (`task-portfolio`: "Danh mục dự án", `task-project-manage`: "Sức khoẻ dự án") và bốn tên tool
+mới; (2) form `task_transition` có thể mang ô `transitionId` (giá trị số) thay cho `action`, render tổng quát đã đủ.
 
 ⚠️ **Về số lượt giải trình — đừng hiển thị như hạn mức.** Ngưỡng 5 KHÔNG chặn nộp phiếu;
 nó chỉ quyết phiếu tiếp theo cần 1 hay 2 cấp duyệt. Response có `hasHardLimit: false` và
