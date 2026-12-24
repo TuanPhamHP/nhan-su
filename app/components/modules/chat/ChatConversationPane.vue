@@ -5,12 +5,15 @@
 	import ChatMessageComposer from '~/components/modules/chat/ChatMessageComposer.vue';
 	import ChatMessageGroup from '~/components/modules/chat/ChatMessageGroup.vue';
 	import ChatMessageMenu, { type ChatMessageAction } from '~/components/modules/chat/ChatMessageMenu.vue';
+	import ChatTaskDialog from '~/components/modules/chat/ChatTaskDialog.vue';
 	import type { PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
 	import { useChatService } from '~/services';
+	import { useAuthStore } from '~/stores/auth';
 	import { useChatStore } from '~/stores/chat';
 	import { useDirectoryStore } from '~/stores/directory';
 	import type { ChatAttachment, ChatGalleryItem, ChatMessageView, ChatReactionKey } from '~/types/chat.types';
 	import { messageActions, type ChatConversationContext } from '~/utils/chat-permissions.utils';
+	import { canAssignFromMessage, tasksModuleEnabled } from '~/utils/chat-task.utils';
 	import {
 		chatShortName,
 		conversationAvatar,
@@ -32,6 +35,9 @@
 	 * Lô 1B: menu của tin (rê chuột, chuột phải, nhấn giữ), trả lời, sửa, thu hồi, cảm xúc, ghim; ảnh, file (kéo thả vào
 	 * khung, dán, nút đính kèm); khung tin ghim trên cùng; mở tới một tin (`aroundSeq`) rồi tô sáng; khung thông tin bên phải
 	 * (màn hẹp phủ cả khung).
+	 *
+	 * Lô 1C: nút Giao việc ở ô soạn và mục "Giao việc từ tin này" trong menu tin (chỉ khi công ty có module Công việc), thẻ
+	 * việc trong khung (`ChatTaskCard`, tự đổi theo `message.updated`).
 	 */
 	const props = defineProps<{ conversationId: number }>();
 
@@ -53,6 +59,7 @@
 		removedNotice,
 	} = storeToRefs(store);
 	const { user } = useAuth();
+	const { modules } = storeToRefs(useAuthStore());
 	const directory = useDirectoryStore();
 	const { employees } = storeToRefs(directory);
 	const toast = useToast();
@@ -86,7 +93,7 @@
 				// Tin cuối cao thêm (cảm xúc, sửa, thu hồi, dòng "Đã xem") cũng tính là nội dung mới: đang ở đáy thì kéo theo.
 				const last = messages.value[messages.value.length - 1];
 				const reads = activeDetail.value?.members.map(m => m.lastReadSeq).join(',') ?? '';
-				return `${messages.value.length}|${last?.id ?? ''}|${last?.localState ?? ''}|${last?.reactions?.length ?? 0}|${last?.editedAt ?? ''}|${last?.recalled ?? ''}|${reads}`;
+				return `${messages.value.length}|${last?.id ?? ''}|${last?.localState ?? ''}|${last?.reactions?.length ?? 0}|${last?.editedAt ?? ''}|${last?.recalled ?? ''}|${last?.erased ?? ''}|${last?.task?.status ?? ''}|${reads}`;
 			},
 			() => messages.value.length > 0,
 		);
@@ -129,6 +136,10 @@
 	});
 
 	const readOnly = computed(() => !!activeConversation.value?.readOnly);
+
+	/** Lô 1C: công ty có module Công việc thì có nút Giao việc và mục "Giao việc từ tin này". */
+	const tasksEnabled = computed(() => tasksModuleEnabled(modules.value));
+	const canAssign = computed(() => tasksEnabled.value && !readOnly.value && !!activeConversation.value && !!activeDetail.value);
 
 	const typingText = computed(() => {
 		void typing.value;
@@ -293,6 +304,31 @@
 	// ─── Menu của tin ───────────────────────────────────────────────────────
 
 	const menuActions = computed(() => (menu.value ? messageActions(menu.value.message, ctx.value) : null));
+	const menuCanAssign = computed(
+		() =>
+			!!menu.value &&
+			canAssign.value &&
+			canAssignFromMessage(menu.value.message, { tasksEnabled: tasksEnabled.value, readOnly: ctx.value.readOnly }),
+	);
+
+	// ─── Giao việc (lô 1C) ──────────────────────────────────────────────────
+
+	/** Form Giao việc đang mở; `source` là tin gốc khi "Giao việc từ tin này". */
+	const taskDialog = ref<{ source: ChatMessageView | null } | null>(null);
+
+	function openAssign(source: ChatMessageView | null): void {
+		if (!canAssign.value) return;
+		editing.value = null;
+		void directory.load().catch(() => undefined);
+		taskDialog.value = { source };
+	}
+
+	async function onTaskCreated(): Promise<void> {
+		taskDialog.value = null;
+		forceScroll.value = true;
+		await nextTick();
+		scrollToBottom();
+	}
 
 	function onMenu(message: ChatMessageView, anchor: DOMRect, mode: 'menu' | 'react'): void {
 		menu.value = { message, anchor, mode };
@@ -318,6 +354,8 @@
 			editing.value = null;
 			replyTo.value = m;
 			composer.value?.focus();
+		} else if (action === 'assign') {
+			openAssign(m);
 		} else if (action === 'copy') {
 			try {
 				await navigator.clipboard.writeText(stripMentionTokens(m.body ?? ''));
@@ -469,8 +507,14 @@
 			pinsOpen.value = false;
 			viewer.value = null;
 			recallTarget.value = null;
+			taskDialog.value = null;
 		},
 	);
+
+	// Cuộc vừa thành chỉ đọc (nhóm giải tán, người kia nghỉ việc) hay công ty tắt module Công việc: đóng form Giao việc.
+	watch(canAssign, ok => {
+		if (!ok) taskDialog.value = null;
+	});
 </script>
 
 <template>
@@ -698,7 +742,9 @@
 				:disabled="!activeConversation"
 				:reply-to="replyTo"
 				:editing="editing"
+				:can-assign="canAssign"
 				@send="send"
+				@assign="openAssign(null)"
 				@save-edit="saveEdit"
 				@cancel-reply="replyTo = null"
 				@cancel-edit="editing = null"
@@ -730,6 +776,7 @@
 			:actions="menuActions"
 			:my-reaction="myReaction(menu.message.reactions, myId)"
 			:sheet="!!narrow"
+			:can-assign="menuCanAssign"
 			@close="menu = null"
 			@react="key => menu && react(menu.message, key)"
 			@action="onAction"
@@ -747,5 +794,17 @@
 		/>
 
 		<ChatImageViewer v-if="viewer" :images="viewer.images" :start-id="viewer.startId" @close="viewer = null" />
+
+		<ChatTaskDialog
+			v-if="taskDialog && activeDetail"
+			:key="taskDialog.source?.id ?? 'new'"
+			:conversation-id="conversationId"
+			:members="activeDetail.members"
+			:my-id="myId"
+			:is-direct="!isGroup"
+			:source="taskDialog.source"
+			@close="taskDialog = null"
+			@created="onTaskCreated"
+		/>
 	</div>
 </template>

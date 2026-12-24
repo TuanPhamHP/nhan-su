@@ -29,6 +29,8 @@
 	import EmployeeWorkExperiences from '~/components/modules/employee/EmployeeWorkExperiences.vue';
 	import EmployeeRelatives from '~/components/modules/employee/EmployeeRelatives.vue';
 	import EmployeeDocuments from '~/components/modules/employee/EmployeeDocuments.vue';
+	import ChatDirectButton from '~/components/modules/chat/ChatDirectButton.vue';
+	import ChatEraseDialog from '~/components/modules/chat/ChatEraseDialog.vue';
 	import { useAssetService } from '~/services/asset.service';
 	import type { AssetAssignment } from '~/types/asset.types';
 
@@ -60,6 +62,10 @@
 	// riêng, và mỗi lần xem được ghi vào nhật ký. Không có quyền thì ẩn hẳn nút Xem và tab Thân
 	// nhân, thay vì để người dùng bấm rồi nhận 403.
 	const canReadPrivate = computed(() => hasPermission('employee:private:read'));
+	// Nhắn tin lô 1C (F-27): xoá tin nhắn của người đã nghỉ theo yêu cầu, quyền riêng `chat:erase` (ADMIN vốn có). Không xem
+	// được nội dung tin, chỉ thấy số tin, số file, số cuộc.
+	const canEraseChat = computed(() => hasPermission('chat:erase'));
+	const eraseOpen = ref(false);
 
 	/**
 	 * Người dùng đang mở hồ sơ của chính mình qua đường quản trị.
@@ -689,6 +695,11 @@
 							<span class="font-mono text-xs">{{ currentEmployee.employeeCode }}</span>
 						</p>
 					</div>
+					<!-- Nhắn tin (F-25): ẩn ở hồ sơ của chính mình; người đã nghỉ chỉ hiện khi đã có cuộc cũ. -->
+					<ChatDirectButton
+						class="self-start sm:self-center"
+						:employee="{ id: currentEmployee.id, fullName: currentEmployee.fullName, status: currentEmployee.status }"
+					/>
 				</div>
 			</div>
 
@@ -879,6 +890,22 @@
 							<p :class="[valueCls, 'whitespace-pre-line']">
 								{{ currentEmployee.terminationNote ?? '—' }}
 							</p>
+						</div>
+						<div
+							v-if="currentEmployee.status === 'INACTIVE' && canEraseChat"
+							class="sm:col-span-2 flex flex-col gap-2 rounded-lg border border-dashed border-gray-300 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between dark:border-gray-600"
+							data-chat-erase-block
+						>
+							<div>
+								<p :class="labelCls">Tin nhắn</p>
+								<p class="text-xs text-gray-500 dark:text-gray-400">
+									Người đã nghỉ yêu cầu xoá dữ liệu cá nhân thì xoá hẳn mọi tin, file người đó đã gửi. Không xem được nội dung.
+								</p>
+							</div>
+							<CommonAppButton variant="danger_outline" size="sm" class="shrink-0 self-start sm:self-center" data-chat-erase-open @click="eraseOpen = true">
+								<Icon name="heroicons:trash" class="h-4 w-4" />
+								Xoá tin nhắn
+							</CommonAppButton>
 						</div>
 						<div>
 							<p :class="labelCls">Ngày sinh</p>
@@ -1369,5 +1396,12 @@
 				</div>
 			</Transition>
 		</Teleport>
+
+		<ChatEraseDialog
+			v-if="eraseOpen && currentEmployee"
+			:employee="{ id: currentEmployee.id, fullName: currentEmployee.fullName }"
+			@close="eraseOpen = false"
+			@erased="eraseOpen = false"
+		/>
 	</div>
 </template>

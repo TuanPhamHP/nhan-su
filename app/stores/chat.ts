@@ -18,6 +18,7 @@ import type {
 	ChatSettingsBody,
 	ChatTypingEvent,
 	ChatUnreadChangedEvent,
+	CreateChatTaskBody,
 } from '~/types/chat.types';
 import {
 	applyConversationSettings,
@@ -40,6 +41,7 @@ import {
 	stripMentionTokens,
 	upsertConversations,
 } from '~/utils/chat.utils';
+import { applyTaskCards, taskIdsInView, tasksModuleEnabled } from '~/utils/chat-task.utils';
 
 export type ChatListFilter = 'all' | 'unread';
 
@@ -63,7 +65,7 @@ const TYPING_MS = 5000;
 const UNREAD_DEBOUNCE_MS = 600;
 
 /**
- * Module Nhắn tin lô 1A, 1B: danh sách cuộc, cuộc đang mở, tin ghim, tổng chưa đọc trên biểu tượng.
+ * Module Nhắn tin lô 1A, 1B, 1C: danh sách cuộc, cuộc đang mở, tin ghim, tổng chưa đọc trên biểu tượng, giao việc.
  *
  * Dữ liệu theo người và công ty, nên `reset()` chạy khi đăng xuất hay đổi công ty (`resetCompanyScopedStores`). Mỗi lần
  * `reset()` tăng số phiên: request bắt đầu trước đó trả về sau thì bị bỏ, để người đăng nhập sau không thấy dữ liệu của
@@ -411,7 +413,7 @@ export const useChatStore = defineStore('chat', () => {
 		highlightSeq.value = null;
 	}
 
-	/** Nối lại socket: tin mới hơn tin cuối đang có của cuộc đang mở (bridge mục 3). */
+	/** Nối lại socket: tin mới hơn tin cuối đang có của cuộc đang mở (bridge mục 3), rồi làm mới thẻ việc đang hiện. */
 	async function syncActive(): Promise<void> {
 		const id = activeId.value;
 		if (!id || hasNewer.value) return;
@@ -423,6 +425,46 @@ export const useChatStore = defineStore('chat', () => {
 			messages.value = mergeMessages(messages.value, batch);
 			if (batch.length < SYNC_PAGE) break;
 		}
+		await refreshTaskCards().catch(() => undefined);
+	}
+
+	/**
+	 * Việc đổi ở module Công việc trong lúc mất kết nối thì không có `message.updated`: hỏi lại thẻ của các việc đang hiện
+	 * (lô 1C, `GET task-cards`, không bắt buộc). Công ty không có module Công việc thì bỏ qua (route trả 403).
+	 */
+	async function refreshTaskCards(): Promise<void> {
+		const id = activeId.value;
+		if (!id || !tasksModuleEnabled(useAuthStore().modules)) return;
+		const ids = taskIdsInView(messages.value);
+		if (!ids.length) return;
+		const request = openRequest;
+		const cards = await useChatService().taskCards(id, ids);
+		if (request !== openRequest) return;
+		messages.value = applyTaskCards(messages.value, cards);
+	}
+
+	/**
+	 * Tải lại đúng đoạn tin đang hiện của cuộc đang mở (lô 1C): xoá tin của người đã nghỉ quá 500 tin thì máy chủ chỉ phát
+	 * `conversation.updated`, không phát từng `message.updated`. Đi từ tin đầu đang có tới tin cuối đang có, mỗi lần 100 tin.
+	 */
+	async function reloadActiveMessages(): Promise<void> {
+		const id = activeId.value;
+		const first = minServerSeq(messages.value);
+		if (!id || first === null) return;
+		const last = maxServerSeq(messages.value);
+		const request = openRequest;
+		let after = first - 1;
+		for (let i = 0; i < 10 && after < last; i += 1) {
+			const batch = await useChatService().listMessages(id, { afterSeq: after, limit: SYNC_PAGE });
+			if (request !== openRequest) return;
+			messages.value = mergeMessages(messages.value, batch);
+			if (batch.length < SYNC_PAGE) break;
+			after = Math.max(...batch.map(m => m.seq));
+		}
+		pins.value = pins.value.filter(p => {
+			const now = messages.value.find(m => m.id === p.id);
+			return !now || (!now.erased && !now.recalled);
+		});
 	}
 
 	async function loadPins(id: number): Promise<void> {
@@ -537,6 +579,24 @@ export const useChatStore = defineStore('chat', () => {
 		};
 		messages.value = [...messages.value, local];
 		return deliver(id, local);
+	}
+
+	/**
+	 * Giao việc trong cuộc đang mở (lô 1C): máy chủ tạo việc ở module Công việc rồi đăng thẻ. Không hiện thẻ tạm (chưa có số
+	 * hiệu); thẻ thật vào khung khi máy chủ trả, hoặc sớm hơn qua socket `message.created`, gộp theo `id` nên không ra hai thẻ.
+	 * `clientMessageId` do form sinh một lần và giữ khi gửi lại. Lỗi thì ném nguyên cho form hiện câu của máy chủ.
+	 */
+	async function assignTask(body: CreateChatTaskBody): Promise<ChatMessage | null> {
+		const id = activeId.value;
+		if (!id) return null;
+		const at = session;
+		if (hasNewer.value) await jumpToLatest().catch(() => undefined);
+		if (at !== session || activeId.value !== id) return null;
+		const saved = await useChatService().createTask(id, body);
+		if (at !== session) return null;
+		if (id === activeId.value && !hasNewer.value) messages.value = mergeMessages(messages.value, [saved]);
+		applyIncoming({ conversationId: id, message: saved }, true);
+		return saved;
 	}
 
 	/** Gửi lại tin lỗi với đúng mã cũ: máy chủ đã ghi rồi thì trả lại tin đó (200), không ra tin thứ hai. */
@@ -776,6 +836,8 @@ export const useChatStore = defineStore('chat', () => {
 					if (at === session && detail.id === activeId.value) activeDetail.value = detail;
 				})
 				.catch(() => undefined);
+			// Lô 1C: xoá nhiều tin một lúc chỉ có sự kiện này, nên cuộc đang mở tải lại các tin đang hiện.
+			void reloadActiveMessages().catch(() => undefined);
 		}
 	}
 
@@ -913,8 +975,11 @@ export const useChatStore = defineStore('chat', () => {
 		jumpToLatest,
 		clearHighlight,
 		syncActive,
+		refreshTaskCards,
+		reloadActiveMessages,
 		loadPins,
 		send,
+		assignTask,
 		retry,
 		discard,
 		markActiveRead,

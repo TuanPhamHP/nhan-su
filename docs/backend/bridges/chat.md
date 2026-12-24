@@ -1,4 +1,4 @@
-# Bridge: Nhắn tin nội bộ (module `CHAT`), lô 1A, 1B
+# Bridge: Nhắn tin nội bộ (module `CHAT`), lô 1A, 1B, 1C
 
 Cho web `nhan-su` (và mobile ở C-15, sau khi web test đủ đợt 1). Thiết kế: `docs/modules/20-chat.md`. Phiếu:
 `docs/templates/chat/nhan-tin-noi-bo.md`. Cập nhật 24/12/2026.
@@ -6,7 +6,7 @@ Cho web `nhan-su` (và mobile ở C-15, sau khi web test đủ đợt 1). Thiế
 - **Lô 1A:** trò chuyện riêng, tạo nhóm, gửi tin chữ, danh sách cuộc, đã đọc, số chưa đọc, kênh `/chat`, push web.
 - **Lô 1B (mục đánh dấu "lô 1B"):** ảnh, file, trả lời, nhắc tên, cảm xúc, sửa, thu hồi, tắt thông báo, ghim cuộc, ghim tin,
   tìm trong cuộc, quản lý nhóm, nhân viên nghỉ việc tự rời nhóm.
-- Giao việc trong chat là lô 1C.
+- **Lô 1C (mục 2.11, 2.12):** giao việc trong chat, thẻ việc tự cập nhật, nút Nhắn tin ở hồ sơ, xoá tin của người đã nghỉ.
 
 **Đổi so với bản lô 1A** (web lô 1A vẫn chạy, chỉ thêm trường):
 - Tin có thêm `clientMessageId`, `replyTo`, `attachments`, `reactions`.
@@ -152,7 +152,7 @@ Một tin:
 ```
 
 - `kind`: `TEXT`; `SYSTEM` (`sender` null, `body` null, hiện `preview` ở giữa khung, `system` có `event`, `actorName`,
-  `targetNames`, `title`); `TASK`, `ASSISTANT` ở lô 1C, đợt 3.
+  `targetNames`, `title`); `TASK` (thẻ việc, `body` null, có `task`, mục 2.11); `ASSISTANT` ở đợt 3.
 - `body` là chữ thuần, giữ xuống dòng. Link `http(s)://…` web tự biến thành link bấm được, mở tab mới. Token
   `@[Tên](id)` hiện thành `@Tên` tô màu; `id` có trong `mentionIds` (lô 1B).
 - Ảnh đại diện người gửi lấy từ `stores/directory.ts` theo `sender.id` (đã ký qua `GET /employees`).
@@ -283,6 +283,62 @@ Mọi route trả **chi tiết nhóm** (như 2.4) sau thay đổi, trừ `leave`
   `CHAT_ROLE_REQUIRED`; 404 `CHAT_NOT_FOUND`, `EMPLOYEE_NOT_FOUND`; 409 `CHAT_RECIPIENT_INACTIVE`, `CHAT_OWNER_MUST_TRANSFER`,
   `CHAT_READ_ONLY`; ảnh nhóm 400 `CHAT_ATTACHMENT_INVALID`, 413 `FILE_TOO_LARGE`.
 
+### 2.11 Giao việc trong chat (lô 1C)
+
+Chỉ khi công ty có module Công việc: `GET /v1/me/entitlements` có `TASKS` bật. Không có thì ẩn nút Giao việc; gọi thẳng API
+thì 403 của module.
+
+`POST /v1/chat/conversations/:id/tasks`
+`{ "clientMessageId": "<uuid>", "title": "Sửa lỗi đăng nhập", "assigneeId": 57, "dueDate": "2026-12-27", "projectId": 2, "description": "…", "sourceMessageId": 9100 }`
+→ **201** tin `kind: "TASK"` (dạng 2.5), hoặc **200** khi gửi lại cùng `clientMessageId`.
+
+- Máy chủ tạo việc thật bằng đúng luồng của module Công việc:
+  - người giao là người gọi;
+  - người làm nhận thông báo giao việc như thường;
+  - quyền dự án, người làm đã nghỉ trả nguyên mã lỗi của module Công việc.
+- Người làm có thể là người ngoài cuộc. Gợi ý thành viên cuộc trước, cho chọn cả người khác.
+- `projectId` bỏ trống là việc lẻ (`CV-n`). `sourceMessageId` (F-18, "Tạo việc từ tin"): điền sẵn tên việc bằng nội dung tin,
+  thẻ trả lời tin đó.
+- Thành viên khác nhận push như tin thường, nội dung `[Việc] Sửa lỗi đăng nhập`. Người làm không nhận thêm push chat cho thẻ, vì
+  đã có thông báo giao việc.
+- 500 `CHAT_TASK_CARD_FAILED`: việc **đã tạo** nhưng chưa đăng được thẻ. Báo người dùng số hiệu `details.code` và đừng cho tạo
+  lại.
+
+**Thẻ việc** là trường `task` của tin `TASK`:
+
+```json
+{ "id": 812, "code": "CV-128", "title": "Sửa lỗi đăng nhập", "status": "IN_PROGRESS", "statusName": "Đang làm",
+  "assignee": { "id": 57, "fullName": "Nguyễn Hữu Bình" }, "dueDate": "2026-12-27", "deleted": false }
+```
+
+- Mọi thành viên thấy tên, người làm, hạn, trạng thái mới nhất. Bấm thẻ thì mở `/cong-viec/{code}` (chi tiết việc, theo số hiệu), quyền xem theo
+  module Công việc: không xem được thì trang đó tự báo.
+- `deleted: true` (việc đã bị xoá ở module Công việc): hiện "Việc đã bị xoá", vẫn có `code`, `title`.
+- Việc đổi ở module Công việc (chuyển trạng thái, đổi hạn, đổi người làm) thì máy chủ phát `message.updated` cho tin thẻ đó.
+- `GET /v1/chat/conversations/:id/task-cards?taskIds=812,813` → mảng thẻ, chỉ của việc giao trong cuộc này. Dùng để làm mới sau
+  khi mất kết nối, không bắt buộc.
+
+**Nút "Nhắn tin"** (F-25) ở danh bạ, hồ sơ nhân viên, người làm trong chi tiết việc: gọi `POST /conversations/direct` (2.2) rồi
+mở `/nhan-tin/{id}`. Không hiện với chính mình và người đã nghỉ chưa có cuộc nào.
+
+### 2.12 Xoá tin của người đã nghỉ (lô 1C, quyền `chat:erase`)
+
+Màn cho ADMIN (hoặc người được tick `chat:erase`), đặt ở trang Nhân sự cạnh thông tin nghỉ việc, hoặc trang Cài đặt nhắn tin.
+
+| Method | Path | Trả |
+|---|---|---|
+| GET | `/v1/chat/admin/erase-preview/:employeeId` | `{ messageCount, attachmentCount, conversationCount }`, không có nội dung |
+| POST | `/v1/chat/admin/erase/:employeeId` `{ "confirm": true, "reason": "…" }` | **200** `{ messageCount, attachmentCount, conversationCount }` |
+
+- Chỉ nhân viên đã nghỉ, ở cả xem trước lẫn xoá: còn làm thì 409 `CHAT_ERASE_ACTIVE_EMPLOYEE`. Không có quyền thì 403.
+- **Không hoàn tác được.** Hộp xác nhận ghi rõ:
+  - xoá hẳn nội dung và file của mọi tin người đó gửi;
+  - tin của người khác giữ nguyên;
+  - bản sao lưu cũ vẫn còn tới khi hết hạn giữ.
+  Bắt gõ lý do.
+- Sau khi xoá, thành viên các cuộc liên quan nhận `message.updated`: tin hiện "Tin nhắn đã bị xoá". Quá 500 tin thì chỉ nhận
+  `conversation.updated`; cuộc đang mở thì tải lại tin.
+
 ## 3. Kênh thời gian thực `/chat`
 
 ```ts
@@ -347,6 +403,8 @@ nối. Sửa, thu hồi, cảm xúc xảy ra lúc mất kết nối không có t
 | `CHAT_MESSAGE_UNAVAILABLE` | 409 | Thao tác trên tin đã thu hồi, đã xoá, hoặc tin hệ thống |
 | `CHAT_PIN_LIMIT` | 409 | Ghim quá 5 tin mỗi cuộc, hoặc 5 cuộc |
 | `CHAT_OWNER_MUST_TRANSFER` | 409 | Trưởng nhóm rời khi nhóm còn người |
+| `CHAT_ERASE_ACTIVE_EMPLOYEE` | 409 | Xoá tin của người còn làm (lô 1C) |
+| `CHAT_TASK_CARD_FAILED` | 500 | Đã tạo việc nhưng chưa đăng được thẻ; `details.code` là số hiệu việc (lô 1C) |
 | `FILE_TOO_LARGE` | 413 | File quá 20 MB, ảnh nhóm quá 2 MB |
 
 Lỗi kiểm dữ liệu (rỗng, quá dài, `clientMessageId` sai dạng, `q` dưới 2 ký tự) là 400 như mọi API.

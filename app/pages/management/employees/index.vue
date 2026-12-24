@@ -4,6 +4,7 @@
 	import EmployeeEmployeeStatusBadge from '~/components/modules/employee/EmployeeStatusBadge.vue';
 	import EmploymentTypeBadge from '~/components/modules/employee/EmploymentTypeBadge.vue';
 	import EmployeeImportModal from '~/components/modules/employee/EmployeeImportModal.vue';
+	import ChatDirectButton from '~/components/modules/chat/ChatDirectButton.vue';
 	import {
 		employeeAccountOpenTour,
 		employeeCreateOpenTour,
@@ -370,7 +371,15 @@
 								<EmployeeEmployeeStatusBadge :status="emp.status" :termination-date="emp.terminationDate" />
 							</td>
 							<td class="px-6 py-4 text-right">
-								<UiDropdownMenu :items="getActions(emp)" />
+								<div class="flex items-center justify-end gap-1">
+									<!-- Nhắn tin (F-25): ẩn với chính mình và người đã nghỉ (hồ sơ người đã nghỉ mới mở lại cuộc cũ). -->
+									<ChatDirectButton
+										v-if="emp.status !== 'INACTIVE'"
+										variant="icon"
+										:employee="{ id: emp.id, fullName: emp.fullName, status: emp.status }"
+									/>
+									<UiDropdownMenu :items="getActions(emp)" />
+								</div>
 							</td>
 						</tr>
 					</tbody>

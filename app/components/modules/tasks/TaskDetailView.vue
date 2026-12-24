@@ -14,6 +14,7 @@
 	import TaskStatusBadge from '~/components/modules/tasks/TaskStatusBadge.vue';
 	import TaskStatusButton from '~/components/modules/tasks/TaskStatusButton.vue';
 	import TaskBadgeSelect from '~/components/modules/tasks/TaskBadgeSelect.vue';
+	import ChatDirectButton from '~/components/modules/chat/ChatDirectButton.vue';
 	import { TASK_PROJECT_CONTEXT, useTaskDetailCache } from '~/composables/useTaskDetailCache';
 	import type { TaskProjectBits } from '~/composables/useTaskDetailCache';
 	import { useAuthStore } from '~/stores/auth';
@@ -891,6 +892,8 @@
 								<dd class="mt-1 flex items-center gap-2">
 									<CommonAppAvatar :src="task.assignee.avatarUrl" :name="task.assignee.fullName" size="xs" />
 									<span class="text-gray-900 dark:text-gray-100">{{ task.assignee.fullName }}</span>
+									<!-- Nhắn tin cho người làm (F-25, module Nhắn tin lô 1C); ẩn khi người làm là mình. -->
+									<ChatDirectButton variant="icon" class="-my-1" :employee="{ id: task.assignee.id, fullName: task.assignee.fullName }" />
 									<CommonAppButton v-if="task.permissions.reassign && !readOnly" variant="soft" size="xs" class="-my-0.5 ml-auto" @click="reassign">Đổi</CommonAppButton>
 								</dd>
 							</div>

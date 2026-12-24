@@ -2,6 +2,7 @@
 	import ChatAttachmentList from '~/components/modules/chat/ChatAttachmentList.vue';
 	import ChatBubble from '~/components/modules/chat/ChatBubble.vue';
 	import ChatMessageText from '~/components/modules/chat/ChatMessageText.vue';
+	import ChatTaskCard from '~/components/modules/chat/ChatTaskCard.vue';
 	import { EMOJI_MAP } from '~/types/announcement.types';
 	import type { ChatAttachment, ChatMessageView, ChatReactionKey } from '~/types/chat.types';
 	import { messageText, reactionChips, replyQuote } from '~/utils/chat.utils';
@@ -41,7 +42,9 @@
 		if (!muted.value && m.kind === 'TEXT' && m.body != null) return m.body;
 		return messageText(m);
 	});
-	const showBubble = computed(() => muted.value || !!body.value);
+	/** Lô 1C: tin `TASK` hiện thẻ việc thay cho bong bóng chữ. Thu hồi, xoá thì về dòng mờ như tin thường. */
+	const taskCard = computed(() => (!muted.value && props.message.kind === 'TASK' ? (props.message.task ?? null) : null));
+	const showBubble = computed(() => !taskCard.value && (muted.value || !!body.value));
 	const attachments = computed(() => (muted.value ? [] : (props.message.attachments ?? [])));
 	const chips = computed(() => (muted.value ? [] : reactionChips(props.message.reactions, props.myId)));
 	const quote = computed(() => (props.message.replyTo && !muted.value ? replyQuote(props.message.replyTo) : null));
@@ -152,6 +155,8 @@
 				:sending="message.localState === 'sending'"
 				@open="a => emit('open', message, a)"
 			/>
+
+			<ChatTaskCard v-if="taskCard" :card="taskCard" :mine="mine" />
 
 			<ChatBubble
 				v-if="showBubble"

@@ -30,6 +30,7 @@
 	 * - **Nhắc tên** (nhóm): gõ `@` hiện gợi ý từ `GET /mentionable`, chọn thì ô hiện `@Tên`, gửi đi thành `@[Tên](id)`.
 	 * - **Trả lời**: thanh trích phía trên ô, bấm X để bỏ.
 	 * - **Sửa tin**: ô chuyển sang chế độ sửa, Enter lưu, Esc hay X thì thôi.
+	 * - **Giao việc** (lô 1C): nút cạnh kẹp giấy khi công ty có module Công việc; form do khung cuộc mở.
 	 */
 	const props = defineProps<{
 		conversationId: number;
@@ -37,10 +38,14 @@
 		disabled?: boolean;
 		replyTo: ChatMessageView | null;
 		editing: ChatMessageView | null;
+		/** Lô 1C: hiện nút Giao việc (công ty có module Công việc). */
+		canAssign?: boolean;
 	}>();
 
 	const emit = defineEmits<{
 		send: [payload: { body: string; attachments: ChatAttachment[]; mentionIds: number[] }];
+		/** Lô 1C: bấm nút Giao việc, khung cuộc mở form. */
+		assign: [];
 		'save-edit': [payload: { body: string }];
 		'cancel-reply': [];
 		'cancel-edit': [];
@@ -506,6 +511,18 @@
 				@click="picker?.openPicker()"
 			>
 				<Icon name="heroicons:paper-clip" class="h-5 w-5" />
+			</button>
+			<button
+				v-if="canAssign && !editing"
+				type="button"
+				class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-gray-500 transition hover:bg-gray-200 hover:text-gray-800 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100"
+				title="Giao việc"
+				aria-label="Giao việc"
+				:disabled="disabled"
+				data-chat-assign
+				@click="emit('assign')"
+			>
+				<Icon name="heroicons:clipboard-document-check" class="h-5 w-5" />
 			</button>
 			<UiFileDropzone
 				ref="picker"

@@ -8,6 +8,7 @@ import type {
 	ChatConversationItem,
 	ChatConversationsPage,
 	ChatConversationsQuery,
+	ChatEraseCounts,
 	ChatGalleryItem,
 	ChatGalleryPage,
 	ChatMentionCandidate,
@@ -17,9 +18,11 @@ import type {
 	ChatReactionKey,
 	ChatSettingsBody,
 	ChatSettingsResult,
+	ChatTaskCard,
 	ChatUnreadCount,
 	ChatUploadedAttachment,
 	CreateChatGroupBody,
+	CreateChatTaskBody,
 	SendChatMessageBody,
 } from '~/types/chat.types';
 
@@ -56,7 +59,7 @@ function messagesParams(query: ChatMessagesQuery): Record<string, number> {
 }
 
 /**
- * Module Nhắn tin lô 1A, 1B (`docs/backend/bridges/chat.md` mục 2). Người ngoài cuộc gọi bất kỳ API nào của cuộc đó
+ * Module Nhắn tin lô 1A, 1B, 1C (`docs/backend/bridges/chat.md` mục 2). Người ngoài cuộc gọi bất kỳ API nào của cuộc đó
  * nhận 404 `CHAT_NOT_FOUND`, kể cả ADMIN.
  */
 export const useChatService = () => {
@@ -329,6 +332,45 @@ export const useChatService = () => {
 				`/v1/chat/conversations/${conversationId}/dissolve`,
 				{ method: 'POST' },
 			);
+			return res.data;
+		},
+
+		// ─── Giao việc trong chat (lô 1C, bridge mục 2.11). Cần module Công việc, không có thì 403. ──
+
+		/**
+		 * Tạo việc thật ở module Công việc rồi đăng thẻ (tin `TASK`). 201 mới, 200 khi gửi lại cùng `clientMessageId`. Lỗi
+		 * của module Công việc (người làm đã nghỉ, dự án) trả nguyên mã; 500 `CHAT_TASK_CARD_FAILED` là việc đã tạo, đừng tạo lại.
+		 */
+		async createTask(conversationId: number, body: CreateChatTaskBody): Promise<ChatMessage> {
+			const res = await authFetch<ApiResponse<ChatMessage>>(`/v1/chat/conversations/${conversationId}/tasks`, {
+				method: 'POST',
+				body,
+			});
+			return res.data;
+		},
+
+		/** Trạng thái mới nhất của các việc giao trong cuộc này (làm mới sau khi mất kết nối), tối đa 100 việc một lần. */
+		async taskCards(conversationId: number, taskIds: number[]): Promise<ChatTaskCard[]> {
+			const res = await authFetch<ApiResponse<ChatTaskCard[]>>(`/v1/chat/conversations/${conversationId}/task-cards`, {
+				params: { taskIds: taskIds.join(',') },
+			});
+			return res.data;
+		},
+
+		// ─── Xoá tin của người đã nghỉ (lô 1C, bridge mục 2.12, quyền `chat:erase`) ──
+
+		/** Số tin, số file, số cuộc sẽ bị xoá; không có nội dung. Người còn làm thì 409 `CHAT_ERASE_ACTIVE_EMPLOYEE`. */
+		async erasePreview(employeeId: number): Promise<ChatEraseCounts> {
+			const res = await authFetch<ApiResponse<ChatEraseCounts>>(`/v1/chat/admin/erase-preview/${employeeId}`);
+			return res.data;
+		},
+
+		/** Xoá hẳn nội dung và file của mọi tin người đó gửi. Không hoàn tác được. */
+		async eraseMessages(employeeId: number, reason: string): Promise<ChatEraseCounts> {
+			const res = await authFetch<ApiResponse<ChatEraseCounts>>(`/v1/chat/admin/erase/${employeeId}`, {
+				method: 'POST',
+				body: { confirm: true, reason },
+			});
 			return res.data;
 		},
 	};
