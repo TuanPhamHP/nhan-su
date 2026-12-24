@@ -28,6 +28,8 @@ export const MODULE_ROUTES: Record<Exclude<ModuleCode, 'CORE'>, string[]> = {
 	// Tạm ứng và thanh toán: trang chính nằm ngoài `/management` vì người duyệt (kế toán, trưởng phòng) có thể là
 	// EMPLOYEE; Cài đặt phiếu chi ở `/management/expense`.
 	EXPENSE: ['/tam-ung-thanh-toan', '/management/expense'],
+	// Nhắn tin luôn bật nên không bao giờ bị chặn; khai để bảng đủ mọi module (`Record` bắt buộc).
+	CHAT: ['/nhan-tin'],
 };
 
 /** Route này thuộc module nào, `null` nếu không thuộc module nào bật tắt được. */

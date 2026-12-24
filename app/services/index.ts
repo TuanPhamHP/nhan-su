@@ -52,3 +52,4 @@ export * from './task-workflows.service';
 export * from './task-jira-imports.service';
 export * from './kpi.service';
 export * from './expense.service';
+export * from './chat.service';

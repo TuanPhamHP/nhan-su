@@ -1,0 +1,158 @@
+<script setup lang="ts">
+	import ChatConversationList from '~/components/modules/chat/ChatConversationList.vue';
+	import ChatNewConversationDialog from '~/components/modules/chat/ChatNewConversationDialog.vue';
+	import type { PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
+	import { useChatStore, type ChatListFilter } from '~/stores/chat';
+	import { useDirectoryStore } from '~/stores/directory';
+
+	/**
+	 * Màn Nhắn tin (UI-01, `docs/backend/bridges/chat.md`): danh sách cuộc bên trái, cuộc đang mở bên phải
+	 * (`nhan-tin/[id].vue`, `<NuxtPage />` bên dưới). Màn hẹp còn một cột: `/nhan-tin` là danh sách, `/nhan-tin/:id` là
+	 * khung cuộc có nút quay lại.
+	 *
+	 * Trang cha giữ danh sách sống khi chuyển cuộc, nên bấm cuộc khác không tải lại cột trái.
+	 */
+	definePageMeta({ title: 'Nhắn tin' });
+
+	const route = useRoute();
+	const router = useRouter();
+	const toast = useToast();
+	const store = useChatStore();
+	const { conversations, filter, search, listLoading, listLoaded, nextCursor, loadingMore, activeId } = storeToRefs(store);
+	const { user } = useAuth();
+	const directory = useDirectoryStore();
+	const { employees } = storeToRefs(directory);
+	const { start, reconnecting } = useChatRealtime();
+
+	const openId = computed(() => {
+		const raw = (route.params as { id?: string | string[] }).id;
+		const n = Number(Array.isArray(raw) ? raw[0] : raw);
+		return Number.isInteger(n) && n > 0 ? n : null;
+	});
+
+	const searchText = ref(search.value);
+	let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+	async function reload(): Promise<void> {
+		try {
+			await store.loadConversations();
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Chưa tải được danh sách cuộc trò chuyện.');
+		}
+	}
+
+	function onSearch(value: string): void {
+		searchText.value = value;
+		if (searchTimer) clearTimeout(searchTimer);
+		searchTimer = setTimeout(() => {
+			void store.setSearch(value).catch(err => toast.error(err instanceof Error ? err.message : 'Chưa tìm được.'));
+		}, 300);
+	}
+
+	function onFilter(value: ChatListFilter): void {
+		if (value === filter.value) return;
+		void store.setFilter(value).catch(err => toast.error(err instanceof Error ? err.message : 'Chưa lọc được.'));
+	}
+
+	function onLoadMore(): void {
+		void store.loadMoreConversations().catch(() => toast.error('Chưa tải thêm được cuộc trò chuyện.'));
+	}
+
+	function select(id: number): void {
+		if (id === openId.value) return;
+		void router.push(`/nhan-tin/${id}`);
+	}
+
+	// ─── Mở cuộc mới ──────────────────────────────────────────────────────────
+	const dialog = ref<'direct' | 'group' | null>(null);
+
+	/** Đồng nghiệp đang làm trong danh bạ, bỏ chính mình; tên phòng hiện mờ để phân biệt người trùng tên. */
+	const people = computed<PickablePerson[]>(() =>
+		employees.value
+			.filter(e => e.id !== user.value?.id && e.status !== 'INACTIVE')
+			.map(e => ({ id: e.id, fullName: e.fullName, hint: e.department?.name ?? e.employeeCode })),
+	);
+
+	async function openDialog(mode: 'direct' | 'group'): Promise<void> {
+		dialog.value = mode;
+		try {
+			await directory.load();
+		} catch {
+			toast.error('Chưa tải được danh bạ. Bạn tải lại trang rồi thử lại.');
+		}
+	}
+
+	function onCreated(id: number): void {
+		dialog.value = null;
+		void router.push(`/nhan-tin/${id}`);
+	}
+
+	onMounted(() => {
+		start();
+		void reload();
+		void store.fetchUnreadCount().catch(() => undefined);
+	});
+
+	onBeforeUnmount(() => {
+		if (searchTimer) clearTimeout(searchTimer);
+	});
+</script>
+
+<template>
+	<!--
+		Máy tính: khung hai cột cao bằng màn hình trừ thanh trên cùng và lề của <main> (như trang Trợ lý).
+		Điện thoại: khung cố định ngay dưới thanh trên cùng tới đáy màn hình, để ô soạn luôn nằm sát đáy
+		và trang không cuộn theo lề dưới dành cho nút nổi.
+	-->
+	<div
+		class="fixed inset-x-0 top-16 bottom-0 z-10 flex flex-col overflow-hidden bg-white md:static md:z-auto md:h-[calc(100dvh-6rem)] md:rounded-2xl md:border md:border-gray-200 md:shadow-sm lg:h-[calc(100dvh-7rem)] dark:bg-gray-800 md:dark:border-gray-700"
+		:style="{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }"
+	>
+		<div
+			v-if="reconnecting"
+			class="flex items-center justify-center gap-2 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+			role="status"
+			data-chat-reconnecting
+		>
+			<Icon name="heroicons:arrow-path" class="h-3.5 w-3.5 animate-spin" />
+			Đang kết nối lại…
+		</div>
+
+		<div class="flex min-h-0 flex-1">
+			<ChatConversationList
+				:class="[
+					'w-full border-gray-200 md:flex md:w-80 md:shrink-0 md:border-r lg:w-96 dark:border-gray-700',
+					openId ? 'hidden' : 'flex',
+				]"
+				:conversations="conversations"
+				:active-id="activeId ?? openId"
+				:my-id="user?.id ?? null"
+				:filter="filter"
+				:search="searchText"
+				:loading="listLoading"
+				:loaded="listLoaded"
+				:has-more="!!nextCursor"
+				:loading-more="loadingMore"
+				@select="select"
+				@update:filter="onFilter"
+				@update:search="onSearch"
+				@load-more="onLoadMore"
+				@new-direct="openDialog('direct')"
+				@new-group="openDialog('group')"
+			/>
+
+			<div :class="['min-w-0 flex-1 md:flex', openId ? 'flex' : 'hidden']">
+				<NuxtPage />
+			</div>
+		</div>
+
+		<ChatNewConversationDialog
+			v-if="dialog"
+			:key="dialog"
+			:mode="dialog"
+			:people="people"
+			@close="dialog = null"
+			@created="onCreated"
+		/>
+	</div>
+</template>

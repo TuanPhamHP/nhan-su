@@ -182,6 +182,13 @@ export interface FcmDataPayload {
 	notificationId: string;
 	title: string;
 	body: string;
+	/**
+	 * Push Nhắn tin (`category: 'CHAT'`, `docs/backend/bridges/chat.md` mục 4) mang id cuộc ở đây, không ở `id`;
+	 * `notificationId` là `'0'` vì tin nhắn không có dòng thông báo.
+	 */
+	refId?: string;
+	/** Mã công ty của push (máy chủ thêm vào mọi push). */
+	tid?: string;
 }
 
 // ─── Notification Testing ──────────────────────────────────────────────────────

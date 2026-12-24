@@ -6,6 +6,7 @@
 	import AgentFeedbackBar from '~/components/modules/agent/AgentFeedbackBar.vue';
 	import AgentLinkedText from '~/components/modules/agent/AgentLinkedText.vue';
 	import AgentTableBlock from '~/components/modules/agent/AgentTableBlock.vue';
+	import ChatBubble from '~/components/modules/chat/ChatBubble.vue';
 	import { agentToolChipLabel } from '~/types/agent.types';
 	import type {
 		AgentChatMessage as ChatMsg,
@@ -197,23 +198,14 @@
 			@click="onLinkClick"
 		>
 			<!--
-				`max-w-full min-w-0` KHÔNG thừa dù cột ngoài đã có max-w-[85%].
-				Cột dùng `items-start`, nên bong bóng co giãn theo NỘI DUNG chứ không theo
-				cột. Bảng markdown đặt `width: max-content` nên nó đẩy bong bóng rộng vượt
-				cả cột, và lúc đó `overflow-x: auto` của .agent-table-wrap không có gì để
-				cuộn — bảng tràn thẳng ra ngoài mép màn hình. Đã thấy thật trên iPhone 13.
+				Vỏ bong bóng dùng chung với màn Nhắn tin. `max-w-full min-w-0` trong ChatBubble KHÔNG thừa dù cột
+				ngoài đã có max-w-[85%]: bảng markdown `width: max-content` đẩy bong bóng vượt cột (xem ChatBubble).
 			-->
-			<div
+			<ChatBubble
 				v-if="hasBubble"
-				:class="[
-					'min-w-0 max-w-full break-words shadow-sm',
-					compact ? 'px-3 py-2 text-[13px] leading-normal' : 'px-4 py-3 text-sm leading-relaxed',
-					isUser
-						? 'rounded-2xl rounded-br-md bg-[var(--color-accent)] text-white'
-						: message.error
-							? 'rounded-2xl rounded-tl-md border border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300'
-							: 'rounded-2xl rounded-tl-md border border-gray-200 bg-white text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100',
-				]"
+				:mine="isUser"
+				:tone="!isUser && message.error ? 'error' : 'default'"
+				:size="compact ? 'sm' : 'lg'"
 			>
 				<!-- Trạng thái trước khi có chữ đầu tiên -->
 				<p v-if="message.status" class="flex items-center gap-2 text-gray-500 dark:text-gray-400">
@@ -239,7 +231,7 @@
 						class="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-current align-middle"
 					/>
 				</template>
-			</div>
+			</ChatBubble>
 
 			<!-- Biểu đồ đứng TRƯỚC form: nó là dữ liệu để đọc, form là việc phải làm. -->
 			<AgentChartBlock
