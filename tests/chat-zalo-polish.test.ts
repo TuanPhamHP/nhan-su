@@ -273,8 +273,8 @@ describe('checkChatImage: nút "Gửi ảnh"', () => {
 		);
 	});
 
-	it('[EDGE] ảnh quá 20 MB vẫn bị chặn như mọi file', () => {
-		expect(checkChatImage({ name: 'to.jpg', size: 21 * 1024 * 1024, type: 'image/jpeg' })).toContain('vượt mức 20 MB');
+	it('[EDGE] từ 25/12/2026 ảnh (đã thu nhỏ) quá 5 MB bị chặn, không còn mức 20 MB như file', () => {
+		expect(checkChatImage({ name: 'to.jpg', size: 21 * 1024 * 1024, type: 'image/jpeg' })).toContain('vượt mức 5 MB mỗi ảnh');
 	});
 });
 
