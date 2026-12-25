@@ -16,14 +16,19 @@
 	import {
 		CHAT_BODY_MAX,
 		CHAT_FILE_ACCEPT,
-		CHAT_FILES_PER_MESSAGE,
 		CHAT_IMAGE_ACCEPT,
+		CHAT_IMAGE_MAX_BYTES,
+		chatImageNeedsShrink,
+		chatUploadErrorText,
 		checkChatFile,
-		checkChatImage,
+		checkChatPick,
 		formatChatFileSize,
+		isChatImageFile,
+		planChatAttachments,
 		replyQuote,
 	} from '~/utils/chat.utils';
 	import { fileIconName } from '~/utils/file-icon';
+	import { preparePhoto } from '~/utils/image-compress';
 
 	/**
 	 * Ô soạn của màn Nhắn tin (lô 1B), dựng trên ô soạn dùng chung `ChatComposer`:
@@ -34,8 +39,12 @@
 	 * - **Bố cục như Zalo** (chủ dự án yêu cầu 25/12/2026): thanh công cụ, phần giữa (sửa tin, trả lời, file chờ gửi, lỗi, xem
 	 *   trước link) và dải nhập chữ phẳng sát hai mép khung (`ChatComposer` `flat`), mỗi phần ngăn nhau một đường kẻ mảnh.
 	 * - **Đính kèm**: hai nút trên, kéo thả vào khung cuộc (khung gọi `addFiles`), dán ảnh. File tải lên ngay khi chọn, ảnh
-	 *   hiện xem trước tại máy kèm vòng quay; bấm Gửi mới gửi tin kèm `attachmentIds`. File lỗi (quá 20 MB, loại không gửi
-	 *   được, máy chủ từ chối) hiện câu lỗi dưới ô và không được gửi.
+	 *   hiện xem trước tại máy kèm vòng quay; bấm Gửi mới gửi tin kèm `attachmentIds`. File lỗi (ảnh quá 5 MB, file quá 20 MB,
+	 *   loại không gửi được, máy chủ từ chối) hiện câu lỗi dưới ô và không được gửi.
+	 * - **Giới hạn từ 25/12/2026** (`20-chat.md` mục 25): mỗi tin tối đa 15 tệp, trong đó file không phải ảnh tối đa 10
+	 *   (`planChatAttachments`). Ảnh JPG, PNG quá 5 MB được thu nhỏ (`preparePhoto`, cạnh dài 2048 px, JPEG) ngay trong hàng tải
+	 *   lần lượt, nên thứ tự ảnh trong tin vẫn đúng thứ tự chọn; tên file đổi theo bản đã thu nhỏ (`.jpg`). GIF, WebP quá 5 MB
+	 *   báo lỗi ngay ở dòng file đó. Dùng chung cho màn Nhắn tin và cửa sổ chat nổi.
 	 * - **Nhắc tên** (nhóm): gõ `@` hiện gợi ý từ `GET /mentionable`, chọn thì ô hiện `@Tên`, gửi đi thành `@[Tên](id)`.
 	 * - **Trả lời**: thanh trích phía trên ô, bấm X để bỏ.
 	 * - **Sửa tin**: ô chuyển sang chế độ sửa, Enter lưu, Esc hay X thì thôi.
@@ -81,6 +90,8 @@
 		/** Ảnh xem trước tại máy (`blob:`), thu hồi khi bỏ file. */
 		preview: string | null;
 		state: 'uploading' | 'done' | 'error';
+		/** Ảnh JPG, PNG quá 5 MB: thu nhỏ trước khi tải lên. Bật trong lúc đang thu nhỏ. */
+		shrinking?: boolean;
 		error?: string;
 		attachment?: ChatAttachment;
 	}
@@ -149,7 +160,8 @@
 
 	/**
 	 * Tải lần lượt từng file (không song song): máy chủ đánh số file theo thứ tự nhận, nên tải lần lượt thì ảnh trong tin
-	 * đứng đúng thứ tự người dùng chọn. Mỗi file một request để file hỏng chỉ báo lỗi riêng nó.
+	 * đứng đúng thứ tự người dùng chọn. Mỗi file một request để file hỏng chỉ báo lỗi riêng nó. Ảnh cần thu nhỏ cũng thu nhỏ
+	 * trong hàng này, nên ảnh lớn không bị ảnh nhỏ chọn sau vượt lên trước.
 	 */
 	let uploadQueue: Promise<void> = Promise.resolve();
 
@@ -158,12 +170,46 @@
 		return uploadQueue;
 	}
 
+	/** File vẫn còn chờ ở đúng cuộc này (chưa bị bỏ, chưa đổi cuộc). */
+	function stillPending(key: string, conversationId: number): boolean {
+		return conversationId === props.conversationId && files.value.some(f => f.key === key);
+	}
+
+	/**
+	 * Ảnh JPG, PNG quá 5 MB: thu nhỏ (cạnh dài 2048 px, JPEG 0,8), đổi tên dòng chờ theo bản mới. Trả file để tải lên, hoặc
+	 * `null` khi đã báo lỗi ở dòng đó.
+	 */
+	async function shrink(entry: PendingFile, file: File, conversationId: number): Promise<File | null> {
+		patchFile(entry.key, { shrinking: true });
+		const result = await preparePhoto(file, CHAT_IMAGE_MAX_BYTES, { compressOver: CHAT_IMAGE_MAX_BYTES });
+		if (!stillPending(entry.key, conversationId)) return null;
+		if (!result.file) {
+			patchFile(entry.key, { shrinking: false, state: 'error', error: `"${entry.name}": ${result.error ?? 'chưa thu nhỏ được ảnh này.'}` });
+			return null;
+		}
+		patchFile(entry.key, { shrinking: false, name: result.file.name, size: result.file.size });
+		return result.file;
+	}
+
 	async function uploadOne(entry: PendingFile, file: File, conversationId: number): Promise<void> {
-		if (conversationId !== props.conversationId || !files.value.some(f => f.key === entry.key)) return;
+		if (!stillPending(entry.key, conversationId)) return;
+		let name = entry.name;
 		try {
-			const [saved] = await useChatService().uploadAttachments(conversationId, [file]);
-			if (conversationId !== props.conversationId || !files.value.some(f => f.key === entry.key)) return;
-			if (!saved) throw new Error(`Chưa tải lên được "${entry.name}".`);
+			let send = file;
+			if (chatImageNeedsShrink({ name: entry.name, size: file.size, type: file.type })) {
+				const smaller = await shrink(entry, file, conversationId);
+				if (!smaller) return;
+				send = smaller;
+				name = smaller.name;
+				const late = checkChatFile({ name: send.name, size: send.size, type: send.type });
+				if (late) {
+					patchFile(entry.key, { state: 'error', error: late });
+					return;
+				}
+			}
+			const [saved] = await useChatService().uploadAttachments(conversationId, [send]);
+			if (!stillPending(entry.key, conversationId)) return;
+			if (!saved) throw new Error(`Chưa tải lên được "${name}".`);
 			// Giữ ảnh xem trước tại máy cho tin tạm: link ký của máy chủ tới cùng tin thật.
 			patchFile(entry.key, {
 				state: 'done',
@@ -171,41 +217,40 @@
 			});
 		} catch (err) {
 			if (conversationId !== props.conversationId) return;
-			patchFile(entry.key, {
-				state: 'error',
-				error: err instanceof Error ? err.message : `Chưa tải lên được "${entry.name}".`,
-			});
+			patchFile(entry.key, { shrinking: false, state: 'error', error: chatUploadErrorText(err, name) });
 		}
 	}
 
 	/**
-	 * Nhận file từ nút "Gửi ảnh", "Đính kèm file", kéo thả hay dán: kiểm sớm, rồi tải lên ngay từng file. `imagesOnly` (nút
-	 * "Gửi ảnh") thì file không phải ảnh bị báo lỗi, không tải lên.
+	 * Nhận file từ nút "Gửi ảnh", "Đính kèm file", kéo thả hay dán: chọn tệp vào hàng chờ theo giới hạn số tệp, kiểm sớm, rồi
+	 * tải lên lần lượt. `imagesOnly` (nút "Gửi ảnh") thì file không phải ảnh bị báo lỗi, không tải lên.
 	 */
 	function addFiles(list: File[] | FileList | null | undefined, opts: { imagesOnly?: boolean } = {}): void {
 		const incoming = Array.from(list ?? []);
 		if (!incoming.length || props.disabled || props.editing) return;
-		notice.value = null;
-		const room = CHAT_FILES_PER_MESSAGE - files.value.filter(f => f.state !== 'error').length;
-		if (incoming.length > room) {
-			notice.value = `Mỗi tin gửi tối đa ${CHAT_FILES_PER_MESSAGE} file. Bạn gửi bớt rồi chọn tiếp.`;
-		}
-		for (const file of incoming.slice(0, Math.max(0, room))) {
-			const isImage = file.type.startsWith('image/');
+		const named = incoming.map(file => ({ file, name: file.name || 'anh-dan.png' }));
+		const kinds = named.map(({ file, name }) => ({ isImage: isChatImageFile({ name, type: file.type }) }));
+		// Tệp lỗi không được gửi nên không tính vào giới hạn.
+		const plan = planChatAttachments(
+			files.value.filter(f => f.state !== 'error').map(f => ({ isImage: f.isImage })),
+			kinds,
+		);
+		notice.value = plan.notice;
+		named.forEach(({ file, name }, i) => {
+			if (!plan.accept[i]) return;
+			const isImage = kinds[i]?.isImage ?? false;
 			const entry: PendingFile = {
 				key: `f${(fileSeq += 1)}`,
-				name: file.name || 'anh-dan.png',
+				name,
 				size: file.size,
 				isImage,
 				preview: isImage ? URL.createObjectURL(file) : null,
 				state: 'uploading',
 			};
-			const early = opts.imagesOnly
-				? checkChatImage({ name: entry.name, size: file.size, type: file.type })
-				: checkChatFile({ name: entry.name, size: file.size });
+			const early = checkChatPick({ name, size: file.size, type: file.type }, opts);
 			files.value = [...files.value, early ? { ...entry, state: 'error', error: early } : entry];
 			if (!early) void upload(entry, file, props.conversationId);
-		}
+		});
 		composer.value?.focus();
 	}
 
@@ -562,7 +607,15 @@
 						</button>
 					</div>
 
-					<ul v-if="files.length && !editing" class="flex flex-wrap gap-2" data-chat-pending-files>
+					<!--
+						Tối đa 15 tệp (25/12/2026): cửa sổ chat nổi 360 px xếp 4 ô một hàng nên 15 ảnh thành 4 hàng, đẩy ô nhập ra khỏi
+						khung. Giới hạn cao khoảng hai hàng, còn lại cuộn trong dải này.
+					-->
+					<ul
+						v-if="files.length && !editing"
+						class="flex max-h-36 flex-wrap gap-2 overflow-y-auto overscroll-contain"
+						data-chat-pending-files
+					>
 						<li
 							v-for="f in files"
 							:key="f.key"
@@ -572,7 +625,8 @@
 								f.isImage && f.preview ? 'h-16 w-16' : 'h-16 w-48 max-w-full gap-2 px-2',
 							]"
 							:data-state="f.state"
-							:title="f.error ?? f.name"
+							:data-file-name="f.name"
+							:title="f.error ?? (f.shrinking ? `Đang thu nhỏ ${f.name}` : f.name)"
 						>
 							<img v-if="f.isImage && f.preview" :src="f.preview" :alt="f.name" class="h-full w-full object-cover" />
 							<template v-else>
@@ -585,9 +639,13 @@
 									<span class="block text-[11px] text-gray-500">{{ formatChatFileSize(f.size) }}</span>
 								</span>
 							</template>
-							<span v-if="f.state === 'uploading'" class="absolute inset-0 flex items-center justify-center bg-white/60 dark:bg-gray-900/60">
+							<span
+								v-if="f.state === 'uploading'"
+								class="absolute inset-0 flex items-center justify-center bg-white/60 dark:bg-gray-900/60"
+								:data-shrinking="f.shrinking ? 'true' : undefined"
+							>
 								<Icon name="heroicons:arrow-path" class="h-5 w-5 animate-spin text-gray-600 dark:text-gray-200" />
-								<span class="sr-only">Đang tải lên</span>
+								<span class="sr-only">{{ f.shrinking ? 'Đang thu nhỏ ảnh' : 'Đang tải lên' }}</span>
 							</span>
 							<span
 								v-else-if="f.state === 'error' && f.isImage && f.preview"

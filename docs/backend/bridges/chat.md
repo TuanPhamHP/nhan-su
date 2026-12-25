@@ -195,8 +195,8 @@ Một tin:
 
 - `clientMessageId`: web sinh uuid (8–64 ký tự `A-Za-z0-9_-`) **trước khi gửi**, hiện tin ngay (đang gửi), gửi lại cùng mã
   khi lỗi mạng. Server trả **201** tin mới hoặc **200** tin đã có: không bao giờ ra hai tin.
-- Cần `body` (tối đa 4000 ký tự sau khi cắt khoảng trắng) **hoặc** `attachmentIds` (tối đa 10, xem 2.8). Không có cả hai: 400
-  `CHAT_MESSAGE_EMPTY`.
+- Cần `body` (tối đa 4000 ký tự sau khi cắt khoảng trắng) **hoặc** `attachmentIds` (tối đa 15, trong đó tối đa 10 file không
+  phải ảnh, xem 2.8). Không có cả hai: 400 `CHAT_MESSAGE_EMPTY`.
 - Nhắc tên (lô 1B): chèn token `@[Tên](id)` vào `body` từ ô gợi ý (2.7). Tối đa 20 người, phải đang ở cuộc.
 - `replyToId` (lô 1B): tin cùng cuộc, mình thấy được, chưa thu hồi.
 - `linkPreview` (25/12/2026, mặc định `true`): kèm xem trước link đầu tiên của tin. Người gửi bấm x ở khung xem trước của ô
@@ -247,8 +247,8 @@ tắt thông báo chỉ tính tin nhắc tên mình.
 
 ### 2.8 Ảnh, file (lô 1B)
 
-**Tải lên trước, gửi sau.** `POST /v1/chat/conversations/:id/attachments`, multipart, trường `files` (1–10 file, mỗi file tối
-đa 20 MB) → **201** mảng:
+**Tải lên trước, gửi sau.** `POST /v1/chat/conversations/:id/attachments`, multipart, trường `files` (1–15 tệp, trong đó tối đa
+10 file không phải ảnh; mỗi ảnh tối đa 5 MB, file khác tối đa 20 MB) → **201** mảng:
 
 ```json
 [{ "id": 77, "conversationId": 41, "kind": "IMAGE", "fileName": "loi.png", "mimeType": "image/png", "size": 81234, "width": 1280, "height": 720, "thumbnailUrl": "<link đã ký>", "createdAt": "…" }]
@@ -257,13 +257,24 @@ tắt thông báo chỉ tính tin nhắc tên mình.
 - Nhận PDF, ảnh (JPG, PNG, GIF, WebP), Word, Excel, PowerPoint, ZIP; máy chủ nhận diện theo nội dung file, không theo đuôi.
   Riêng ba loại đời cũ `.doc`, `.xls`, `.ppt` cùng một chữ ký nên máy chủ phân biệt bằng đuôi; `.ppt` nhận từ 25/12/2026.
   Chưa nhận video.
-- Ảnh tối đa 40 triệu điểm ảnh (khoảng 7700×5200), dù file chưa tới 20 MB; lớn hơn thì bị từ chối như ảnh hỏng. Trần này chặn
+- **Giới hạn (25/12/2026):** mỗi ảnh tối đa 5 MB, file khác vẫn 20 MB. Mỗi lần tải lên và mỗi tin tối đa 15 tệp, trong đó tối đa
+  10 file không phải ảnh (gửi toàn ảnh thì được 15). "Ảnh" là file máy chủ nhận ra là ảnh theo nội dung, kể cả khi người dùng
+  chọn bằng nút Đính kèm file. Tin đã gửi trước ngày này giữ nguyên.
+- Ảnh tối đa 40 triệu điểm ảnh (khoảng 7700×5200), dù file chưa tới 5 MB; lớn hơn thì bị từ chối như ảnh hỏng. Trần này chặn
   ảnh nén rất nhỏ nhưng giải mã ra khổng lồ.
-- Rồi gửi tin với `attachmentIds`. File chỉ gửi được bởi người tải lên, vào đúng cuộc đó, một lần. File tải lên mà không gửi
-  sau 24 giờ bị dọn; mỗi người tối đa 50 file đang chờ gửi.
+- Client nén ảnh trước khi tải lên: ảnh JPG, PNG trên 5 MB thu về cạnh dài 2048 px, lưu JPEG chất lượng 0,8 (web dùng
+  `preparePhoto`). Ảnh dưới 5 MB giữ nguyên. GIF, WebP trên 5 MB không nén được thì báo lỗi ngay tại ô soạn.
+- Rồi gửi tin với `attachmentIds`. File chỉ gửi được bởi người tải lên, vào đúng cuộc đó, một lần. Tin gom file của nhiều lần
+  tải lên vẫn bị kiểm lại "tối đa 10 file không phải ảnh". File tải lên mà không gửi sau 24 giờ bị dọn; mỗi người tối đa 50 file
+  đang chờ gửi.
 - Web: kéo thả hoặc dán ảnh vào ô soạn, hiện ảnh xem trước tại máy trong lúc tải lên, gửi khi bấm Gửi.
-- Lỗi: 400 `CHAT_ATTACHMENT_INVALID` (chưa chọn, quá 10, loại không gửi được, ảnh hỏng, quá 50 file chờ gửi; câu lỗi nêu tên
-  file); 413 `FILE_TOO_LARGE` (`details.maxBytes`); 404; 409 `CHAT_READ_ONLY`.
+- Lỗi:
+  - 400 `CHAT_ATTACHMENT_INVALID`: chưa chọn, quá 15 tệp hoặc quá 10 file không phải ảnh ("Mỗi tin gửi tối đa 15 ảnh và file,
+    trong đó tối đa 10 file"), loại không gửi được, ảnh hỏng, quá 50 file chờ gửi; câu lỗi nêu tên file. Từ 16 tệp trong một
+    request thì multer chặn trước, trả 400 `BAD_REQUEST`.
+  - 413 `FILE_TOO_LARGE`: ảnh quá 5 MB (`details.maxBytes` 5242880, câu lỗi nêu tên ảnh) hoặc file quá 20 MB
+    (`details.maxBytes` 20971520). Client hiện câu lỗi theo `details.maxBytes`.
+  - 404; 409 `CHAT_READ_ONLY`.
 
 | Method | Path | Trả |
 |---|---|---|
@@ -461,6 +472,6 @@ nối. Sửa, thu hồi, cảm xúc xảy ra lúc mất kết nối không có t
 | `CHAT_ERASE_ACTIVE_EMPLOYEE` | 409 | Xoá tin của người còn làm (lô 1C) |
 | `CHAT_TASK_CARD_FAILED` | 500 | Đã tạo việc nhưng chưa đăng được thẻ; `details.code` là số hiệu việc (lô 1C) |
 | `CHAT_LINK_PREVIEW_RATE_LIMIT` | 429 | Gọi `GET /link-preview` quá 30 lần một phút (mục 2.13) |
-| `FILE_TOO_LARGE` | 413 | File quá 20 MB, ảnh nhóm quá 2 MB |
+| `FILE_TOO_LARGE` | 413 | Ảnh trong tin quá 5 MB, file quá 20 MB, ảnh nhóm quá 2 MB (`details.maxBytes`) |
 
 Lỗi kiểm dữ liệu (rỗng, quá dài, `clientMessageId` sai dạng, `q` dưới 2 ký tự) là 400 như mọi API.

@@ -1,5 +1,6 @@
 import { mentionSegments } from '~/utils/chat-mention.utils';
 import { formatVnDate, vnCalendarDaysBetween } from '~/utils/date';
+import { photoKind } from '~/utils/image-compress';
 import { splitBareUrls } from '~/utils/task-linkify';
 import type {
 	ChatAttachment,
@@ -605,9 +606,17 @@ export function applyMyReaction(
 
 // ─── Ảnh, file (lô 1B) ───────────────────────────────────────────────────────
 
-/** Mỗi file tối đa 20 MB, mỗi tin tối đa 10 file (bridge mục 2.8). */
+/**
+ * Giới hạn từ 25/12/2026 (bridge mục 2.8, `20-chat.md` mục 25): mỗi ảnh tối đa 5 MB, file khác tối đa 20 MB; mỗi tin tối đa
+ * 15 tệp tính cả ảnh lẫn file, trong đó file không phải ảnh tối đa 10. Ảnh JPG, PNG quá 5 MB thì web tự thu nhỏ trước khi tải
+ * lên (`preparePhoto`), GIF, WebP thì không.
+ */
 export const CHAT_FILE_MAX_BYTES = 20 * 1024 * 1024;
-export const CHAT_FILES_PER_MESSAGE = 10;
+export const CHAT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const CHAT_ATTACHMENTS_PER_MESSAGE = 15;
+export const CHAT_NON_IMAGE_FILES_PER_MESSAGE = 10;
+/** Câu của máy chủ khi tin quá số tệp (`CHAT_ATTACHMENT_INVALID`), web dùng lại để hai bên nói giống nhau. */
+export const CHAT_ATTACHMENT_LIMIT_TEXT = 'Mỗi tin gửi tối đa 15 ảnh và file, trong đó tối đa 10 file';
 /** Máy chủ nhận diện theo nội dung file; danh sách này chỉ để lọc sẵn trong hộp chọn file và báo sớm. */
 export const CHAT_FILE_ACCEPT = '.pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip';
 const ACCEPT_EXTS = CHAT_FILE_ACCEPT.split(',');
@@ -625,14 +634,44 @@ export function formatChatFileSize(bytes: number): string {
 	return `${(bytes / 1024 / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} MB`;
 }
 
+type ChatPickedFile = { name: string; size: number; type?: string };
+
 /**
- * Kiểm sớm một file trước khi tải lên: quá 20 MB, hay đuôi không gửi được (video, chương trình…). Câu lỗi nêu tên file.
- * File đổi đuôi (`.exe` thành `.pdf`) lọt qua đây nhưng máy chủ kiểm theo nội dung và trả `CHAT_ATTACHMENT_INVALID`.
+ * Ảnh theo đuôi hay kiểu MIME. Máy chủ nhận diện ảnh theo nội dung (kể cả ảnh chọn bằng nút Đính kèm file); ở máy chỉ đoán
+ * để áp trần 5 MB, tự thu nhỏ và đếm "tối đa 10 file" cho đúng.
  */
-export function checkChatFile(file: { name: string; size: number }): string | null {
+export function isChatImageFile(file: { name: string; type?: string }): boolean {
+	const name = file.name.toLowerCase();
+	return IMAGE_EXTS.some(ext => name.endsWith(ext)) || !!file.type?.startsWith('image/');
+}
+
+/** Ảnh JPG, PNG: thu nhỏ được bằng canvas (`preparePhoto`). GIF, WebP thì không (mất ảnh động, nền trong suốt). */
+export function isChatShrinkableImage(file: { name: string; type?: string }): boolean {
+	const kind = photoKind({ name: file.name, type: file.type ?? '' });
+	return kind === 'jpeg' || kind === 'png';
+}
+
+/** Ảnh JPG, PNG quá 5 MB: web thu nhỏ trước khi tải lên; ảnh trong mức giữ nguyên. */
+export function chatImageNeedsShrink(file: ChatPickedFile): boolean {
+	return file.size > CHAT_IMAGE_MAX_BYTES && isChatShrinkableImage(file);
+}
+
+/**
+ * Kiểm một file ngay trước khi tải lên (ảnh JPG, PNG lớn thì kiểm bản đã thu nhỏ): đuôi không gửi được (video, chương
+ * trình…), ảnh quá 5 MB, file khác quá 20 MB. Câu lỗi nêu tên file. File đổi đuôi (`.exe` thành `.pdf`) lọt qua đây nhưng
+ * máy chủ kiểm theo nội dung và trả `CHAT_ATTACHMENT_INVALID`.
+ */
+export function checkChatFile(file: ChatPickedFile): string | null {
 	const name = file.name.toLowerCase();
 	if (!ACCEPT_EXTS.some(ext => name.endsWith(ext))) {
 		return `"${file.name}" không gửi được. Chỉ gửi được ảnh, PDF, Word, Excel, PowerPoint và ZIP.`;
+	}
+	if (isChatImageFile(file)) {
+		if (file.size <= CHAT_IMAGE_MAX_BYTES) return null;
+		const tail = isChatShrinkableImage(file)
+			? ' Ảnh đã thu nhỏ mà vẫn quá nặng, bạn chọn ảnh khác.'
+			: ' Web chỉ tự thu nhỏ được ảnh JPG, PNG, bạn chọn ảnh nhỏ hơn.';
+		return `"${file.name}" nặng ${formatChatFileSize(file.size)}, vượt mức 5 MB mỗi ảnh.${tail}`;
 	}
 	if (file.size > CHAT_FILE_MAX_BYTES) {
 		return `"${file.name}" nặng ${formatChatFileSize(file.size)}, vượt mức 20 MB mỗi file.`;
@@ -644,11 +683,64 @@ export function checkChatFile(file: { name: string; size: number }): string | nu
  * File chọn từ nút "Gửi ảnh": hộp chọn file đã lọc sẵn ảnh, nhưng người dùng vẫn chuyển được sang "Mọi file". File không
  * phải ảnh thì báo để dùng nút "Đính kèm file"; ảnh thì kiểm tiếp như mọi file.
  */
-export function checkChatImage(file: { name: string; size: number; type?: string }): string | null {
-	const name = file.name.toLowerCase();
-	const image = IMAGE_EXTS.some(ext => name.endsWith(ext)) || !!file.type?.startsWith('image/');
-	if (!image) return `"${file.name}" không phải ảnh. Bạn gửi file bằng nút Đính kèm file.`;
+export function checkChatImage(file: ChatPickedFile): string | null {
+	if (!isChatImageFile(file)) return `"${file.name}" không phải ảnh. Bạn gửi file bằng nút Đính kèm file.`;
 	return checkChatFile(file);
+}
+
+/**
+ * Kiểm lúc vừa chọn (ô soạn báo lỗi ngay ở dòng file đó): như `checkChatImage` (nút "Gửi ảnh") hay `checkChatFile`, riêng
+ * ảnh JPG, PNG quá 5 MB thì chưa báo vì web sẽ thu nhỏ; bản đã thu nhỏ được kiểm lại bằng `checkChatFile` trước khi tải lên.
+ */
+export function checkChatPick(file: ChatPickedFile, opts: { imagesOnly?: boolean } = {}): string | null {
+	const probe = chatImageNeedsShrink(file) ? { ...file, size: CHAT_IMAGE_MAX_BYTES } : file;
+	return opts.imagesOnly ? checkChatImage(probe) : checkChatFile(probe);
+}
+
+/**
+ * Chọn những tệp vừa chọn được vào hàng chờ, giữ đúng thứ tự: tổng (cả tệp đang chờ) tối đa 15; file không phải ảnh tối đa
+ * 10, file thứ 11 bị bỏ nhưng ảnh phía sau vẫn vào tới tổng 15. `existing` là tệp đang chờ gửi (không tính tệp lỗi). Có tệp
+ * bị bỏ thì kèm câu báo.
+ */
+export function planChatAttachments(
+	existing: { isImage: boolean }[],
+	incoming: { isImage: boolean }[],
+): { accept: boolean[]; notice: string | null } {
+	let total = existing.length;
+	let files = existing.filter(f => !f.isImage).length;
+	let overTotal = 0;
+	let overFiles = 0;
+	const accept = incoming.map(f => {
+		if (total >= CHAT_ATTACHMENTS_PER_MESSAGE) {
+			overTotal += 1;
+			return false;
+		}
+		if (!f.isImage && files >= CHAT_NON_IMAGE_FILES_PER_MESSAGE) {
+			overFiles += 1;
+			return false;
+		}
+		total += 1;
+		if (!f.isImage) files += 1;
+		return true;
+	});
+	const skipped = overTotal + overFiles;
+	if (!skipped) return { accept, notice: null };
+	const what = overTotal ? `${skipped} tệp` : `${skipped} file`;
+	return { accept, notice: `${CHAT_ATTACHMENT_LIMIT_TEXT}. ${what} chưa được thêm, bạn gửi tin này rồi chọn tiếp.` };
+}
+
+/**
+ * Câu lỗi khi tải lên một file bị máy chủ từ chối. Quá cỡ (413 `FILE_TOO_LARGE`) thì dựng theo `details.maxBytes` (5 MB là
+ * trần của ảnh, 20 MB của file khác) và nêu tên file, vì câu chung của trần 20 MB không có tên; lỗi khác giữ câu máy chủ.
+ */
+export function chatUploadErrorText(err: unknown, fileName: string): string {
+	const e = err as { message?: string; data?: { error?: { code?: string; details?: { maxBytes?: unknown } } } } | null;
+	const maxBytes = e?.data?.error?.details?.maxBytes;
+	if (e?.data?.error?.code === 'FILE_TOO_LARGE' && typeof maxBytes === 'number' && maxBytes > 0) {
+		const unit = maxBytes <= CHAT_IMAGE_MAX_BYTES ? 'ảnh' : 'file';
+		return `"${fileName}" vượt mức ${formatChatFileSize(maxBytes)} mỗi ${unit}. Bạn chọn ${unit} nhỏ hơn rồi thử lại.`;
+	}
+	return err instanceof Error && err.message ? err.message : `Chưa tải lên được "${fileName}".`;
 }
 
 /**

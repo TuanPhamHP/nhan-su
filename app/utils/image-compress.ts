@@ -92,8 +92,15 @@ async function compress(file: File): Promise<File | null> {
  * Chuẩn bị một ảnh để gửi.
  *
  * @param maxBytes Trần dung lượng mỗi ảnh của backend.
+ * @param opts.compressOver Ảnh JPG, PNG nặng hơn mức này mới thu nhỏ; mặc định `COMPRESS_OVER_BYTES` (2 MB, ảnh báo sự cố tài
+ *   sản). Nhắn tin truyền 5 MB để ảnh trong mức cho phép giữ nguyên chất lượng (`20-chat.md` mục 25, chỗ chốt 74).
  */
-export async function preparePhoto(file: File, maxBytes: number): Promise<PreparedPhoto> {
+export async function preparePhoto(
+	file: File,
+	maxBytes: number,
+	opts: { compressOver?: number } = {},
+): Promise<PreparedPhoto> {
+	const compressOver = opts.compressOver ?? COMPRESS_OVER_BYTES;
 	const base = { originalSize: file.size, compressed: false };
 	const limit = formatPhotoSize(maxBytes);
 	const kind = photoKind(file);
@@ -115,7 +122,7 @@ export async function preparePhoto(file: File, maxBytes: number): Promise<Prepar
 		};
 	}
 
-	if (file.size <= COMPRESS_OVER_BYTES) return { ...base, file, error: null };
+	if (file.size <= compressOver) return { ...base, file, error: null };
 
 	try {
 		const smaller = await compress(file);
