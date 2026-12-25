@@ -6,15 +6,18 @@
 	import ChatTaskCard from '~/components/modules/chat/ChatTaskCard.vue';
 	import { EMOJI_MAP } from '~/types/announcement.types';
 	import type { ChatAttachment, ChatMessageView, ChatReactionKey } from '~/types/chat.types';
-	import { formatChatClock, messageText, reactionChips, replyQuote } from '~/utils/chat.utils';
+	import { formatChatClock, formatChatTimeMark, messageText, reactionChips, replyQuote } from '~/utils/chat.utils';
 
 	/**
 	 * Một tin trong khối tin của một người (lô 1B): khung trích tin được trả lời, ảnh và file, bong bóng chữ, "(đã sửa)", hàng
 	 * cảm xúc. Rê chuột (máy tính) hiện ba nút nhanh: cảm xúc, trả lời, thêm; bấm chuột phải hay nhấn giữ (màn cảm ứng) mở
 	 * menu của tin. Menu do khung cuộc vẽ một lần cho cả khung, ở đây chỉ báo vị trí.
 	 *
-	 * Giờ "HH:mm" của từng tin (mục 23, chỗ chốt 49): nhỏ ở góc dưới bên trong bong bóng, kèm "(đã sửa)". Tin chỉ có ảnh,
-	 * file (không có chữ) thì giờ nằm dưới ảnh, file; thẻ việc thì giờ ở chân thẻ.
+	 * Giờ "HH:mm" (mục 23, chỗ chốt 49) nhỏ ở góc dưới bên trong bong bóng, kèm "(đã sửa)". Tin chỉ có ảnh, file (không có
+	 * chữ) thì giờ nằm dưới ảnh, file. Từ 25/12/2026 (mục 27, chỗ chốt 83) chỉ tin cuối của cụm (khối của `groupMessages`) có
+	 * giờ (`showTime`), nên mười tin gửi liền trong một phút chỉ còn một dòng giờ. Tin không có giờ thì không chừa chỗ trống cho
+	 * giờ, và rê chuột vào khối tin (bong bóng, ảnh, file) thì hiện giờ đầy đủ như "15:39 Hôm nay". "(đã sửa)" vẫn hiện ở tin đã
+	 * sửa dù tin đó không có giờ. Thẻ việc luôn có giờ ở chân thẻ, dù đứng ở đâu trong cụm.
 	 *
 	 * Mỗi tin là một dòng trải hết chiều ngang khung tin (chủ dự án yêu cầu 25/12/2026): rê chuột vào bất kỳ chỗ nào trên dòng
 	 * đó, kể cả khoảng trống bên cạnh bong bóng, là hiện nút nhanh của đúng tin đó. Bấm chuột phải, nhấn giữ thì vẫn chỉ nhận
@@ -29,6 +32,8 @@
 		gutter?: boolean;
 		/** Hiện ảnh người gửi trong cột đó (tin cuối của khối). */
 		showAvatar?: boolean;
+		/** Hiện giờ "HH:mm" trong bong bóng, hay dưới ảnh, file (tin cuối của cụm, chỗ chốt 83). Thẻ việc luôn có giờ. */
+		showTime?: boolean;
 		avatarUrl?: string | null;
 		senderName?: string;
 		myId: number | null;
@@ -79,8 +84,17 @@
 	const clock = computed(() => formatChatClock(props.message.createdAt));
 	/** Xem trước link (bridge mục 2.13): máy chủ đã bỏ ở tin thu hồi, xoá; ở đây chặn thêm cho chắc. */
 	const linkPreview = computed(() => (muted.value ? null : (props.message.linkPreview ?? null)));
-	/** Tin không có bong bóng chữ mà có ảnh, file: giờ hiện dưới ảnh, file. */
-	const timeBelowAttachments = computed(() => !showBubble.value && !taskCard.value && attachments.value.length > 0);
+	/** Tin không có bong bóng chữ mà có ảnh, file: giờ hiện dưới ảnh, file (chỉ ở tin cuối cụm). */
+	const timeBelowAttachments = computed(
+		() => !!props.showTime && !showBubble.value && !taskCard.value && attachments.value.length > 0,
+	);
+	/** "(đã sửa)" vẫn hiện ở tin đã sửa dù tin không có giờ (chỗ chốt 83); tin thu hồi, xoá thì không. */
+	const edited = computed(() => !!props.message.editedAt && !muted.value);
+	/**
+	 * Tin không hiện giờ (không phải tin cuối cụm, không phải thẻ việc): rê chuột vào khối tin thì hiện giờ đầy đủ như
+	 * "15:39 Hôm nay" (chỗ chốt 83). Tin đang có giờ thì không cần.
+	 */
+	const timeTitle = computed(() => (props.showTime || taskCard.value ? null : formatChatTimeMark(props.message.createdAt)));
 
 	function chipTitle(ids: number[]): string {
 		return ids.map(id => props.names.get(id) ?? 'Một người').join(', ');
@@ -216,6 +230,7 @@
 						mine ? 'items-end' : 'items-start',
 						highlighted ? 'bg-amber-100/80 ring-4 ring-amber-300/70 dark:bg-amber-500/20 dark:ring-amber-500/40' : '',
 					]"
+					:title="timeTitle ?? undefined"
 					data-chat-block
 				>
 					<ChatAttachmentList
@@ -223,6 +238,7 @@
 						:attachments="attachments"
 						:mine="mine"
 						:sending="message.localState === 'sending'"
+						:time-title="timeTitle"
 						@open="a => emit('open', message, a)"
 					/>
 					<time
@@ -255,16 +271,21 @@
 						<ChatMessageText v-else :text="body" :mine="mine" :my-id="myId" />
 						<!-- Xem trước link đầu tiên, dưới chữ trong bong bóng (bridge mục 2.13); tin thu hồi, xoá thì không có. -->
 						<ChatLinkPreviewCard v-if="linkPreview" :preview="linkPreview" :mine="mine" />
-						<!-- Giờ ở góc dưới bên trong bong bóng; "(đã sửa)" đứng cạnh giờ. -->
+						<!--
+							Giờ ở góc dưới bên trong bong bóng, chỉ ở tin cuối cụm (chỗ chốt 83); "(đã sửa)" đứng cạnh giờ. Tin không có
+							giờ mà cũng không sửa thì bỏ hẳn dòng này, không để lại khoảng trống.
+						-->
 						<span
+							v-if="showTime || edited"
 							:class="[
 								'mt-1 flex items-center gap-1 text-[10px] leading-none whitespace-nowrap tabular-nums',
 								mine ? 'justify-end' : 'justify-start',
 								mine && !muted ? 'text-gray-500 dark:text-blue-200/80' : 'text-gray-400 dark:text-gray-500',
 							]"
+							data-chat-bubble-meta
 						>
-							<span v-if="message.editedAt && !muted" data-chat-edited>(đã sửa)</span>
-							<time :datetime="message.createdAt" data-chat-time>{{ clock }}</time>
+							<span v-if="edited" data-chat-edited>(đã sửa)</span>
+							<time v-if="showTime" :datetime="message.createdAt" data-chat-time>{{ clock }}</time>
 						</span>
 					</ChatBubble>
 
