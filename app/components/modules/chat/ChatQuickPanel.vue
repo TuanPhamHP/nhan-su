@@ -65,8 +65,11 @@
 		}
 	}
 
+	/** Chỉ cuộc đã có tin: trò chuyện riêng chưa có tin không hiện, người đó vẫn ở mục "Đồng nghiệp" (25/12/2026). */
 	const recentRows = computed(() =>
-		recent.value.map(r => (listLoaded.value ? storeConversations.value.find(c => c.id === r.id) : undefined) ?? r),
+		recent.value
+			.map(r => (listLoaded.value ? storeConversations.value.find(c => c.id === r.id) : undefined) ?? r)
+			.filter(c => c.lastMessage),
 	);
 
 	// ─── Đồng nghiệp ────────────────────────────────────────────────────────

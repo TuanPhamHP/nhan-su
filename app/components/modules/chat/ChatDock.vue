@@ -30,8 +30,8 @@
 	const row = computed(() => conversations.value.find(c => c.id === conversationId.value) ?? null);
 
 	/**
-	 * Tên, ảnh của cuộc lấy lúc khung đang mở. Trò chuyện riêng chưa có tin chỉ có dòng tạm, dòng đó bị bỏ khi khung gỡ
-	 * (thu nhỏ), nên thanh thu nhỏ cần chỗ nhớ riêng.
+	 * Tên, ảnh của cuộc lấy lúc khung đang mở. Trò chuyện riêng chưa có tin không có dòng ở danh sách, chỉ có dòng tạm của
+	 * cuộc đang mở, dòng đó bị bỏ khi khung gỡ (thu nhỏ), nên thanh thu nhỏ cần chỗ nhớ riêng.
 	 */
 	const lastKnown = ref<{ id: number; title: string; avatar: string | null; group: boolean } | null>(null);
 	watch(

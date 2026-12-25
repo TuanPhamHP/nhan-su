@@ -104,7 +104,8 @@ danh sách của ai. Web tự sắp lại khi nhận socket theo cùng thứ t�
 
 - **201** tạo mới, **200** đã có từ trước (`created: false`). Hai người mở cùng lúc vẫn ra một cuộc.
 - Dùng cho nút "Nhắn tin" (hồ sơ, danh bạ, chọn người): gọi xong mở `/nhan-tin/{id}`. Cuộc mới chưa có tin nên chưa có ở
-  danh sách; web tự thêm dòng tạm cho tới khi gửi tin đầu.
+  danh sách, và từ 25/12/2026 web cũng không thêm dòng tạm: danh sách chỉ hiện cuộc đã có tin. Khung cuộc vẫn có tên, ảnh và
+  ô soạn; gửi tin đầu xong thì cuộc lên đầu danh sách.
 - Danh bạ trong màn Nhắn tin và khung nhắn nhanh (25/12/2026): lấy từ `GET /v1/employees?status=ACTIVE&pagination=false`, mở
   cho mọi người đã đăng nhập, ảnh đã ký, có `department`, `position`. Bỏ chính mình. Bấm một người là gọi route này rồi mở cuộc.
   Gọi khi chưa định nhắn cũng không sao: **người kia không thấy gì** cho tới khi có tin đầu, vì cuộc riêng chưa có tin không
@@ -185,7 +186,8 @@ Một tin:
   thu hồi, đã xoá, hoặc nằm trước phần mình được xem) thì `senderName`, `preview` null: hiện "Tin nhắn không còn".
 - `attachments` (lô 1B): ảnh hiện `thumbnailUrl` theo tỉ lệ `width`×`height` (giữ chỗ trước khi ảnh tải xong), bấm mở ảnh gốc
   qua `GET /attachments/:id/url`; file hiện tên, dung lượng, bấm thì tải qua cùng route. **Không** gọi ảnh gốc để hiện trong khung
-  chat (máy chủ chỉ cho 4 lượt tải cùng lúc mỗi người).
+  chat: khi file lưu trên máy chủ, route `/v1/files` chỉ xử lý 4 lượt tải cùng lúc và 32 lượt chờ cho mỗi tiến trình API, dùng
+  chung cho mọi người; quá hàng chờ thì trả 503 `FILE_BUSY` (`docs/backend/private-file-storage.md` mục 9).
 - `reactions` (lô 1B): `employeeIds` theo thứ tự thả; "của mình" là khi có id của mình trong đó.
 
 `POST /v1/chat/conversations/:id/messages`
@@ -253,7 +255,10 @@ tắt thông báo chỉ tính tin nhắc tên mình.
 ```
 
 - Nhận PDF, ảnh (JPG, PNG, GIF, WebP), Word, Excel, PowerPoint, ZIP; máy chủ nhận diện theo nội dung file, không theo đuôi.
+  Riêng ba loại đời cũ `.doc`, `.xls`, `.ppt` cùng một chữ ký nên máy chủ phân biệt bằng đuôi; `.ppt` nhận từ 25/12/2026.
   Chưa nhận video.
+- Ảnh tối đa 40 triệu điểm ảnh (khoảng 7700×5200), dù file chưa tới 20 MB; lớn hơn thì bị từ chối như ảnh hỏng. Trần này chặn
+  ảnh nén rất nhỏ nhưng giải mã ra khổng lồ.
 - Rồi gửi tin với `attachmentIds`. File chỉ gửi được bởi người tải lên, vào đúng cuộc đó, một lần. File tải lên mà không gửi
   sau 24 giờ bị dọn; mỗi người tối đa 50 file đang chờ gửi.
 - Web: kéo thả hoặc dán ảnh vào ô soạn, hiện ảnh xem trước tại máy trong lúc tải lên, gửi khi bấm Gửi.

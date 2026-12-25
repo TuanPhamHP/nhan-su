@@ -12,6 +12,8 @@
  *   nghỉ; sai bỏ dấu thì gõ "an" không ra An; sai thứ tự chữ cái thì Đ chen trước D; sai mục gần đây thì lấy cả nhóm hay
  *   người đã nghỉ.
  * - Nút "Gửi ảnh" và ảnh nhóm kiểm file ở máy trước khi gửi.
+ * - Mục "Đồng nghiệp" ở màn Nhắn tin đóng, mở được (25/12/2026): sai thứ tự ưu tiên thì đang tìm mà mục vẫn đóng, hay lựa
+ *   chọn đã nhớ bị mặc định đè; khoá thiếu mã công ty thì lựa chọn ở công ty này lan sang công ty kia.
  *
  * Ký hiệu: [EDGE] trường hợp biên
  * ============================================================
@@ -25,12 +27,16 @@ import {
 	CHAT_NO_DEPARTMENT,
 	CHAT_RECENT_PEOPLE,
 	chatLetterGroups,
+	chatPeopleOpen,
+	chatPeopleOpenKey,
 	chatPersonLetter,
 	chatPickerDepartments,
 	chatPickerHint,
 	chatPickerPeople,
 	chatRecentPeople,
 	filterChatPickerPeople,
+	readChatPeopleOpen,
+	writeChatPeopleOpen,
 } from '~/utils/chat-people.utils';
 import {
 	chatDaySections,
@@ -476,5 +482,63 @@ describe('chatRecentPeople: mục "Trò chuyện gần đây"', () => {
 		];
 		expect(chatRecentPeople(many, people).map(p => p.id)).toEqual([3, 4, 6, 7, 1]);
 		expect(chatRecentPeople(many, people, 2).map(p => p.id)).toEqual([3, 4]);
+	});
+});
+
+// ─── Mục "Đồng nghiệp" đóng, mở ở màn Nhắn tin (chủ dự án yêu cầu 25/12/2026) ──
+
+describe('chatPeopleOpen: mục "Đồng nghiệp" mở hay đóng', () => {
+	it('chưa bấm lần nào: chưa có cuộc thì mở, có cuộc thì đóng', () => {
+		expect(chatPeopleOpen({ search: '', remembered: null, hasConversations: false })).toBe(true);
+		expect(chatPeopleOpen({ search: '', remembered: null, hasConversations: true })).toBe(false);
+	});
+
+	it('đã bấm thì theo lựa chọn đã nhớ, thay cho mặc định', () => {
+		expect(chatPeopleOpen({ search: '', remembered: true, hasConversations: true })).toBe(true);
+		expect(chatPeopleOpen({ search: '', remembered: false, hasConversations: false })).toBe(false);
+	});
+
+	it('đang gõ tìm thì luôn mở, kể cả khi đã chọn đóng; [EDGE] chỉ có khoảng trắng thì không tính là tìm', () => {
+		expect(chatPeopleOpen({ search: 'hoa', remembered: false, hasConversations: true })).toBe(true);
+		expect(chatPeopleOpen({ search: '   ', remembered: false, hasConversations: false })).toBe(false);
+	});
+});
+
+describe('chatPeopleOpenKey, readChatPeopleOpen, writeChatPeopleOpen: nhớ lựa chọn', () => {
+	function memory(): Pick<Storage, 'getItem' | 'setItem'> & { data: Map<string, string> } {
+		const data = new Map<string, string>();
+		return { data, getItem: k => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
+	}
+
+	it('khoá theo mã công ty và id người dùng: id nhân viên trùng giữa các công ty', () => {
+		expect(chatPeopleOpenKey('cty-ongo', 2)).toBe('chat-people-open:cty-ongo:2');
+		expect(chatPeopleOpenKey('cty-sth', 2)).not.toBe(chatPeopleOpenKey('cty-ongo', 2));
+		expect(chatPeopleOpenKey(null, undefined)).toBe('chat-people-open::0');
+	});
+
+	it('ghi rồi đọc lại đúng lựa chọn; chưa có hay giá trị lạ thì null', () => {
+		const store = memory();
+		const key = chatPeopleOpenKey('cty-ongo', 2);
+		expect(readChatPeopleOpen(store, key)).toBeNull();
+		writeChatPeopleOpen(store, key, true);
+		expect(readChatPeopleOpen(store, key)).toBe(true);
+		writeChatPeopleOpen(store, key, false);
+		expect(readChatPeopleOpen(store, key)).toBe(false);
+		store.data.set(key, 'mở');
+		expect(readChatPeopleOpen(store, key)).toBeNull();
+	});
+
+	it('[EDGE] bộ nhớ bị chặn (chế độ riêng tư): đọc ra null, ghi không ném lỗi', () => {
+		const blocked: Pick<Storage, 'getItem' | 'setItem'> = {
+			getItem: () => {
+				throw new Error('SecurityError');
+			},
+			setItem: () => {
+				throw new Error('QuotaExceededError');
+			},
+		};
+		expect(readChatPeopleOpen(blocked, 'k')).toBeNull();
+		expect(() => writeChatPeopleOpen(blocked, 'k', true)).not.toThrow();
+		expect(readChatPeopleOpen(null, 'k')).toBeNull();
 	});
 });
