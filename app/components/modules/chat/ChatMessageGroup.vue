@@ -9,8 +9,10 @@
 	 * phải, không ảnh không tên. Tin đang gửi mờ đi; tin gửi lỗi có nút Gửi lại và Bỏ. Khối chứa tin cuối của cuộc mà là tin
 	 * của mình thì hiện "Đã xem" dưới khối (lô 1B).
 	 *
-	 * Từ 25/12/2026 (mục 23, chỗ chốt 49) giờ nằm trong từng bong bóng (`ChatMessageItem`), dòng dưới khối chỉ còn trạng
-	 * thái: "Đang gửi…", lỗi gửi kèm Gửi lại, "Đã xem".
+	 * Từ 25/12/2026 (mục 23, chỗ chốt 49) giờ nằm trong bong bóng (`ChatMessageItem`), dòng dưới khối chỉ còn trạng thái:
+	 * "Đang gửi…", lỗi gửi kèm Gửi lại, "Đã xem". Cũng từ 25/12/2026 (mục 27, chỗ chốt 83) chỉ tin cuối của khối có giờ
+	 * (`showTime`), như Zalo: khối bị cắt khi người khác chen vào, khi hai tin cách nhau quá 5 phút, hay khi có vạch ngày,
+	 * vạch giờ, tin hệ thống chen giữa, nên mỗi đoạn có giờ riêng. Tin mới vào khối thì thành tin cuối, giờ chuyển sang tin đó.
 	 *
 	 * Cũng từ 25/12/2026 (chủ dự án yêu cầu sau khi thử): mỗi tin là một dòng trải hết chiều ngang khung tin, để rê vào khoảng
 	 * trống cạnh bong bóng cũng hiện nút nhanh của tin đó. Ảnh người gửi nằm ở dòng của tin CUỐI khối, mép trên ngang mép trên
@@ -84,6 +86,7 @@
 			:mine="mine"
 			:gutter="!mine"
 			:show-avatar="!mine && i === messages.length - 1"
+			:show-time="i === messages.length - 1"
 			:avatar-url="avatarUrl"
 			:sender-name="senderName"
 			:my-id="myId"
@@ -118,7 +121,7 @@
 				</button>
 			</template>
 		</div>
-		<!-- Dòng cuối khối chỉ còn trạng thái (mục 23, chỗ chốt 49): giờ đã nằm trong từng bong bóng. -->
+		<!-- Dòng cuối khối chỉ còn trạng thái (mục 23, chỗ chốt 49): giờ đã nằm trong bong bóng của tin cuối khối (chỗ chốt 83). -->
 		<div
 			v-else-if="last && (sending || seen)"
 			:class="['flex items-center gap-1.5 px-1', mine ? 'flex-row-reverse' : 'pl-11']"

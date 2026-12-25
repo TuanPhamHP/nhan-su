@@ -18,9 +18,19 @@
 		mine: boolean;
 		/** Tin đang gửi: ảnh mờ, có vòng quay. */
 		sending?: boolean;
+		/**
+		 * Giờ đầy đủ ("15:39 Hôm nay") của tin không hiện giờ (mục 27, chỗ chốt 83). `title` của ảnh, file che `title` của khối
+		 * tin, nên giờ được nối sau tên ảnh, file để rê chuột vào ảnh, file vẫn thấy giờ.
+		 */
+		timeTitle?: string | null;
 	}>();
 
 	const emit = defineEmits<{ open: [attachment: ChatAttachment] }>();
+
+	/** Chữ khi rê chuột: tên ảnh, file, kèm giờ khi tin không hiện giờ. */
+	function tip(text: string): string {
+		return props.timeTitle ? `${text} · ${props.timeTitle}` : text;
+	}
 
 	const images = computed(() => props.attachments.filter(a => a.kind === 'IMAGE'));
 	const files = computed(() => props.attachments.filter(a => a.kind === 'FILE'));
@@ -53,7 +63,7 @@
 				type="button"
 				class="relative block max-w-full overflow-hidden rounded-xl bg-gray-200 ring-1 ring-black/5 transition hover:brightness-95 dark:bg-gray-700"
 				:style="box(images[0])"
-				:title="images[0].fileName"
+				:title="tip(images[0].fileName)"
 				:aria-label="`Xem ảnh ${images[0].fileName}`"
 				:data-chat-image="images[0].id"
 				@click="emit('open', images[0])"
@@ -93,7 +103,7 @@
 					'relative block min-h-0 min-w-0 overflow-hidden bg-gray-200 transition hover:brightness-95 dark:bg-gray-700',
 					grid.layout === 'three' && i === 0 ? 'row-span-2' : '',
 				]"
-				:title="a.fileName"
+				:title="tip(a.fileName)"
 				:aria-label="grid.more > 0 && i === grid.shown - 1 ? `Xem thêm ${grid.more} ảnh` : `Xem ảnh ${a.fileName}`"
 				:data-chat-image="a.id"
 				@click="openCell(i)"
@@ -127,7 +137,7 @@
 			:key="a.id"
 			type="button"
 			class="flex w-64 max-w-full items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2 text-left shadow-sm transition hover:border-[var(--color-accent)] dark:border-gray-700 dark:bg-gray-800"
-			:title="`Tải ${a.fileName}`"
+			:title="tip(`Tải ${a.fileName}`)"
 			:data-chat-file="a.id"
 			@click="emit('open', a)"
 		>
