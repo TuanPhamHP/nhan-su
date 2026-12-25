@@ -1,6 +1,9 @@
 <script setup lang="ts">
 	import NotificationPanel from '~/components/notifications/NotificationPanel.vue';
+	import ChatQuickPanel from '~/components/modules/chat/ChatQuickPanel.vue';
+	import { isChatPath } from '~/composables/useChatDockPlace';
 	import { useChatStore } from '~/stores/chat';
+	import { CHAT_ICON_PATH } from '~/utils/chat.utils';
 	import { isManagementRole } from '~/utils/role';
 	import type { CompanyOption } from '~/types/auth.types';
 
@@ -17,12 +20,16 @@
 	 * Biểu tượng Nhắn tin cạnh chuông (UI-02): tin nhắn không vào chuông, nhân viên biết có tin qua số ở đây. Số lấy từ
 	 * `GET /v1/chat/unread-count`, rồi kênh `/chat` giữ cho đúng (tin mới cộng, đọc ở máy nào cũng đặt lại). Header có ở
 	 * mọi trang nên kênh mở ở đây.
+	 *
+	 * Từ 25/12/2026 (mục 22, chỗ chốt 34) bấm biểu tượng mở khung nhắn nhanh thay vì chuyển trang. Khung này và chuông,
+	 * menu người dùng, menu công ty loại trừ nhau: mở cái này thì cái kia đóng.
 	 */
 	const chatStore = useChatStore();
 	const { unreadTotal: chatUnread } = storeToRefs(chatStore);
 	const { start: startChatRealtime } = useChatRealtime();
-	const chatActive = computed(() => route.path === '/nhan-tin' || route.path.startsWith('/nhan-tin/'));
+	const chatActive = computed(() => isChatPath(route.path));
 	const chatBadge = computed(() => (chatUnread.value > 99 ? '99+' : String(chatUnread.value)));
+	const showChatPanel = ref(false);
 
 	function startChat(): void {
 		startChatRealtime();
@@ -50,6 +57,7 @@
 		if (showCompanyMenu.value) {
 			showUserMenu.value = false;
 			showNotifPanel.value = false;
+			showChatPanel.value = false;
 		}
 	}
 
@@ -90,11 +98,20 @@
 		showNotifPanel.value = !showNotifPanel.value;
 		if (showUserMenu.value) showUserMenu.value = false;
 		showCompanyMenu.value = false;
+		showChatPanel.value = false;
+	}
+
+	function toggleChatPanel() {
+		showChatPanel.value = !showChatPanel.value;
+		showNotifPanel.value = false;
+		showUserMenu.value = false;
+		showCompanyMenu.value = false;
 	}
 
 	function toggleUserMenu() {
 		showUserMenu.value = !showUserMenu.value;
 		showCompanyMenu.value = false;
+		showChatPanel.value = false;
 	}
 
 	async function handleLogout() {
@@ -111,6 +128,11 @@
 		if (!target.closest('[data-user-menu]')) showUserMenu.value = false;
 		if (!target.closest('[data-notif-panel]')) showNotifPanel.value = false;
 		if (!target.closest('[data-company-menu]')) showCompanyMenu.value = false;
+		// Khung nhắn nhanh đổi nội dung ngay khi bấm (nút "Thử lại" thành vòng xoay, biểu tượng dòng thành vòng xoay), nên lúc
+		// sự kiện tới `document` thì phần tử được bấm có thể đã rời DOM và `closest` không thấy khung. Đường đi của sự kiện
+		// chốt từ lúc bấm, không đổi theo DOM.
+		const insideChat = e.composedPath().some(el => el instanceof HTMLElement && el.hasAttribute('data-chat-quick'));
+		if (!insideChat) showChatPanel.value = false;
 	}
 
 	onMounted(() => {
@@ -284,32 +306,35 @@
 
 		<!-- Right: actions -->
 		<div class="flex items-center gap-2">
-			<!-- Nhắn tin: số chưa đọc của tin nhắn, tách khỏi chuông thông báo -->
-			<NuxtLink
-				to="/nhan-tin"
-				data-testid="chat-button"
-				:class="[
-					'relative p-2 rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/10',
-					chatActive ? 'opacity-100 bg-black/5 dark:bg-white/10' : 'opacity-80 hover:opacity-100',
-				]"
-				:title="chatUnread > 0 ? `Nhắn tin, ${chatUnread} tin chưa đọc` : 'Nhắn tin'"
-				:aria-label="chatUnread > 0 ? `Nhắn tin, ${chatUnread} tin chưa đọc` : 'Nhắn tin'"
-			>
-				<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-					<path
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z"
-					/>
-				</svg>
-				<span
-					v-if="chatUnread > 0"
-					class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-4 h-4 px-1 flex items-center justify-center leading-none"
-					data-testid="chat-badge"
+			<!-- Nhắn tin: số chưa đọc của tin nhắn, tách khỏi chuông thông báo; bấm mở khung nhắn nhanh -->
+			<div class="relative" data-chat-quick>
+				<button
+					type="button"
+					data-testid="chat-button"
+					:class="[
+						'relative p-2 rounded-lg transition-colors hover:bg-black/5 dark:hover:bg-white/10',
+						chatActive || showChatPanel ? 'opacity-100 bg-black/5 dark:bg-white/10' : 'opacity-80 hover:opacity-100',
+					]"
+					:title="chatUnread > 0 ? `Nhắn tin, ${chatUnread} tin chưa đọc` : 'Nhắn tin'"
+					:aria-label="chatUnread > 0 ? `Nhắn tin, ${chatUnread} tin chưa đọc` : 'Nhắn tin'"
+					aria-haspopup="dialog"
+					:aria-expanded="showChatPanel"
+					@click.stop="toggleChatPanel"
 				>
-					{{ chatBadge }}
-				</span>
-			</NuxtLink>
+					<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+						<path stroke-linecap="round" stroke-linejoin="round" :d="CHAT_ICON_PATH" />
+					</svg>
+					<span
+						v-if="chatUnread > 0"
+						class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-4 h-4 px-1 flex items-center justify-center leading-none"
+						data-testid="chat-badge"
+					>
+						{{ chatBadge }}
+					</span>
+				</button>
+
+				<ChatQuickPanel :open="showChatPanel" @close="showChatPanel = false" />
+			</div>
 
 			<!-- Notification bell -->
 			<div class="relative" data-notif-panel>

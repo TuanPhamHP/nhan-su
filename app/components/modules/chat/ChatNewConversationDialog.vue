@@ -4,13 +4,13 @@
 	import { useChatService } from '~/services';
 
 	/**
-	 * Hộp thoại mở cuộc mới (UI-03): "Trò chuyện riêng" chọn một đồng nghiệp, "Tạo nhóm" đặt tên và chọn thành viên.
+	 * Hộp thoại tạo nhóm (UI-03): đặt tên và chọn thành viên. Trò chuyện riêng không qua hộp thoại này nữa: từ 25/12/2026
+	 * màn Nhắn tin có mục "Đồng nghiệp", bấm một người là nhắn riêng (thiết kế `20-chat.md` mục 22, chỗ chốt 43).
 	 *
 	 * Luật số người của nhóm (3–500, tính cả mình) để máy chủ kiểm: chọn thiếu người thì máy chủ trả
 	 * `CHAT_GROUP_SIZE_INVALID` và câu lỗi hiện ngay dưới ô chọn người. Xong thì báo id cuộc cho nơi mở để chuyển tới.
 	 */
-	const props = defineProps<{
-		mode: 'direct' | 'group';
+	defineProps<{
 		/** Đồng nghiệp chọn được (danh bạ, đã bỏ chính mình). */
 		people: PickablePerson[];
 	}>();
@@ -25,20 +25,16 @@
 		memberIds: number[];
 	}
 
-	const isGroup = computed(() => props.mode === 'group');
-
 	const { handleSubmit, defineField, errors, isSubmitting, setFieldError } = useForm<FormValues>({
 		initialValues: { title: '', memberIds: [] },
 		validationSchema: {
 			title: (v: string) => {
-				if (!isGroup.value) return true;
 				const t = (v ?? '').trim();
 				if (!t) return 'Bạn đặt tên cho nhóm';
 				if (t.length > 100) return 'Tên nhóm tối đa 100 ký tự';
 				return true;
 			},
-			memberIds: (v: number[]) =>
-				(v?.length ?? 0) > 0 || (isGroup.value ? 'Bạn chọn người vào nhóm' : 'Bạn chọn người để nhắn tin'),
+			memberIds: (v: number[]) => (v?.length ?? 0) > 0 || 'Bạn chọn người vào nhóm',
 		},
 	});
 
@@ -55,17 +51,9 @@
 
 	const onSubmit = handleSubmit(async values => {
 		formError.value = null;
-		const service = useChatService();
 		try {
-			if (isGroup.value) {
-				const { id } = await service.createGroup({ title: values.title.trim(), memberIds: values.memberIds });
-				emit('created', id);
-			} else {
-				const employeeId = values.memberIds[0];
-				if (!employeeId) return;
-				const { id } = await service.openDirect(employeeId);
-				emit('created', id);
-			}
+			const { id } = await useChatService().createGroup({ title: values.title.trim(), memberIds: values.memberIds });
+			emit('created', id);
 		} catch (err) {
 			const code = (err as { data?: { error?: { code?: string } } } | null)?.data?.error?.code;
 			const message = err instanceof Error ? err.message : 'Chưa tạo được cuộc trò chuyện. Bạn thử lại sau.';
@@ -78,7 +66,7 @@
 		}
 	});
 
-	const dialogTitle = computed(() => (isGroup.value ? 'Tạo nhóm' : 'Trò chuyện riêng'));
+	const dialogTitle = 'Tạo nhóm';
 </script>
 
 <template>
@@ -110,7 +98,6 @@
 
 				<div class="flex-1 space-y-4 overflow-y-auto px-5 py-4">
 					<CommonAppInput
-						v-if="isGroup"
 						v-model="title"
 						v-bind="titleAttrs"
 						label="Tên nhóm"
@@ -121,21 +108,18 @@
 					<EmployeePicker
 						v-model="memberIds"
 						:people="people"
-						:single="!isGroup"
 						:max="499"
-						:label="isGroup ? 'Thành viên' : 'Nhắn cho'"
+						label="Thành viên"
 						placeholder="Gõ tên để tìm đồng nghiệp"
 						:error="errors.memberIds"
-						:hint="isGroup ? 'Nhóm cần ít nhất 3 người, tính cả bạn.' : null"
+						hint="Nhóm cần ít nhất 3 người, tính cả bạn."
 					/>
 					<p v-if="formError" class="text-sm text-rose-600 dark:text-rose-400">{{ formError }}</p>
 				</div>
 
 				<div class="flex flex-col-reverse gap-2 border-t border-gray-100 px-5 py-3 sm:flex-row sm:justify-end dark:border-gray-800">
 					<CommonAppButton variant="ghost" :disabled="isSubmitting" @click="emit('close')">Huỷ</CommonAppButton>
-					<CommonAppButton type="submit" :loading="isSubmitting">
-						{{ isGroup ? 'Tạo nhóm' : 'Nhắn tin' }}
-					</CommonAppButton>
+					<CommonAppButton type="submit" :loading="isSubmitting">Tạo nhóm</CommonAppButton>
 				</div>
 			</form>
 		</div>

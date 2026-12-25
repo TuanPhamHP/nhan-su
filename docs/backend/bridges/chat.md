@@ -1,12 +1,14 @@
 # Bridge: Nhắn tin nội bộ (module `CHAT`), lô 1A, 1B, 1C
 
 Cho web `nhan-su` (và mobile ở C-15, sau khi web test đủ đợt 1). Thiết kế: `docs/modules/20-chat.md`. Phiếu:
-`docs/templates/chat/nhan-tin-noi-bo.md`. Cập nhật 24/12/2026.
+`docs/templates/chat/nhan-tin-noi-bo.md`. Cập nhật 25/12/2026.
 
 - **Lô 1A:** trò chuyện riêng, tạo nhóm, gửi tin chữ, danh sách cuộc, đã đọc, số chưa đọc, kênh `/chat`, push web.
 - **Lô 1B (mục đánh dấu "lô 1B"):** ảnh, file, trả lời, nhắc tên, cảm xúc, sửa, thu hồi, tắt thông báo, ghim cuộc, ghim tin,
   tìm trong cuộc, quản lý nhóm, nhân viên nghỉ việc tự rời nhóm.
 - **Lô 1C (mục 2.11, 2.12):** giao việc trong chat, thẻ việc tự cập nhật, nút Nhắn tin ở hồ sơ, xoá tin của người đã nghỉ.
+- **Lối vào nhanh (25/12/2026, mục 1 và 2.2):** Nhắn tin thôi là một ô trên lưới phân hệ; web mở nó từ biểu tượng cạnh chuông,
+  mục ghim đầu thanh bên và cửa sổ chat nổi. Màn Nhắn tin hiện cả danh bạ công ty, bấm một người là nhắn riêng. Không thêm API.
 
 **Đổi so với bản lô 1A** (web lô 1A vẫn chạy, chỉ thêm trường):
 - Tin có thêm `clientMessageId`, `replyTo`, `attachments`, `reactions`.
@@ -18,9 +20,14 @@ Cho web `nhan-su` (và mobile ở C-15, sau khi web test đủ đợt 1). Thiế
 
 ## 1. Module và quyền
 
-- `CHAT` là **lõi luôn bật**: không bao giờ khoá, không có trạng thái chỉ xem. `GET /v1/me/entitlements` trả ô `msg` ("Nhắn
-  tin", nhóm `OPERATIONS`, `module: null`). Web cần thêm `msg` vào `APP_MODULES` trỏ `/nhan-tin` (thiếu thì ô bị bỏ qua không
-  báo lỗi), thêm `CHAT` vào `ModuleCode`.
+- `CHAT` là **lõi luôn bật**: không bao giờ khoá, không có trạng thái chỉ xem. Web thêm `CHAT` vào `ModuleCode`,
+  `MODULE_ROUTES.CHAT = ['/nhan-tin']`.
+- **Nhắn tin không phải phân hệ** (từ 25/12/2026, thiết kế mục 22). `GET /v1/me/entitlements` không trả ô nào cho Nhắn tin;
+  bản trước có ô `msg`, client cũ còn khai `msg` thì ô tự biến mất vì máy chủ không trả nữa. Nhắn tin luôn có ở mọi phân hệ:
+  - biểu tượng Nhắn tin cạnh chuông, kèm số chưa đọc (`GET /unread-count`); bấm vào mở khung nhắn nhanh gồm cuộc gần đây và
+    đồng nghiệp;
+  - mục ghim "Nhắn tin" ngay dưới "Tổng quan" ở đầu thanh bên, mở màn `/nhan-tin`;
+  - cửa sổ chat nổi ở góc dưới màn hình, nhắn được mà không rời trang đang làm.
 - Không cần permission để nhắn. Ai cũng nhắn riêng được cho đồng nghiệp đang làm và tạo được nhóm.
 - **Không ai đọc được cuộc mình không tham gia, kể cả ADMIN.** Người ngoài cuộc gọi bất kỳ API nào của cuộc đó (cả tin, file
   của cuộc đó) nhận **404 `CHAT_NOT_FOUND`** (không phải 403).
@@ -94,6 +101,10 @@ danh sách của ai. Web tự sắp lại khi nhận socket theo cùng thứ t�
 - **201** tạo mới, **200** đã có từ trước (`created: false`). Hai người mở cùng lúc vẫn ra một cuộc.
 - Dùng cho nút "Nhắn tin" (hồ sơ, danh bạ, chọn người): gọi xong mở `/nhan-tin/{id}`. Cuộc mới chưa có tin nên chưa có ở
   danh sách; web tự thêm dòng tạm cho tới khi gửi tin đầu.
+- Danh bạ trong màn Nhắn tin và khung nhắn nhanh (25/12/2026): lấy từ `GET /v1/employees?status=ACTIVE&pagination=false`, mở
+  cho mọi người đã đăng nhập, ảnh đã ký, có `department`, `position`. Bỏ chính mình. Bấm một người là gọi route này rồi mở cuộc.
+  Gọi khi chưa định nhắn cũng không sao: **người kia không thấy gì** cho tới khi có tin đầu, vì cuộc riêng chưa có tin không
+  nằm trong danh sách của cả hai bên.
 - Lỗi: 400 `CHAT_SELF_DIRECT`; 404 `EMPLOYEE_NOT_FOUND`; 409 `CHAT_RECIPIENT_INACTIVE` (người đó đã nghỉ và **chưa** có cuộc
   nào; đã có cuộc thì vẫn mở lại được để đọc).
 

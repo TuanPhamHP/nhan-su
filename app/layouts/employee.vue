@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ChatDock from '~/components/modules/chat/ChatDock.vue';
+
 const { load: loadDirectory } = useDirectoryStore();
 const { isOpen, close, open } = useSidebar();
 const uiStore = useUiStore();
@@ -39,6 +41,8 @@ onMounted(() => {
 			</main>
 		</div>
 
+		<!-- Cửa sổ chat nổi đứng trước nút Trợ lý và tab Hướng dẫn: cùng lớp `z-30`, menu của hai nút đó nằm trên cửa sổ. -->
+		<ClientOnly><ChatDock /></ClientOnly>
 		<LayoutAppAgentFab />
 		<ClientOnly><LayoutAppGuideFab /></ClientOnly>
 

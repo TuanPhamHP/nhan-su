@@ -10,7 +10,7 @@
 		</div>
 		<p class="text-sm font-medium text-gray-700 dark:text-gray-200">Chọn một cuộc trò chuyện để bắt đầu</p>
 		<p class="max-w-xs text-xs text-gray-500 dark:text-gray-400">
-			Bạn nhắn riêng cho đồng nghiệp hoặc tạo nhóm bằng hai nút ở đầu danh sách.
+			Bấm vào một đồng nghiệp ở cột bên trái để nhắn riêng, hoặc tạo nhóm bằng nút ở đầu danh sách.
 		</p>
 	</div>
 </template>

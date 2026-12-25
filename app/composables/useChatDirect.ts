@@ -3,26 +3,38 @@ import type { ChatConversationItem } from '~/types/chat.types';
 
 /**
  * Nút "Nhắn tin" ở danh bạ, hồ sơ nhân viên, người làm trong chi tiết việc (F-25, `docs/backend/bridges/chat.md` mục 2.2,
- * 2.11): mở (hoặc tạo) trò chuyện riêng rồi chuyển tới `/nhan-tin/{id}`. Lỗi của máy chủ (người đã nghỉ và chưa có cuộc
- * nào, `CHAT_RECIPIENT_INACTIVE`) hiện bằng toast với câu của máy chủ.
+ * 2.11), và mục "Đồng nghiệp" ở màn Nhắn tin, khung nhắn nhanh (mục 22): mở (hoặc tạo) trò chuyện riêng rồi mở cuộc. Lỗi
+ * của máy chủ (người đã nghỉ và chưa có cuộc nào `CHAT_RECIPIENT_INACTIVE`, nhắn cho chính mình `CHAT_SELF_DIRECT`) hiện
+ * bằng toast với câu của máy chủ, và không mở gì.
  */
 export function useChatDirect() {
 	const router = useRouter();
 	const toast = useToast();
-	/** Id người đang mở cuộc, để nút đó hiện đang chờ và không bấm hai lần. */
+	/** Id người đang mở cuộc, để dòng đó hiện vòng xoay và bấm người khác trong lúc chờ bị bỏ qua. */
 	const opening = ref<number | null>(null);
 
-	async function openDirectChat(employeeId: number): Promise<void> {
-		if (opening.value !== null) return;
+	/**
+	 * Mở trò chuyện riêng với `employeeId` rồi gọi `then` với id cuộc (chuyển trang, hay mở cửa sổ chat nổi). Đang mở một
+	 * người thì lần bấm khác bị bỏ qua. Trả `false` khi bị bỏ qua hoặc lỗi.
+	 */
+	async function openDirect(employeeId: number, then: (conversationId: number) => unknown): Promise<boolean> {
+		if (opening.value !== null) return false;
 		opening.value = employeeId;
 		try {
 			const { id } = await useChatService().openDirect(employeeId);
-			await router.push(`/nhan-tin/${id}`);
+			await then(id);
+			return true;
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : 'Chưa mở được cuộc trò chuyện. Bạn thử lại sau.');
+			return false;
 		} finally {
 			opening.value = null;
 		}
+	}
+
+	/** Mở trò chuyện riêng rồi chuyển tới `/nhan-tin/{id}`. */
+	async function openDirectChat(employeeId: number): Promise<void> {
+		await openDirect(employeeId, id => router.push(`/nhan-tin/${id}`));
 	}
 
 	/**
@@ -38,5 +50,5 @@ export function useChatDirect() {
 		}
 	}
 
-	return { opening, openDirectChat, hasDirectWith };
+	return { opening, openDirect, openDirectChat, hasDirectWith };
 }

@@ -114,6 +114,12 @@ export const useChatStore = defineStore('chat', () => {
 	let listRequest = 0;
 	/** Lượt mở cuộc mới nhất, cùng lý do. */
 	let openRequest = 0;
+	/**
+	 * Khung đang giữ cuộc đang mở: mã riêng mà khung (trang Nhắn tin hay cửa sổ chat nổi) truyền vào `openConversation`.
+	 * Khung gỡ ra gọi `closeConversation` có thể chạy SAU khi khung khác đã mở cùng cuộc đó (cửa sổ đang mở cuộc X mà người
+	 * dùng vào `/nhan-tin/X`), nên chỉ khung đang giữ mới đóng được cuộc.
+	 */
+	let activeOwner: symbol | null = null;
 	/** Số phiên: tăng mỗi lần `reset()`. Request bắt đầu ở phiên cũ trả về thì bỏ kết quả. */
 	let session = 0;
 	/** Ảnh xem trước tại máy của tin đã gửi, thu hồi khi rời cuộc hay `reset()`. */
@@ -289,9 +295,11 @@ export const useChatStore = defineStore('chat', () => {
 		revokeBlobs();
 	}
 
-	async function openConversation(id: number): Promise<void> {
+	/** Mở cuộc `id` cho khung `owner` (mã riêng của khung, xem `activeOwner`). */
+	async function openConversation(id: number, owner: symbol | null = null): Promise<void> {
 		const request = ++openRequest;
 		activeId.value = id;
+		activeOwner = owner;
 		removedNotice.value = null;
 		clearActiveState();
 		loadingMessages.value = true;
@@ -318,11 +326,15 @@ export const useChatStore = defineStore('chat', () => {
 		}
 	}
 
-	/** Rời cuộc `id`. Cuộc đang mở đã là cuộc khác (vừa chuyển sang) thì không làm gì. */
-	function closeConversation(id: number): void {
-		if (activeId.value !== id) return;
+	/**
+	 * Khung `owner` rời cuộc `id`. Không làm gì khi cuộc đang mở đã là cuộc khác (vừa chuyển sang), hoặc khi một khung khác
+	 * đã mở lại chính cuộc này: tin đến vẫn được đánh dấu đã đọc ở khung đang hiện.
+	 */
+	function closeConversation(id: number, owner: symbol | null = null): void {
+		if (activeId.value !== id || activeOwner !== owner) return;
 		openRequest += 1;
 		activeId.value = null;
+		activeOwner = null;
 		clearActiveState();
 		loadingMessages.value = false;
 		// Dòng tạm chưa có tin thì bỏ khi rời cuộc, như máy chủ không hiện trò chuyện riêng chưa có tin.
@@ -925,6 +937,7 @@ export const useChatStore = defineStore('chat', () => {
 		search.value = '';
 		unreadTotal.value = 0;
 		activeId.value = null;
+		activeOwner = null;
 		clearActiveState();
 		removedNotice.value = null;
 		loadingMessages.value = false;

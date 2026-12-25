@@ -1,6 +1,7 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getMessaging, getToken, onMessage } from 'firebase/messaging';
 import { useAuthStore } from '~/stores/auth';
+import { useChatStore } from '~/stores/chat';
 import { useNotificationStore } from '~/stores/notification';
 import { useGeneralRequestStore } from '~/stores/generalRequest';
 import type { FcmDataPayload } from '~/types/notification.types';
@@ -34,11 +35,14 @@ export default defineNuxtPlugin(() => {
 	/**
 	 * Push Nhắn tin khi tab đang mở (`docs/backend/bridges/chat.md` mục 4). Không có dòng thông báo nên không đụng số
 	 * chuông, không gọi `PATCH /notifications/:id/read`. Số trên biểu tượng Nhắn tin và danh sách cuộc đã do kênh `/chat`
-	 * cập nhật, nên đang ở màn Nhắn tin (đúng cuộc đó hay cuộc khác) thì không toast; ở trang khác thì báo một dòng.
+	 * cập nhật, nên đang ở màn Nhắn tin (đúng cuộc đó hay cuộc khác) thì không toast; ở trang khác thì báo một dòng, trừ khi
+	 * cuộc đó đang mở ở cửa sổ chat nổi.
 	 */
 	function onChatPush(data: Partial<FcmDataPayload>, fallbackTitle?: string, fallbackBody?: string): void {
 		const path = router.currentRoute.value.path;
 		if (path === '/nhan-tin' || path.startsWith('/nhan-tin/')) return;
+		const openId = useChatStore().activeId;
+		if (openId !== null && String(openId) === data.refId) return;
 		const title = data.title ?? fallbackTitle ?? 'Tin nhắn mới';
 		const body = data.body ?? fallbackBody ?? '';
 		toast.info(`${title}${body ? ': ' + body : ''}`);

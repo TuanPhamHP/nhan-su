@@ -602,25 +602,8 @@ export const APP_MODULES: AppScreensDef[] = [
 			},
 		],
 	},
-	{
-		/**
-		 * MSG — Nhắn tin (module `CHAT`, lõi luôn bật, `docs/backend/bridges/chat.md`). Mọi người nhắn riêng cho đồng
-		 * nghiệp và tạo nhóm, nên mục là `personal`. Tin nhắn không vào chuông thông báo: số chưa đọc nằm trên biểu tượng
-		 * Nhắn tin cạnh chuông ở thanh trên cùng.
-		 */
-		code: 'msg',
-		home: '/nhan-tin',
-		routes: ['/nhan-tin'],
-		items: [
-			{
-				label: 'Nhắn tin',
-				route: '/nhan-tin',
-				icon: 'M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z',
-				module: 'CHAT',
-				scope: 'personal',
-			},
-		],
-	},
+	// Nhắn tin (module `CHAT`) không phải phân hệ từ 25/12/2026 (bridge chat mục 1, thiết kế `20-chat.md` mục 22): vào từ
+	// biểu tượng cạnh chuông, mục ghim "Nhắn tin" của thanh bên (`AppSidebar.vue`) và cửa sổ chat nổi, nên không có ô ở đây.
 	{
 		/** ENG — Truyền thông & Gắn kết nội bộ. Mới có bảng tin; khảo sát, vinh danh, góp ý chưa làm. */
 		code: 'eng',

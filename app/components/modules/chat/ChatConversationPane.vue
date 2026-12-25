@@ -38,10 +38,19 @@
 	 *
 	 * Lô 1C: nút Giao việc ở ô soạn và mục "Giao việc từ tin này" trong menu tin (chỉ khi công ty có module Công việc), thẻ
 	 * việc trong khung (`ChatTaskCard`, tự đổi theo `message.updated`).
+	 *
+	 * Chế độ gọn `compact` (mục 22, chỗ chốt 40) cho cửa sổ chat nổi: không có nút quay lại, nút tìm tin, khung thông tin;
+	 * đầu khung có ba nút của cửa sổ (thu nhỏ, mở rộng, đóng). Bị mời ra hay rời nhóm từ máy khác thì báo rồi `close` thay
+	 * cho chuyển về `/nhan-tin`. Các hộp thoại giao việc, xem ảnh, xác nhận vẫn teleport ra `body` như cũ.
+	 *
+	 * Mỗi khung mở và đóng cuộc bằng mã riêng của mình (`owner`): khung gỡ ra không đóng cuộc mà khung khác vừa mở lại.
 	 */
-	const props = defineProps<{ conversationId: number }>();
+	const props = withDefaults(defineProps<{ conversationId: number; compact?: boolean }>(), { compact: false });
 
-	const emit = defineEmits<{ back: [] }>();
+	const emit = defineEmits<{ back: []; minimize: []; expand: []; close: [] }>();
+
+	/** Mã riêng của khung này cho `openConversation` / `closeConversation`. */
+	const owner = Symbol('chat-pane');
 
 	const store = useChatStore();
 	const {
@@ -182,7 +191,7 @@
 		menu.value = null;
 		forceScroll.value = true;
 		try {
-			await store.openConversation(id);
+			await store.openConversation(id, owner);
 			if (id !== props.conversationId) return;
 			await nextTick();
 			scrollToBottom(false);
@@ -206,12 +215,13 @@
 		() => void nextTick(readIfSeen),
 	);
 
-	// Bị mời ra (hay rời từ máy khác) trong lúc đang mở: đóng khung, báo, về danh sách.
+	// Bị mời ra (hay rời từ máy khác) trong lúc đang mở: đóng khung, báo, về danh sách (cửa sổ chat nổi thì đóng cửa sổ).
 	watch(removedNotice, id => {
 		if (id == null || id !== props.conversationId) return;
 		toast.info('Bạn không còn ở nhóm này.');
 		infoOpen.value = false;
-		void router.push('/nhan-tin');
+		if (props.compact) emit('close');
+		else void router.push('/nhan-tin');
 	});
 
 	async function onScrollMessages(): Promise<void> {
@@ -264,7 +274,7 @@
 		window.removeEventListener('focus', onVisibility);
 		if (highlightTimer) clearTimeout(highlightTimer);
 		if (jumpTimer) clearTimeout(jumpTimer);
-		store.closeConversation(props.conversationId);
+		store.closeConversation(props.conversationId, owner);
 	});
 
 	// ─── Gửi, sửa, gửi lại ──────────────────────────────────────────────────
@@ -498,7 +508,8 @@
 
 	function onLeft(): void {
 		infoOpen.value = false;
-		void router.push('/nhan-tin');
+		if (props.compact) emit('close');
+		else void router.push('/nhan-tin');
 	}
 
 	watch(
@@ -528,9 +539,13 @@
 			@drop.prevent="onDrop"
 		>
 			<header
-				class="flex items-center gap-3 border-b border-gray-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-800"
+				:class="[
+					'flex items-center border-b border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800',
+					compact ? 'gap-2 py-2 pr-1.5 pl-3' : 'gap-3 px-3 py-2.5',
+				]"
 			>
 				<button
+					v-if="!compact"
 					type="button"
 					class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 md:hidden dark:text-gray-400 dark:hover:bg-gray-700"
 					aria-label="Quay lại danh sách"
@@ -539,6 +554,7 @@
 				>
 					<Icon name="heroicons:arrow-left" class="h-5 w-5" />
 				</button>
+				<div v-if="compact && !(activeConversation || activeDetail)" class="min-w-0 flex-1" />
 				<template v-if="activeConversation || activeDetail">
 					<div
 						v-if="isGroup && !headerAvatar"
@@ -551,31 +567,66 @@
 						<h2 class="truncate text-sm font-semibold text-gray-900 dark:text-gray-50" data-chat-pane-title>{{ title }}</h2>
 						<p class="truncate text-[11px] text-gray-500 dark:text-gray-400">{{ subtitle }}</p>
 					</div>
-					<button
-						type="button"
-						class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
-						title="Tìm tin nhắn"
-						aria-label="Tìm tin nhắn trong cuộc"
-						data-chat-open-search
-						@click="openInfo(true)"
-					>
-						<Icon name="heroicons:magnifying-glass" class="h-5 w-5" />
-					</button>
-					<button
-						type="button"
-						:class="[
-							'rounded-lg p-1.5 transition hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-gray-700',
-							infoOpen ? 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400',
-						]"
-						title="Thông tin cuộc trò chuyện"
-						aria-label="Thông tin cuộc trò chuyện"
-						:aria-expanded="infoOpen"
-						data-chat-open-info
-						@click="infoOpen ? (infoOpen = false) : openInfo(false)"
-					>
-						<Icon name="heroicons:information-circle" class="h-5 w-5" />
-					</button>
+					<template v-if="!compact">
+						<button
+							type="button"
+							class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
+							title="Tìm tin nhắn"
+							aria-label="Tìm tin nhắn trong cuộc"
+							data-chat-open-search
+							@click="openInfo(true)"
+						>
+							<Icon name="heroicons:magnifying-glass" class="h-5 w-5" />
+						</button>
+						<button
+							type="button"
+							:class="[
+								'rounded-lg p-1.5 transition hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-gray-700',
+								infoOpen ? 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400',
+							]"
+							title="Thông tin cuộc trò chuyện"
+							aria-label="Thông tin cuộc trò chuyện"
+							:aria-expanded="infoOpen"
+							data-chat-open-info
+							@click="infoOpen ? (infoOpen = false) : openInfo(false)"
+						>
+							<Icon name="heroicons:information-circle" class="h-5 w-5" />
+						</button>
+					</template>
 				</template>
+				<!-- Ba nút của cửa sổ chat nổi. -->
+				<div v-if="compact" class="flex shrink-0 items-center">
+					<button
+						type="button"
+						class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100"
+						title="Thu nhỏ"
+						aria-label="Thu nhỏ"
+						data-chat-dock-minimize
+						@click="emit('minimize')"
+					>
+						<Icon name="heroicons:minus" class="h-5 w-5" />
+					</button>
+					<button
+						type="button"
+						class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100"
+						title="Mở rộng"
+						aria-label="Mở rộng"
+						data-chat-dock-expand
+						@click="emit('expand')"
+					>
+						<Icon name="heroicons:arrows-pointing-out" class="h-5 w-5" />
+					</button>
+					<button
+						type="button"
+						class="rounded-lg p-1.5 text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100"
+						title="Đóng"
+						aria-label="Đóng"
+						data-chat-dock-close
+						@click="emit('close')"
+					>
+						<Icon name="heroicons:x-mark" class="h-5 w-5" />
+					</button>
+				</div>
 			</header>
 
 			<!-- Tin ghim mới nhất; bấm mở danh sách. -->
@@ -755,7 +806,7 @@
 
 		<!-- Khung thông tin: cột phải ở màn rộng, phủ cả khung cuộc ở màn hẹp. -->
 		<ChatInfoPanel
-			v-if="infoOpen"
+			v-if="infoOpen && !compact"
 			class="absolute inset-0 z-30 lg:static lg:z-auto lg:w-80 lg:shrink-0 lg:border-l"
 			:conversation="activeConversation"
 			:detail="activeDetail"
