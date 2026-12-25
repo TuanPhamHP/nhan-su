@@ -7,8 +7,17 @@
 	 * Thẻ việc trong khung chat (lô 1C, bridge mục 2.11): số hiệu, tên, người làm, hạn (quá hạn tô đỏ), trạng thái tô màu theo
 	 * nhóm như module Công việc. Bấm thì mở `/cong-viec/{code}`; quyền xem do trang đó tự kiểm. Việc đã bị xoá thì thẻ mờ, ghi
 	 * "Việc đã bị xoá", không bấm được. Thẻ đổi ngay khi store nhận `message.updated` (việc đổi ở module Công việc).
+	 *
+	 * Giờ gửi thẻ "HH:mm" nằm ở chân thẻ (mục 23, chỗ chốt 49).
 	 */
-	const props = defineProps<{ card: ChatTaskCard; mine: boolean }>();
+	const props = defineProps<{
+		card: ChatTaskCard;
+		mine: boolean;
+		/** Giờ gửi thẻ, "HH:mm". */
+		time?: string;
+		/** Mốc ISO của tin, cho thuộc tính `datetime`. */
+		at?: string;
+	}>();
 
 	const today = vnToday();
 	const statusLabel = computed(() => taskCardStatusLabel(props.card));
@@ -31,7 +40,10 @@
 			<span class="tabular-nums">{{ card.code }}</span>
 		</span>
 		<span class="line-clamp-2 break-words text-sm line-through">{{ card.title }}</span>
-		<span class="text-xs italic">Việc đã bị xoá</span>
+		<span class="flex items-center gap-2 text-xs">
+			<span class="italic">Việc đã bị xoá</span>
+			<time v-if="time" :datetime="at" class="ml-auto text-[10px] tabular-nums" data-chat-time>{{ time }}</time>
+		</span>
 	</div>
 	<NuxtLink
 		v-else
@@ -71,6 +83,13 @@
 				<span class="sr-only">Hạn:</span>
 				{{ dueText }}
 			</span>
+			<time
+				v-if="time"
+				:datetime="at"
+				class="ml-auto text-[10px] font-normal text-gray-400 tabular-nums dark:text-gray-500"
+				data-chat-time
+				>{{ time }}</time
+			>
 		</span>
 	</NuxtLink>
 </template>

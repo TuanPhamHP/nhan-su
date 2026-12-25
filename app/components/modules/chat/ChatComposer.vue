@@ -9,6 +9,10 @@
 	 * Màn Nhắn tin lô 1B dùng thêm: slot `header` (thanh trả lời, sửa tin, file đính kèm phía trên ô), slot `leading` (nút
 	 * đính kèm), sự kiện `keydown` (chạy trước Enter: ô gợi ý nhắc tên `preventDefault` để Enter chọn người thay vì gửi),
 	 * `paste`, `caret` (vị trí con trỏ). Khung Trợ lý không dùng chúng nên giữ nguyên giao diện.
+	 *
+	 * `flat` (màn Nhắn tin, chủ dự án yêu cầu 25/12/2026, như Zalo): ô nhập là một dải phẳng sát hai mép khung, không bo góc,
+	 * có đường kẻ mảnh phía trên ngăn với phần `header` (thanh công cụ, khung xem trước link); nút gửi vẫn ở bên phải dải.
+	 * `header` tự lo lề của mình. Khung Trợ lý không bật nên giữ ô bo tròn như cũ.
 	 */
 	const props = withDefaults(
 		defineProps<{
@@ -20,8 +24,9 @@
 			/** Giới hạn ký tự của ô (tin nhắn 4000). */
 			maxlength?: number;
 			disabled?: boolean;
+			flat?: boolean;
 		}>(),
-		{ placeholder: '', sendTitle: 'Gửi', maxlength: undefined, disabled: false },
+		{ placeholder: '', sendTitle: 'Gửi', maxlength: undefined, disabled: false, flat: false },
 	);
 
 	const emit = defineEmits<{
@@ -93,10 +98,15 @@
 </script>
 
 <template>
-	<div class="border-t border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
+	<div :class="['border-t border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800', flat ? '' : 'p-3']" data-chat-composer>
 		<slot name="header" />
 		<div
-			class="flex items-end gap-2 rounded-2xl border border-gray-300 bg-gray-50 p-2 pl-3 transition focus-within:border-[var(--color-accent)] focus-within:bg-white focus-within:shadow-sm dark:border-gray-600 dark:bg-gray-900 dark:focus-within:bg-gray-900"
+			:class="
+				flat
+					? 'flex items-end gap-2 border-t border-gray-200 px-3 py-2 dark:border-gray-700'
+					: 'flex items-end gap-2 rounded-2xl border border-gray-300 bg-gray-50 p-2 pl-3 transition focus-within:border-[var(--color-accent)] focus-within:bg-white focus-within:shadow-sm dark:border-gray-600 dark:bg-gray-900 dark:focus-within:bg-gray-900'
+			"
+			data-chat-input-row
 		>
 			<slot name="leading" />
 			<!--

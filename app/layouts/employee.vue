@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import ChatDock from '~/components/modules/chat/ChatDock.vue';
+
 const { load: loadDirectory } = useDirectoryStore();
 const { isOpen, close, open } = useSidebar();
 const uiStore = useUiStore();
+const route = useRoute();
+/** Trang khai `definePageMeta({ fullBleed: true })` (màn Nhắn tin) chiếm trọn vùng chính: không lề, trang tự lo cuộn. */
+const fullBleed = computed(() => !!route.meta.fullBleed);
 
 onMounted(() => {
 	loadDirectory();
@@ -34,11 +39,13 @@ onMounted(() => {
 			<LayoutAppHeader />
 
 			<!-- Điện thoại chừa lề dưới bằng chỗ của nút Hướng dẫn và nút trợ lý, cuộn hết là không còn chữ bị che. -->
-			<main class="flex-1 overflow-y-auto p-4 pb-52 sm:pb-4 lg:p-6">
+			<main :class="fullBleed ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex-1 overflow-y-auto p-4 pb-52 sm:pb-4 lg:p-6'">
 				<slot />
 			</main>
 		</div>
 
+		<!-- Cửa sổ chat nổi đứng trước nút Trợ lý và tab Hướng dẫn: cùng lớp `z-30`, menu của hai nút đó nằm trên cửa sổ. -->
+		<ClientOnly><ChatDock /></ClientOnly>
 		<LayoutAppAgentFab />
 		<ClientOnly><LayoutAppGuideFab /></ClientOnly>
 

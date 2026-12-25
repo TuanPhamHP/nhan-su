@@ -11,6 +11,7 @@ import type {
 	ChatEraseCounts,
 	ChatGalleryItem,
 	ChatGalleryPage,
+	ChatLinkPreview,
 	ChatMentionCandidate,
 	ChatMessage,
 	ChatMessagesQuery,
@@ -118,6 +119,15 @@ export const useChatService = () => {
 				body,
 			});
 			return res.data;
+		},
+
+		/**
+		 * Xem trước link cho ô soạn (bridge mục 2.13): `null` khi trang không đọc được. Quá 30 lần một phút thì 429
+		 * `CHAT_LINK_PREVIEW_RATE_LIMIT`; nơi gọi bỏ khung, không báo lỗi.
+		 */
+		async linkPreview(url: string): Promise<ChatLinkPreview | null> {
+			const res = await authFetch<ApiResponse<ChatLinkPreview | null>>('/v1/chat/link-preview', { params: { url } });
+			return res.data ?? null;
 		},
 
 		/** Đã đọc tới `seq`, chỉ tăng. Nơi gọi giới hạn tối đa một lần mỗi 2 giây. */

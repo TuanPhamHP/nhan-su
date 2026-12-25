@@ -1,4 +1,6 @@
-import { formatVnWeekdayDate, vnCalendarDaysBetween } from '~/utils/date';
+import { mentionSegments } from '~/utils/chat-mention.utils';
+import { formatVnDate, vnCalendarDaysBetween } from '~/utils/date';
+import { splitBareUrls } from '~/utils/task-linkify';
 import type {
 	ChatAttachment,
 	ChatConversationDetail,
@@ -19,8 +21,13 @@ import type {
 
 /** Một tin tối đa 4000 ký tự sau khi cắt khoảng trắng hai đầu (bridge mục 2.5). */
 export const CHAT_BODY_MAX = 4000;
-/** Hai tin liền nhau của cùng một người cách nhau quá chừng này thì tách nhóm, hiện lại tên và giờ. */
+/** `d` của biểu tượng Nhắn tin (heroicons outline chat-bubble-oval-left-ellipsis): ở thanh trên cùng và mục ghim thanh bên. */
+export const CHAT_ICON_PATH =
+	'M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z';
+/** Hai tin liền nhau của cùng một người cách nhau quá chừng này thì tách nhóm, hiện lại tên và ảnh. */
 const GROUP_GAP_MS = 5 * 60 * 1000;
+/** Hai tin liền nhau trong cùng ngày cách nhau từ chừng này thì chèn vạch giờ (thiết kế mục 23, chỗ chốt 48). */
+export const CHAT_TIME_GAP_MS = 60 * 60 * 1000;
 
 /** Tên gọi: chữ cuối của họ tên ("Nguyễn Hữu Bình" → "Bình"), như push "Lan: …" của máy chủ. */
 export function chatShortName(fullName: string | null | undefined): string {
@@ -97,6 +104,20 @@ export function replyQuote(r: NonNullable<ChatMessage['replyTo']>): { name: stri
 	return { name: r.senderName ?? '', text: stripMentionTokens(r.preview ?? '') };
 }
 
+/**
+ * Link `http(s)` đầu tiên trong chữ của một tin (xem trước link, bridge mục 2.13). Đi đúng đường của `ChatMessageText`: bỏ
+ * qua token nhắc tên `@[Tên](id)`, rồi nhận link bằng `splitBareUrls`, nên ô soạn và tin hiện ra nhận cùng một link (dấu câu
+ * cuối không thuộc link). Không có link thì `null`.
+ */
+export function firstChatLink(text: string): string | null {
+	for (const seg of mentionSegments(text)) {
+		if (seg.type === 'mention') continue;
+		const hit = splitBareUrls(seg.text).find(p => p.href);
+		if (hit?.href) return hit.href;
+	}
+	return null;
+}
+
 /** Ô soạn có gửi được không: 1–4000 ký tự sau khi cắt hai đầu. */
 export function canSendBody(text: string): boolean {
 	const n = text.trim().length;
@@ -129,6 +150,7 @@ const VN_DAY_MONTH_YEAR = new Intl.DateTimeFormat('en-GB', {
 	year: '2-digit',
 });
 const VN_WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'short' });
+const VN_YEAR = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric' });
 const WEEKDAY_VI: Record<string, string> = { Mon: 'T2', Tue: 'T3', Wed: 'T4', Thu: 'T5', Fri: 'T6', Sat: 'T7', Sun: 'CN' };
 
 /** "08:05" theo giờ Việt Nam, dù máy đặt múi giờ nào. */
@@ -149,13 +171,21 @@ export function formatChatListTime(at: string, now: Date = new Date()): string {
 	return (sameYear ? VN_DAY_MONTH : VN_DAY_MONTH_YEAR).format(new Date(at));
 }
 
-/** Vạch ngày giữa khung cuộc: "Hôm nay", "Hôm qua", "Thứ hai, 21/12/2026". */
+/**
+ * Vạch ngày giữa khung cuộc, như Zalo (thiết kế mục 23, chỗ chốt 48): "Hôm nay", "Hôm qua", còn lại "T2 21/12/2026" (Chủ
+ * nhật là "CN"). Tính theo lịch Việt Nam.
+ */
 export function formatChatDayLabel(at: string, now: Date = new Date()): string {
 	const days = vnCalendarDaysBetween(at, now);
 	if (days <= 0) return 'Hôm nay';
 	if (days === 1) return 'Hôm qua';
-	const text = formatVnWeekdayDate(at);
-	return text.charAt(0).toUpperCase() + text.slice(1);
+	const weekday = WEEKDAY_VI[VN_WEEKDAY.format(new Date(at))] ?? '';
+	return `${weekday} ${formatVnDate(at)}`.trim();
+}
+
+/** Vạch giờ khi hai tin cách nhau lâu: "15:35 Hôm qua", "10:05 Hôm nay", "15:35 T4 23/12/2026". */
+export function formatChatTimeMark(at: string, now: Date = new Date()): string {
+	return `${formatChatClock(at)} ${formatChatDayLabel(at, now)}`;
 }
 
 // ─── Tin trong một cuộc ─────────────────────────────────────────────────────
@@ -252,9 +282,10 @@ export function hasLocalCopy(list: ChatMessageView[], clientMessageId: string | 
 	return !!clientMessageId && list.some(m => isLocal(m) && m.clientMessageId === clientMessageId);
 }
 
-/** Một khối để vẽ khung cuộc: vạch ngày, tin hệ thống ở giữa, hay nhóm bong bóng liền nhau của một người. */
+/** Một khối để vẽ khung cuộc: vạch ngày, vạch giờ, tin hệ thống ở giữa, hay nhóm bong bóng liền nhau của một người. */
 export type ChatRenderItem =
-	| { type: 'day'; key: string; label: string }
+	| { type: 'day'; key: string; label: string; today: boolean }
+	| { type: 'time'; key: string; label: string }
 	| { type: 'system'; key: string; message: ChatMessageView }
 	| {
 			type: 'group';
@@ -272,17 +303,27 @@ function messageKey(m: ChatMessageView): string {
 /**
  * Ghép tin theo người gửi như Zalo: tin liền nhau của cùng một người trong cùng ngày, cách nhau không quá 5 phút, chung
  * một khối (một ảnh, một tên); sang ngày mới thì chèn vạch ngày; tin hệ thống đứng riêng ở giữa.
+ *
+ * Từ 25/12/2026 (mục 23, chỗ chốt 48): trong cùng ngày, hai tin liền nhau (kể cả tin hệ thống) cách nhau từ 60 phút thì
+ * chèn vạch giờ "15:35 Hôm qua" trước tin sau và tách khối. Đầu ngày đã có vạch ngày nên không chèn thêm vạch giờ.
  */
 export function groupMessages(messages: ChatMessageView[], myId: number | null, now: Date = new Date()): ChatRenderItem[] {
 	const items: ChatRenderItem[] = [];
 	let lastDay = '';
 	let current: Extract<ChatRenderItem, { type: 'group' }> | null = null;
+	/** Giờ của tin liền trước (mọi loại tin). */
 	let lastAt = 0;
 	for (const m of messages) {
+		const at = new Date(m.createdAt).getTime();
+		const gap = at - lastAt;
+		lastAt = at;
 		const day = formatChatDayLabel(m.createdAt, now);
 		if (day !== lastDay) {
-			items.push({ type: 'day', key: `d-${messageKey(m)}`, label: day });
+			items.push({ type: 'day', key: `d-${messageKey(m)}`, label: day, today: vnCalendarDaysBetween(m.createdAt, now) <= 0 });
 			lastDay = day;
+			current = null;
+		} else if (gap >= CHAT_TIME_GAP_MS) {
+			items.push({ type: 'time', key: `t-${messageKey(m)}`, label: formatChatTimeMark(m.createdAt, now) });
 			current = null;
 		}
 		if (m.kind === 'SYSTEM' || !m.sender) {
@@ -290,8 +331,7 @@ export function groupMessages(messages: ChatMessageView[], myId: number | null, 
 			current = null;
 			continue;
 		}
-		const at = new Date(m.createdAt).getTime();
-		if (current && current.senderId === m.sender.id && at - lastAt <= GROUP_GAP_MS) {
+		if (current && current.senderId === m.sender.id && gap <= GROUP_GAP_MS) {
 			current.messages.push(m);
 		} else {
 			current = {
@@ -304,9 +344,52 @@ export function groupMessages(messages: ChatMessageView[], myId: number | null, 
 			};
 			items.push(current);
 		}
-		lastAt = at;
 	}
 	return items;
+}
+
+/** Một ngày trong khung cuộc: vạch ngày và các khối của ngày đó. */
+export interface ChatDaySection {
+	key: string;
+	/** Chữ của vạch ngày; rỗng khi khối đứng trước mọi vạch ngày (không xảy ra với danh sách từ `groupMessages`). */
+	label: string;
+	/** Vạch ngày dính ở mép trên khung tin khi đang cuộn qua ngày này. "Hôm nay" không dính. */
+	sticky: boolean;
+	items: Exclude<ChatRenderItem, { type: 'day' }>[];
+}
+
+/**
+ * Chia các khối của `groupMessages` theo ngày (chủ dự án yêu cầu 25/12/2026): mỗi ngày một phần riêng, nên vạch ngày dính
+ * (`position: sticky`) chỉ dính trong phần của ngày đó, sang ngày sau thì vạch mới đẩy vạch cũ lên như Zalo. Vạch "Hôm nay"
+ * không dính; vạch giờ nằm trong phần như một khối thường, không dính.
+ */
+export function chatDaySections(items: ChatRenderItem[]): ChatDaySection[] {
+	const sections: ChatDaySection[] = [];
+	let current: ChatDaySection | null = null;
+	for (const item of items) {
+		if (item.type === 'day') {
+			current = { key: item.key, label: item.label, sticky: !item.today, items: [] };
+			sections.push(current);
+			continue;
+		}
+		if (!current) {
+			current = { key: 'd-head', label: '', sticky: false, items: [] };
+			sections.push(current);
+		}
+		current.items.push(item);
+	}
+	return sections;
+}
+
+/**
+ * Dòng hệ thống ghim, bỏ ghim (`MESSAGE_PINNED`, `MESSAGE_UNPINNED`) có `messageSeq` thì hiện link "Xem" nhảy tới tin được
+ * ghim (mục 23, chỗ chốt 46). Người không được xem tin đó nhận `system` không có `messageSeq`: trả `null`, không có link.
+ */
+export function systemJumpSeq(m: Pick<ChatMessage, 'kind' | 'system'>): number | null {
+	if (m.kind !== 'SYSTEM' || !m.system) return null;
+	if (m.system.event !== 'MESSAGE_PINNED' && m.system.event !== 'MESSAGE_UNPINNED') return null;
+	const seq = m.system.messageSeq;
+	return typeof seq === 'number' && Number.isInteger(seq) && seq > 0 ? seq : null;
 }
 
 // ─── Danh sách cuộc ─────────────────────────────────────────────────────────
@@ -528,6 +611,12 @@ export const CHAT_FILES_PER_MESSAGE = 10;
 /** Máy chủ nhận diện theo nội dung file; danh sách này chỉ để lọc sẵn trong hộp chọn file và báo sớm. */
 export const CHAT_FILE_ACCEPT = '.pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip';
 const ACCEPT_EXTS = CHAT_FILE_ACCEPT.split(',');
+/** Nút "Gửi ảnh" ở thanh công cụ ô soạn (mục 23, chỗ chốt 50): hộp chọn file chỉ cho chọn ảnh. */
+export const CHAT_IMAGE_ACCEPT = '.jpg,.jpeg,.png,.gif,.webp';
+const IMAGE_EXTS = CHAT_IMAGE_ACCEPT.split(',');
+/** Ảnh nhóm: JPG hoặc PNG tối đa 2 MB (bridge mục 2.10). */
+export const CHAT_GROUP_AVATAR_ACCEPT = '.jpg,.jpeg,.png';
+export const CHAT_GROUP_AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 
 /** "81 KB", "1,2 MB". */
 export function formatChatFileSize(bytes: number): string {
@@ -547,6 +636,32 @@ export function checkChatFile(file: { name: string; size: number }): string | nu
 	}
 	if (file.size > CHAT_FILE_MAX_BYTES) {
 		return `"${file.name}" nặng ${formatChatFileSize(file.size)}, vượt mức 20 MB mỗi file.`;
+	}
+	return null;
+}
+
+/**
+ * File chọn từ nút "Gửi ảnh": hộp chọn file đã lọc sẵn ảnh, nhưng người dùng vẫn chuyển được sang "Mọi file". File không
+ * phải ảnh thì báo để dùng nút "Đính kèm file"; ảnh thì kiểm tiếp như mọi file.
+ */
+export function checkChatImage(file: { name: string; size: number; type?: string }): string | null {
+	const name = file.name.toLowerCase();
+	const image = IMAGE_EXTS.some(ext => name.endsWith(ext)) || !!file.type?.startsWith('image/');
+	if (!image) return `"${file.name}" không phải ảnh. Bạn gửi file bằng nút Đính kèm file.`;
+	return checkChatFile(file);
+}
+
+/**
+ * Kiểm ảnh nhóm ở máy trước khi gửi (`POST /conversations/:id/avatar`): chỉ JPG, PNG, tối đa 2 MB. Máy chủ vẫn kiểm theo
+ * nội dung file.
+ */
+export function checkChatGroupAvatar(file: { name: string; size: number; type?: string }): string | null {
+	const name = file.name.toLowerCase();
+	const byName = CHAT_GROUP_AVATAR_ACCEPT.split(',').some(ext => name.endsWith(ext));
+	const byType = file.type ? file.type === 'image/jpeg' || file.type === 'image/png' : true;
+	if (!byName || !byType) return 'Ảnh nhóm chỉ nhận JPG hoặc PNG.';
+	if (file.size > CHAT_GROUP_AVATAR_MAX_BYTES) {
+		return `Ảnh nhóm nặng ${formatChatFileSize(file.size)}, vượt mức 2 MB.`;
 	}
 	return null;
 }
@@ -575,6 +690,37 @@ export function thumbnailBox(
 		h = min;
 	}
 	return { width: Math.round(w), height: Math.round(h) };
+}
+
+/**
+ * Lưới ảnh của một tin (chủ dự án yêu cầu 25/12/2026, như Zalo): 1 ảnh như cũ; 2 ảnh hai ô ngang; 3 ảnh một ô lớn bên trái và
+ * hai ô nhỏ chồng nhau bên phải; từ 4 ảnh lưới 2×2, chỉ hiện 4 ảnh đầu, ô thứ tư phủ "+n" với n = tổng số ảnh − 4.
+ */
+export function chatImageGrid(count: number): { layout: 'single' | 'two' | 'three' | 'four'; shown: number; more: number } {
+	if (count <= 1) return { layout: 'single', shown: Math.max(0, count), more: 0 };
+	if (count === 2) return { layout: 'two', shown: 2, more: 0 };
+	if (count === 3) return { layout: 'three', shown: 3, more: 0 };
+	return { layout: 'four', shown: 4, more: count - 4 };
+}
+
+/** Nhóm ngày ở cột ảnh nhỏ của album: "Hôm nay", "Hôm qua", "22/12" trong năm nay, "22/12/2025" năm khác. Lịch Việt Nam. */
+export function formatAlbumDay(at: string, now: Date = new Date()): string {
+	const days = vnCalendarDaysBetween(at, now);
+	if (days <= 0) return 'Hôm nay';
+	if (days === 1) return 'Hôm qua';
+	const sameYear = VN_YEAR.format(new Date(at)) === VN_YEAR.format(now);
+	return sameYear ? VN_DAY_MONTH.format(new Date(at)) : formatVnDate(at);
+}
+
+/**
+ * Gộp ảnh vào album: bỏ trùng theo `id`, xếp từ cũ tới mới theo tin (`seq`) rồi theo thứ tự ảnh trong tin (`id`). Máy chủ trả
+ * mới trước theo trang (`GET /conversations/:id/attachments?kind=IMAGE`), album thì đi từ cũ tới mới như dòng tin.
+ */
+export function mergeGalleryItems<T extends { id: number; seq: number }>(list: T[], incoming: T[]): T[] {
+	const byId = new Map<number, T>();
+	for (const x of list) byId.set(x.id, x);
+	for (const x of incoming) byId.set(x.id, { ...byId.get(x.id), ...x });
+	return [...byId.values()].sort((a, b) => a.seq - b.seq || a.id - b.id);
 }
 
 /** Dòng tin cuối của tin tạm chỉ có file, như máy chủ dựng: "[Hình ảnh]", "[3 hình ảnh]", "[Tệp] bao-gia.pdf". */

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 	import ChatConversationList from '~/components/modules/chat/ChatConversationList.vue';
 	import ChatNewConversationDialog from '~/components/modules/chat/ChatNewConversationDialog.vue';
-	import type { PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
 	import { useChatStore, type ChatListFilter } from '~/stores/chat';
 	import { useDirectoryStore } from '~/stores/directory';
 	import type { ChatSettingsBody } from '~/types/chat.types';
+	import { chatPeopleGroups, directPartnerIds } from '~/utils/chat-people.utils';
 
 	/**
 	 * Màn Nhắn tin (UI-01, `docs/backend/bridges/chat.md`): danh sách cuộc bên trái, cuộc đang mở bên phải
@@ -12,8 +12,13 @@
 	 * khung cuộc có nút quay lại.
 	 *
 	 * Trang cha giữ danh sách sống khi chuyển cuộc, nên bấm cuộc khác không tải lại cột trái.
+	 *
+	 * Từ 25/12/2026 (mục 22) dưới danh sách cuộc có mục "Đồng nghiệp": mọi người trong công ty chia phòng ban, bấm là nhắn
+	 * riêng. Ô tìm lọc cả hai phần: phía cuộc tìm trên máy chủ như cũ, phía danh bạ lọc tại máy, không phân biệt dấu.
 	 */
-	definePageMeta({ title: 'Nhắn tin' });
+	// `fullBleed`: layout bỏ lề quanh vùng chính, màn Nhắn tin chiếm trọn từ dưới thanh trên cùng tới đáy, sát thanh bên như
+	// Zalo (chủ dự án yêu cầu 25/12/2026). Trang con `/nhan-tin/:id` nhận theo vì vue-router gộp `meta` của trang cha.
+	definePageMeta({ title: 'Nhắn tin', fullBleed: true });
 
 	const route = useRoute();
 	const router = useRouter();
@@ -22,8 +27,9 @@
 	const { conversations, filter, search, listLoading, listLoaded, nextCursor, loadingMore, activeId } = storeToRefs(store);
 	const { user } = useAuth();
 	const directory = useDirectoryStore();
-	const { employees } = storeToRefs(directory);
+	const { employees, loaded: directoryLoaded, loading: directoryLoading } = storeToRefs(directory);
 	const { start, reconnecting } = useChatRealtime();
+	const { opening: openingPerson, openDirectChat } = useChatDirect();
 
 	const openId = computed(() => {
 		const raw = (route.params as { id?: string | string[] }).id;
@@ -75,27 +81,46 @@
 		}
 	}
 
-	// ─── Mở cuộc mới ──────────────────────────────────────────────────────────
-	const dialog = ref<'direct' | 'group' | null>(null);
+	// ─── Danh bạ: mục "Đồng nghiệp" (mục 22) ─────────────────────────────────
+	/**
+	 * Đã thử tải danh bạ ở trang này. Store danh bạ không giữ lỗi, và layout có thể đang tải dở khi trang gọi `load()` (lần
+	 * gọi đó về ngay), nên "đã thử mà vẫn chưa có, không còn đang tải" nghĩa là lần tải gần nhất lỗi.
+	 */
+	const directoryTried = ref(false);
+	const peopleError = computed(() => directoryTried.value && !directoryLoaded.value && !directoryLoading.value);
 
-	/** Đồng nghiệp đang làm trong danh bạ, bỏ chính mình; tên phòng hiện mờ để phân biệt người trùng tên. */
-	const people = computed<PickablePerson[]>(() =>
-		employees.value
-			.filter(e => e.id !== user.value?.id && e.status !== 'INACTIVE')
-			.map(e => ({ id: e.id, fullName: e.fullName, hint: e.department?.name ?? e.employeeCode })),
-	);
-
-	async function openDialog(mode: 'direct' | 'group'): Promise<void> {
-		dialog.value = mode;
+	async function loadPeople(): Promise<void> {
+		directoryTried.value = true;
 		try {
 			await directory.load();
 		} catch {
-			toast.error('Chưa tải được danh bạ. Bạn tải lại trang rồi thử lại.');
+			// Mục "Đồng nghiệp" tự hiện dòng báo kèm nút Thử lại.
 		}
 	}
 
+	/** Bỏ chính mình, người đã nghỉ, người đã có trò chuyện riêng trong danh sách cuộc đang hiện; lọc theo chữ đang gõ. */
+	const peopleGroups = computed(() =>
+		chatPeopleGroups(employees.value, {
+			myId: user.value?.id ?? null,
+			excludeIds: directPartnerIds(conversations.value),
+			search: searchText.value,
+		}),
+	);
+
+	function onSelectPerson(employeeId: number): void {
+		void openDirectChat(employeeId);
+	}
+
+	// ─── Tạo nhóm ─────────────────────────────────────────────────────────────
+	const groupDialog = ref(false);
+
+	/** Bộ chọn người trong hộp thoại tự tải danh bạ, tải lỗi thì tự báo kèm nút Thử lại (mục 23.3). */
+	function openGroupDialog(): void {
+		groupDialog.value = true;
+	}
+
 	function onCreated(id: number): void {
-		dialog.value = null;
+		groupDialog.value = false;
 		void router.push(`/nhan-tin/${id}`);
 	}
 
@@ -103,6 +128,7 @@
 		start();
 		void reload();
 		void store.fetchUnreadCount().catch(() => undefined);
+		void loadPeople();
 	});
 
 	onBeforeUnmount(() => {
@@ -112,12 +138,13 @@
 
 <template>
 	<!--
-		Máy tính: khung hai cột cao bằng màn hình trừ thanh trên cùng và lề của <main> (như trang Trợ lý).
+		Máy tính: hai cột chiếm trọn vùng chính (layout bỏ lề nhờ `fullBleed`), không bo góc, viền hay bóng; chỉ còn đường kẻ
+		mảnh ngăn hai cột.
 		Điện thoại: khung cố định ngay dưới thanh trên cùng tới đáy màn hình, để ô soạn luôn nằm sát đáy
 		và trang không cuộn theo lề dưới dành cho nút nổi.
 	-->
 	<div
-		class="fixed inset-x-0 top-16 bottom-0 z-10 flex flex-col overflow-hidden bg-white md:static md:z-auto md:h-[calc(100dvh-6rem)] md:rounded-2xl md:border md:border-gray-200 md:shadow-sm lg:h-[calc(100dvh-7rem)] dark:bg-gray-800 md:dark:border-gray-700"
+		class="fixed inset-x-0 top-16 bottom-0 z-10 flex flex-col overflow-hidden bg-white md:static md:z-auto md:min-h-0 md:flex-1 dark:bg-gray-800"
 		:style="{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }"
 	>
 		<div
@@ -145,13 +172,18 @@
 				:loaded="listLoaded"
 				:has-more="!!nextCursor"
 				:loading-more="loadingMore"
+				:people-groups="peopleGroups"
+				:people-loading="directoryLoading"
+				:people-error="peopleError"
+				:opening-person="openingPerson"
 				@select="select"
 				@update:filter="onFilter"
 				@update:search="onSearch"
 				@load-more="onLoadMore"
-				@new-direct="openDialog('direct')"
-				@new-group="openDialog('group')"
+				@new-group="openGroupDialog"
 				@settings="onSettings"
+				@select-person="onSelectPerson"
+				@retry-people="loadPeople"
 			/>
 
 			<div :class="['min-w-0 flex-1 md:flex', openId ? 'flex' : 'hidden']">
@@ -159,13 +191,6 @@
 			</div>
 		</div>
 
-		<ChatNewConversationDialog
-			v-if="dialog"
-			:key="dialog"
-			:mode="dialog"
-			:people="people"
-			@close="dialog = null"
-			@created="onCreated"
-		/>
+		<ChatNewConversationDialog v-if="groupDialog" @close="groupDialog = false" @created="onCreated" />
 	</div>
 </template>

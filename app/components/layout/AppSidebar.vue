@@ -5,6 +5,8 @@
 	// `app/services/` KHÔNG được Nuxt auto-import (chỉ composables/ và utils/), thiếu dòng
 	// này là sidebar crash 500 ngay khi dựng.
 	import { useAssetService } from '~/services/asset.service';
+	import { useChatStore } from '~/stores/chat';
+	import { CHAT_ICON_PATH } from '~/utils/chat.utils';
 
 	/**
 	 * Sidebar của khu quản trị.
@@ -78,7 +80,12 @@
 		return url && url !== companyLogoFailed.value ? url : null;
 	});
 
-	/** Mục ghim trên cùng, không thuộc phân hệ nào. */
+	/**
+	 * Mục ghim trên cùng, không thuộc phân hệ nào.
+	 *
+	 * "Nhắn tin" ghim ngay dưới "Tổng quan" cho mọi vai trò, ở mọi phân hệ (thiết kế `20-chat.md` mục 22, chỗ chốt 33):
+	 * Nhắn tin không còn là một phân hệ trong lưới mà luôn có, kèm số chưa đọc như biểu tượng ở thanh trên cùng.
+	 */
 	const PINNED: NavItem[] = [
 		{
 			label: 'Tổng quan',
@@ -91,6 +98,12 @@
 			route: '/',
 			icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6',
 			roles: ['EMPLOYEE'],
+		},
+		{
+			label: 'Nhắn tin',
+			route: '/nhan-tin',
+			icon: CHAT_ICON_PATH,
+			badgeKey: 'chatUnread',
 		},
 	];
 
@@ -160,6 +173,8 @@
 	const assetService = useAssetService();
 	const taskScope = useTaskScope();
 	const kpiScope = useKpiScope();
+	/** Số trên mục ghim Nhắn tin: cùng nguồn với biểu tượng ở thanh trên cùng, kênh `/chat` giữ cho đúng. */
+	const { unreadTotal: chatUnread } = storeToRefs(useChatStore());
 
 	async function loadUnreadAnnouncementCount() {
 		try {
@@ -202,6 +217,7 @@
 		if (item.badgeKey === 'kpiReviews') return approvalCounts.value.kpiReviews ?? 0;
 		// Phiếu KPI Chờ chốt, chỉ đếm cho người quản lý KPI (bridge kpi mục 13.5).
 		if (item.badgeKey === 'kpiPendingFinal') return approvalCounts.value.kpiPendingFinal ?? 0;
+		if (item.badgeKey === 'chatUnread') return chatUnread.value;
 		return 0;
 	}
 
@@ -287,8 +303,9 @@
 					v-for="item in pinnedItems"
 					:key="item.route"
 					:to="item.route"
+					:data-sidebar-pinned="item.route"
 					:class="[
-						'nav-item group flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium',
+						'nav-item group relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium',
 						!isOpen && 'justify-center px-2',
 						isActive(item) && 'is-active',
 					]"
@@ -305,6 +322,17 @@
 					>
 						<span v-if="isOpen" class="whitespace-nowrap flex-1">{{ item.label }}</span>
 					</Transition>
+					<span
+						v-if="badgeValue(item) > 0"
+						:class="[
+							'inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-semibold flex-shrink-0',
+							'bg-red-500 text-white',
+							!isOpen && 'absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[10px]',
+						]"
+						data-sidebar-badge
+					>
+						{{ badgeValue(item) > 99 ? '99+' : badgeValue(item) }}
+					</span>
 				</NuxtLink>
 			</div>
 

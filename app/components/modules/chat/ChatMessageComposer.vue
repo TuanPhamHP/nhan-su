@@ -1,7 +1,9 @@
 <script setup lang="ts">
 	import ChatComposer from '~/components/modules/chat/ChatComposer.vue';
+	import ChatLinkPreviewStrip from '~/components/modules/chat/ChatLinkPreviewStrip.vue';
+	import { useChatLinkPreview } from '~/composables/useChatLinkPreview';
 	import { useChatService } from '~/services';
-	import type { ChatAttachment, ChatMentionCandidate, ChatMessageView } from '~/types/chat.types';
+	import type { ChatAttachment, ChatLinkPreview, ChatMentionCandidate, ChatMessageView } from '~/types/chat.types';
 	import {
 		CHAT_MENTION_MAX,
 		activeMentionQuery,
@@ -15,7 +17,9 @@
 		CHAT_BODY_MAX,
 		CHAT_FILE_ACCEPT,
 		CHAT_FILES_PER_MESSAGE,
+		CHAT_IMAGE_ACCEPT,
 		checkChatFile,
+		checkChatImage,
 		formatChatFileSize,
 		replyQuote,
 	} from '~/utils/chat.utils';
@@ -24,13 +28,19 @@
 	/**
 	 * Ô soạn của màn Nhắn tin (lô 1B), dựng trên ô soạn dùng chung `ChatComposer`:
 	 *
-	 * - **Đính kèm**: nút kẹp giấy (chọn nhiều), kéo thả vào khung cuộc (khung gọi `addFiles`), dán ảnh. File tải lên ngay khi
-	 *   chọn, ảnh hiện xem trước tại máy kèm vòng quay; bấm Gửi mới gửi tin kèm `attachmentIds`. File lỗi (quá 20 MB, loại
-	 *   không gửi được, máy chủ từ chối) hiện câu lỗi dưới ô và không được gửi.
+	 * - **Thanh công cụ** (mục 23, chỗ chốt 50): một hàng riêng trên cùng của ô soạn, gồm "Gửi ảnh" (hộp chọn chỉ cho chọn ảnh,
+	 *   chọn nhiều), "Đính kèm file" (mọi loại đang cho phép) và "Giao việc" (lô 1C, khi công ty có module Công việc; form do
+	 *   khung cuộc mở). Đang sửa tin thì thanh này ẩn. Vừa trong cửa sổ chat nổi 360 px.
+	 * - **Bố cục như Zalo** (chủ dự án yêu cầu 25/12/2026): thanh công cụ, phần giữa (sửa tin, trả lời, file chờ gửi, lỗi, xem
+	 *   trước link) và dải nhập chữ phẳng sát hai mép khung (`ChatComposer` `flat`), mỗi phần ngăn nhau một đường kẻ mảnh.
+	 * - **Đính kèm**: hai nút trên, kéo thả vào khung cuộc (khung gọi `addFiles`), dán ảnh. File tải lên ngay khi chọn, ảnh
+	 *   hiện xem trước tại máy kèm vòng quay; bấm Gửi mới gửi tin kèm `attachmentIds`. File lỗi (quá 20 MB, loại không gửi
+	 *   được, máy chủ từ chối) hiện câu lỗi dưới ô và không được gửi.
 	 * - **Nhắc tên** (nhóm): gõ `@` hiện gợi ý từ `GET /mentionable`, chọn thì ô hiện `@Tên`, gửi đi thành `@[Tên](id)`.
 	 * - **Trả lời**: thanh trích phía trên ô, bấm X để bỏ.
 	 * - **Sửa tin**: ô chuyển sang chế độ sửa, Enter lưu, Esc hay X thì thôi.
-	 * - **Giao việc** (lô 1C): nút cạnh kẹp giấy khi công ty có module Công việc; form do khung cuộc mở.
+	 * - **Xem trước link** (bridge mục 2.13): có link `http(s)` trong chữ đang gõ thì sau nửa giây hiện khung giữa thanh công cụ
+	 *   và ô nhập (`useChatLinkPreview`). Bấm x thì tin gửi đi kèm `linkPreview: false`. Đang sửa tin thì không có khung.
 	 */
 	const props = defineProps<{
 		conversationId: number;
@@ -43,7 +53,17 @@
 	}>();
 
 	const emit = defineEmits<{
-		send: [payload: { body: string; attachments: ChatAttachment[]; mentionIds: number[] }];
+		send: [
+			payload: {
+				body: string;
+				attachments: ChatAttachment[];
+				mentionIds: number[];
+				/** `false` khi đã bấm x ở khung xem trước link của đúng link đầu tiên trong tin. */
+				linkPreview?: false;
+				/** Khung xem trước đang hiện, để tin tạm hiện khung ngay. */
+				preview?: ChatLinkPreview | null;
+			},
+		];
 		/** Lô 1C: bấm nút Giao việc, khung cuộc mở form. */
 		assign: [];
 		'save-edit': [payload: { body: string }];
@@ -66,13 +86,31 @@
 	}
 
 	const composer = ref<InstanceType<typeof ChatComposer> | null>(null);
-	const picker = ref<{ openPicker: () => void } | null>(null);
+	/** Hộp chọn của nút "Gửi ảnh" (chỉ ảnh) và "Đính kèm file" (mọi loại được gửi). */
+	const imagePicker = ref<{ openPicker: () => void } | null>(null);
+	const filePicker = ref<{ openPicker: () => void } | null>(null);
 	const draft = ref('');
 	const mentions = ref<ChatMentionRef[]>([]);
 	const files = ref<PendingFile[]>([]);
 	const notice = ref<string | null>(null);
 	/** Chữ đang soạn trước khi vào chế độ sửa, trả lại khi thôi sửa. */
 	let savedDraft: { text: string; mentions: ChatMentionRef[] } | null = null;
+
+	const {
+		preview: linkPreview,
+		dismiss: dismissLinkPreview,
+		flagFor: linkPreviewFlag,
+		reset: resetLinkPreview,
+	} = useChatLinkPreview({
+		text: () => draft.value,
+		enabled: () => !props.editing && !props.disabled,
+		fetcher: url => useChatService().linkPreview(url),
+	});
+
+	/** Phần giữa thanh công cụ và dải nhập chữ có gì để hiện không (sửa tin, trả lời, file, lỗi, xem trước link). */
+	const hasMiddle = computed(
+		() => !!props.editing || !!replyInfo.value || files.value.length > 0 || !!notice.value || !!linkPreview.value,
+	);
 	let fileSeq = 0;
 
 	const uploading = computed(() => files.value.some(f => f.state === 'uploading'));
@@ -84,7 +122,7 @@
 		if (props.editing) return text.length > 0;
 		return text.length > 0 || ready.value.length > 0;
 	});
-	// Ngắn để vừa một dòng ở màn 390 px (có nút đính kèm); gõ @ là ô gợi ý tự hiện.
+	// Ngắn để vừa một dòng ở cửa sổ chat nổi 360 px; gõ @ là ô gợi ý tự hiện.
 	const placeholder = computed(() => (props.editing ? 'Sửa tin nhắn…' : 'Nhập tin nhắn…'));
 	const replyInfo = computed(() => {
 		const r = props.replyTo;
@@ -140,8 +178,11 @@
 		}
 	}
 
-	/** Nhận file từ nút đính kèm, kéo thả hay dán: kiểm sớm, rồi tải lên ngay từng file. */
-	function addFiles(list: File[] | FileList | null | undefined): void {
+	/**
+	 * Nhận file từ nút "Gửi ảnh", "Đính kèm file", kéo thả hay dán: kiểm sớm, rồi tải lên ngay từng file. `imagesOnly` (nút
+	 * "Gửi ảnh") thì file không phải ảnh bị báo lỗi, không tải lên.
+	 */
+	function addFiles(list: File[] | FileList | null | undefined, opts: { imagesOnly?: boolean } = {}): void {
 		const incoming = Array.from(list ?? []);
 		if (!incoming.length || props.disabled || props.editing) return;
 		notice.value = null;
@@ -159,7 +200,9 @@
 				preview: isImage ? URL.createObjectURL(file) : null,
 				state: 'uploading',
 			};
-			const early = checkChatFile({ name: entry.name, size: file.size });
+			const early = opts.imagesOnly
+				? checkChatImage({ name: entry.name, size: file.size, type: file.type })
+				: checkChatFile({ name: entry.name, size: file.size });
 			files.value = [...files.value, early ? { ...entry, state: 'error', error: early } : entry];
 			if (!early) void upload(entry, file, props.conversationId);
 		}
@@ -172,8 +215,16 @@
 		files.value = files.value.filter(x => x.key !== key);
 	}
 
-	function onPicked(value: File | File[] | null): void {
-		addFiles(Array.isArray(value) ? value : value ? [value] : []);
+	function pickedList(value: File | File[] | null): File[] {
+		return Array.isArray(value) ? value : value ? [value] : [];
+	}
+
+	function onPickedImages(value: File | File[] | null): void {
+		addFiles(pickedList(value), { imagesOnly: true });
+	}
+
+	function onPickedFiles(value: File | File[] | null): void {
+		addFiles(pickedList(value));
 	}
 
 	function onPaste(e: ClipboardEvent): void {
@@ -300,9 +351,18 @@
 			return;
 		}
 		const attachments = ready.value.map(f => f.attachment as ChatAttachment);
-		emit('send', { body, attachments, mentionIds });
+		// Đã bấm x ở khung xem trước của đúng link đầu tiên trong tin: gửi `linkPreview: false`, tin tạm cũng không có khung.
+		const off = linkPreviewFlag(body) === false;
+		emit('send', {
+			body,
+			attachments,
+			mentionIds,
+			...(off ? { linkPreview: false as const } : {}),
+			preview: off ? null : linkPreview.value,
+		});
 		draft.value = '';
 		mentions.value = [];
+		resetLinkPreview();
 		// Ảnh xem trước của file đã gửi giờ thuộc tin tạm (store thu hồi khi rời cuộc); file lỗi thì bỏ luôn.
 		for (const f of files.value) if (f.state !== 'done') revoke(f);
 		clearFiles(true);
@@ -345,6 +405,7 @@
 			notice.value = null;
 			savedDraft = null;
 			closeSuggest();
+			resetLinkPreview();
 		},
 	);
 
@@ -364,6 +425,7 @@
 <template>
 	<ChatComposer
 		ref="composer"
+		flat
 		:model-value="draft"
 		:can-send="canSend"
 		:maxlength="CHAT_BODY_MAX"
@@ -407,132 +469,174 @@
 					</button>
 				</div>
 
+				<!--
+					Ba phần ngăn nhau bằng đường kẻ mảnh như Zalo (chủ dự án yêu cầu 25/12/2026): thanh công cụ trên cùng; rồi phần giữa
+					(sửa tin, trả lời, file chờ gửi, lỗi, xem trước link) khi có; rồi dải nhập chữ của `ChatComposer` (`flat`).
+				-->
 				<div
-					v-if="editing"
-					class="mb-2 flex items-center gap-2 rounded-xl border-l-4 border-amber-400 bg-amber-50 px-3 py-1.5 text-xs dark:bg-amber-500/10"
-					data-chat-editing
+					v-if="!editing"
+					class="flex items-center gap-0.5 overflow-x-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+					role="toolbar"
+					aria-label="Đính kèm và giao việc"
+					data-chat-composer-toolbar
 				>
-					<Icon name="heroicons:pencil-square" class="h-4 w-4 shrink-0 text-amber-600" />
-					<span class="min-w-0 flex-1">
-						<span class="block font-semibold text-amber-800 dark:text-amber-200">Sửa tin nhắn</span>
-						<span class="block truncate text-amber-700/80 dark:text-amber-200/70">Enter để lưu, Esc để thôi</span>
-					</span>
 					<button
 						type="button"
-						class="rounded-full p-1 text-amber-700 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-500/20"
-						aria-label="Thôi sửa"
-						title="Thôi sửa"
-						@click="emit('cancel-edit')"
+						class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-gray-50"
+						title="Gửi ảnh"
+						:disabled="disabled"
+						data-chat-attach-image
+						@click="imagePicker?.openPicker()"
 					>
-						<Icon name="heroicons:x-mark" class="h-4 w-4" />
+						<Icon name="heroicons:photo" class="h-5 w-5 shrink-0" />
+						Gửi ảnh
 					</button>
-				</div>
-				<div
-					v-else-if="replyInfo"
-					class="mb-2 flex items-center gap-2 rounded-xl border-l-4 border-[var(--color-accent)] bg-gray-100 px-3 py-1.5 text-xs dark:bg-gray-700/60"
-					data-chat-reply-bar
-				>
-					<Icon name="heroicons:arrow-uturn-left" class="h-4 w-4 shrink-0 text-gray-500" />
-					<span class="min-w-0 flex-1">
-						<span class="block truncate font-semibold text-gray-700 dark:text-gray-200">Trả lời {{ replyInfo.name }}</span>
-						<span class="block truncate text-gray-500 dark:text-gray-400">{{ replyInfo.text }}</span>
-					</span>
 					<button
 						type="button"
-						class="rounded-full p-1 text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-600"
-						aria-label="Bỏ trả lời"
-						title="Bỏ trả lời"
-						@click="emit('cancel-reply')"
+						class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-gray-50"
+						title="Đính kèm file"
+						:disabled="disabled"
+						data-chat-attach
+						@click="filePicker?.openPicker()"
 					>
-						<Icon name="heroicons:x-mark" class="h-4 w-4" />
+						<Icon name="heroicons:paper-clip" class="h-5 w-5 shrink-0" />
+						Đính kèm file
+					</button>
+					<button
+						v-if="canAssign"
+						type="button"
+						class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-gray-50"
+						title="Giao việc"
+						:disabled="disabled"
+						data-chat-assign
+						@click="emit('assign')"
+					>
+						<Icon name="heroicons:clipboard-document-check" class="h-5 w-5 shrink-0" />
+						Giao việc
 					</button>
 				</div>
 
-				<ul v-if="files.length && !editing" class="mb-2 flex flex-wrap gap-2" data-chat-pending-files>
-					<li
-						v-for="f in files"
-						:key="f.key"
-						:class="[
-							'relative flex items-center overflow-hidden rounded-xl border bg-white dark:bg-gray-900',
-							f.state === 'error' ? 'border-red-300 dark:border-red-700' : 'border-gray-200 dark:border-gray-700',
-							f.isImage && f.preview ? 'h-16 w-16' : 'h-16 w-48 max-w-full gap-2 px-2',
-						]"
-						:data-state="f.state"
-						:title="f.error ?? f.name"
+				<div
+					v-if="hasMiddle"
+					:class="['space-y-2 px-3 py-2', editing ? '' : 'border-t border-gray-200 dark:border-gray-700']"
+					data-chat-composer-middle
+				>
+					<div
+						v-if="editing"
+						class="flex items-center gap-2 rounded-xl border-l-4 border-amber-400 bg-amber-50 px-3 py-1.5 text-xs dark:bg-amber-500/10"
+						data-chat-editing
 					>
-						<img v-if="f.isImage && f.preview" :src="f.preview" :alt="f.name" class="h-full w-full object-cover" />
-						<template v-else>
-							<Icon
-								:name="f.state === 'error' ? 'heroicons:exclamation-triangle' : fileIconName(f.name)"
-								:class="['h-7 w-7 shrink-0', f.state === 'error' ? 'text-red-500' : 'text-[var(--color-accent)]']"
-							/>
-							<span class="min-w-0 flex-1 pr-4">
-								<span class="block truncate text-xs font-medium text-gray-800 dark:text-gray-100">{{ f.name }}</span>
-								<span class="block text-[11px] text-gray-500">{{ formatChatFileSize(f.size) }}</span>
-							</span>
-						</template>
-						<span v-if="f.state === 'uploading'" class="absolute inset-0 flex items-center justify-center bg-white/60 dark:bg-gray-900/60">
-							<Icon name="heroicons:arrow-path" class="h-5 w-5 animate-spin text-gray-600 dark:text-gray-200" />
-							<span class="sr-only">Đang tải lên</span>
-						</span>
-						<span
-							v-else-if="f.state === 'error' && f.isImage && f.preview"
-							class="absolute inset-0 flex items-center justify-center bg-red-50/70 dark:bg-red-900/40"
-						>
-							<Icon name="heroicons:exclamation-triangle" class="h-5 w-5 text-red-600" />
+						<Icon name="heroicons:pencil-square" class="h-4 w-4 shrink-0 text-amber-600" />
+						<span class="min-w-0 flex-1">
+							<span class="block font-semibold text-amber-800 dark:text-amber-200">Sửa tin nhắn</span>
+							<span class="block truncate text-amber-700/80 dark:text-amber-200/70">Enter để lưu, Esc để thôi</span>
 						</span>
 						<button
 							type="button"
-							class="absolute top-0.5 right-0.5 rounded-full bg-black/55 p-0.5 text-white hover:bg-black/75"
-							:aria-label="`Bỏ file ${f.name}`"
-							@click="removeFile(f.key)"
+							class="rounded-full p-1 text-amber-700 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-500/20"
+							aria-label="Thôi sửa"
+							title="Thôi sửa"
+							@click="emit('cancel-edit')"
 						>
-							<Icon name="heroicons:x-mark" class="h-3 w-3" />
+							<Icon name="heroicons:x-mark" class="h-4 w-4" />
 						</button>
-					</li>
-				</ul>
-				<ul v-if="!editing && (files.some(f => f.state === 'error') || notice)" class="mb-2 space-y-0.5 text-xs text-red-600 dark:text-red-400" data-chat-file-errors>
-					<li v-for="f in files.filter(x => x.state === 'error')" :key="`e-${f.key}`">{{ f.error }}</li>
-					<li v-if="notice">{{ notice }}</li>
-				</ul>
-				<p v-else-if="editing && notice" class="mb-2 text-xs text-red-600 dark:text-red-400">{{ notice }}</p>
-			</div>
-		</template>
+					</div>
+					<div
+						v-else-if="replyInfo"
+						class="flex items-center gap-2 rounded-xl border-l-4 border-[var(--color-accent)] bg-gray-100 px-3 py-1.5 text-xs dark:bg-gray-700/60"
+						data-chat-reply-bar
+					>
+						<Icon name="heroicons:arrow-uturn-left" class="h-4 w-4 shrink-0 text-gray-500" />
+						<span class="min-w-0 flex-1">
+							<span class="block truncate font-semibold text-gray-700 dark:text-gray-200">Trả lời {{ replyInfo.name }}</span>
+							<span class="block truncate text-gray-500 dark:text-gray-400">{{ replyInfo.text }}</span>
+						</span>
+						<button
+							type="button"
+							class="rounded-full p-1 text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-600"
+							aria-label="Bỏ trả lời"
+							title="Bỏ trả lời"
+							@click="emit('cancel-reply')"
+						>
+							<Icon name="heroicons:x-mark" class="h-4 w-4" />
+						</button>
+					</div>
 
-		<template #leading>
-			<button
-				v-if="!editing"
-				type="button"
-				class="-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-gray-500 transition hover:bg-gray-200 hover:text-gray-800 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100"
-				title="Đính kèm ảnh, file"
-				aria-label="Đính kèm ảnh, file"
-				:disabled="disabled"
-				data-chat-attach
-				@click="picker?.openPicker()"
-			>
-				<Icon name="heroicons:paper-clip" class="h-5 w-5" />
-			</button>
-			<button
-				v-if="canAssign && !editing"
-				type="button"
-				class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-gray-500 transition hover:bg-gray-200 hover:text-gray-800 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100"
-				title="Giao việc"
-				aria-label="Giao việc"
-				:disabled="disabled"
-				data-chat-assign
-				@click="emit('assign')"
-			>
-				<Icon name="heroicons:clipboard-document-check" class="h-5 w-5" />
-			</button>
-			<UiFileDropzone
-				ref="picker"
-				:model-value="[]"
-				:zone="false"
-				multiple
-				:validate="false"
-				:accept="CHAT_FILE_ACCEPT"
-				@update:model-value="onPicked"
-			/>
+					<ul v-if="files.length && !editing" class="flex flex-wrap gap-2" data-chat-pending-files>
+						<li
+							v-for="f in files"
+							:key="f.key"
+							:class="[
+								'relative flex items-center overflow-hidden rounded-xl border bg-white dark:bg-gray-900',
+								f.state === 'error' ? 'border-red-300 dark:border-red-700' : 'border-gray-200 dark:border-gray-700',
+								f.isImage && f.preview ? 'h-16 w-16' : 'h-16 w-48 max-w-full gap-2 px-2',
+							]"
+							:data-state="f.state"
+							:title="f.error ?? f.name"
+						>
+							<img v-if="f.isImage && f.preview" :src="f.preview" :alt="f.name" class="h-full w-full object-cover" />
+							<template v-else>
+								<Icon
+									:name="f.state === 'error' ? 'heroicons:exclamation-triangle' : fileIconName(f.name)"
+									:class="['h-7 w-7 shrink-0', f.state === 'error' ? 'text-red-500' : 'text-[var(--color-accent)]']"
+								/>
+								<span class="min-w-0 flex-1 pr-4">
+									<span class="block truncate text-xs font-medium text-gray-800 dark:text-gray-100">{{ f.name }}</span>
+									<span class="block text-[11px] text-gray-500">{{ formatChatFileSize(f.size) }}</span>
+								</span>
+							</template>
+							<span v-if="f.state === 'uploading'" class="absolute inset-0 flex items-center justify-center bg-white/60 dark:bg-gray-900/60">
+								<Icon name="heroicons:arrow-path" class="h-5 w-5 animate-spin text-gray-600 dark:text-gray-200" />
+								<span class="sr-only">Đang tải lên</span>
+							</span>
+							<span
+								v-else-if="f.state === 'error' && f.isImage && f.preview"
+								class="absolute inset-0 flex items-center justify-center bg-red-50/70 dark:bg-red-900/40"
+							>
+								<Icon name="heroicons:exclamation-triangle" class="h-5 w-5 text-red-600" />
+							</span>
+							<button
+								type="button"
+								class="absolute top-0.5 right-0.5 rounded-full bg-black/55 p-0.5 text-white hover:bg-black/75"
+								:aria-label="`Bỏ file ${f.name}`"
+								@click="removeFile(f.key)"
+							>
+								<Icon name="heroicons:x-mark" class="h-3 w-3" />
+							</button>
+						</li>
+					</ul>
+					<ul
+						v-if="!editing && (files.some(f => f.state === 'error') || notice)"
+						class="space-y-0.5 text-xs text-red-600 dark:text-red-400"
+						data-chat-file-errors
+					>
+						<li v-for="f in files.filter(x => x.state === 'error')" :key="`e-${f.key}`">{{ f.error }}</li>
+						<li v-if="notice">{{ notice }}</li>
+					</ul>
+					<p v-else-if="editing && notice" class="text-xs text-red-600 dark:text-red-400">{{ notice }}</p>
+
+					<!-- Xem trước link: giữa thanh công cụ và ô nhập. -->
+					<ChatLinkPreviewStrip v-if="linkPreview && !editing" :preview="linkPreview" @dismiss="dismissLinkPreview" />
+				</div>
+				<UiFileDropzone
+					ref="imagePicker"
+					:model-value="[]"
+					:zone="false"
+					multiple
+					:validate="false"
+					:accept="CHAT_IMAGE_ACCEPT"
+					@update:model-value="onPickedImages"
+				/>
+				<UiFileDropzone
+					ref="filePicker"
+					:model-value="[]"
+					:zone="false"
+					multiple
+					:validate="false"
+					:accept="CHAT_FILE_ACCEPT"
+					@update:model-value="onPickedFiles"
+				/>
+			</div>
 		</template>
 	</ChatComposer>
 </template>
