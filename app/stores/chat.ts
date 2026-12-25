@@ -92,6 +92,12 @@ export const useChatStore = defineStore('chat', () => {
 	// ─── Cuộc đang mở ───────────────────────────────────────────────────────
 	const activeId = ref<number | null>(null);
 	const activeDetail = ref<ChatConversationDetail | null>(null);
+	/**
+	 * Dòng tạm của cuộc đang mở khi đó là trò chuyện riêng chưa có tin (bridge 2.2). Nằm ngoài `conversations`: danh sách chỉ
+	 * hiện cuộc đã có tin, người kia vẫn ở mục "Đồng nghiệp" cho tới tin đầu (chủ dự án yêu cầu 25/12/2026). Khung cuộc vẫn
+	 * cần dòng này cho tên, ảnh, trạng thái chỉ đọc và ô soạn (`activeConversation`).
+	 */
+	const draftRow = ref<ChatConversationItem | null>(null);
 	const messages = ref<ChatMessageView[]>([]);
 	const hasOlder = ref(false);
 	/** Đang xem đoạn tin cũ (mở từ trích dẫn, tin ghim, kết quả tìm): còn tin mới hơn chưa tải. */
@@ -137,7 +143,9 @@ export const useChatStore = defineStore('chat', () => {
 	}
 
 	const activeConversation = computed<ChatConversationItem | null>(
-		() => conversations.value.find(c => c.id === activeId.value) ?? null,
+		() =>
+			conversations.value.find(c => c.id === activeId.value) ??
+			(draftRow.value && draftRow.value.id === activeId.value ? draftRow.value : null),
 	);
 
 	// ─── Danh sách ──────────────────────────────────────────────────────────
@@ -152,9 +160,7 @@ export const useChatStore = defineStore('chat', () => {
 				unread: filter.value === 'unread',
 			});
 			if (request !== listRequest) return;
-			// Giữ dòng tạm của cuộc đang mở (trò chuyện riêng chưa có tin) khi tải lại danh sách Tất cả.
-			const keep = conversations.value.filter(c => !c.lastMessage && c.id === activeId.value && !search.value);
-			conversations.value = upsertConversations(keep, page.data);
+			conversations.value = upsertConversations([], page.data);
 			nextCursor.value = page.nextCursor;
 			listLoaded.value = true;
 		} finally {
@@ -249,7 +255,10 @@ export const useChatStore = defineStore('chat', () => {
 
 	// ─── Cuộc đang mở ───────────────────────────────────────────────────────
 
-	/** Dòng tạm cho trò chuyện riêng chưa có tin: máy chủ chưa đưa vào danh sách cho tới khi có tin đầu (bridge 2.2). */
+	/**
+	 * Dòng tạm cho trò chuyện riêng chưa có tin: máy chủ chưa đưa vào danh sách cho tới khi có tin đầu (bridge 2.2). Chỉ để
+	 * ở `draftRow` cho khung cuộc, không thêm vào danh sách.
+	 */
 	function placeholderRow(detail: ChatConversationDetail): ChatConversationItem {
 		const me = myId();
 		const other = detail.type === 'DIRECT' ? (detail.members.find(m => m.employee.id !== me)?.employee ?? null) : null;
@@ -288,6 +297,7 @@ export const useChatStore = defineStore('chat', () => {
 
 	function clearActiveState(): void {
 		activeDetail.value = null;
+		draftRow.value = null;
 		messages.value = [];
 		hasOlder.value = false;
 		hasNewer.value = false;
@@ -320,11 +330,14 @@ export const useChatStore = defineStore('chat', () => {
 			hasOlder.value = olderExists(latest.length);
 			void loadPins(id);
 			if (!conversations.value.some(c => c.id === id)) {
-				// Cuộc chưa có ở trang danh sách đang hiện (cuộn chưa tới, hoặc mới tạo): lấy đúng dòng đó.
+				// Cuộc chưa có ở trang danh sách đang hiện (cuộn chưa tới, hoặc mới tạo): lấy đúng dòng đó. Trò chuyện riêng chưa
+				// có tin thì máy chủ không trả dòng: dùng dòng tạm cho khung cuộc, danh sách để nguyên. Tin đầu gửi đi thì
+				// `applyIncoming` hỏi lại dòng thật (`refreshConversations`) và cuộc hiện vào danh sách như thường.
 				const page = await service.listConversations({ ids: [id], limit: 1 });
 				if (request !== openRequest) return;
-				const row = page.data[0] ?? placeholderRow(detail);
-				conversations.value = upsertConversations(conversations.value, [row]);
+				const row = page.data[0];
+				if (row?.lastMessage) conversations.value = upsertConversations(conversations.value, [row]);
+				else draftRow.value = row ?? placeholderRow(detail);
 			}
 		} finally {
 			if (request === openRequest) loadingMessages.value = false;
@@ -342,8 +355,6 @@ export const useChatStore = defineStore('chat', () => {
 		activeOwner = null;
 		clearActiveState();
 		loadingMessages.value = false;
-		// Dòng tạm chưa có tin thì bỏ khi rời cuộc, như máy chủ không hiện trò chuyện riêng chưa có tin.
-		conversations.value = conversations.value.filter(c => c.lastMessage);
 	}
 
 	/** Cuộn lên: tin cũ hơn tin đầu đang có. */
@@ -740,6 +751,7 @@ export const useChatStore = defineStore('chat', () => {
 		const res = await useChatService().updateSettings(id, body);
 		if (at !== session) return;
 		conversations.value = applyConversationSettings(conversations.value, id, res);
+		if (draftRow.value?.id === id) draftRow.value = { ...draftRow.value, mutedUntil: res.mutedUntil, pinnedAt: res.pinnedAt };
 		// Đổi tắt thông báo thì số trên biểu tượng đổi theo (máy chủ cũng phát `unread.changed`).
 		if ('mute' in body && row && row.unreadCount > 0) void fetchUnreadCount().catch(() => undefined);
 	}

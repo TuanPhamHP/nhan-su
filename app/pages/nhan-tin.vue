@@ -4,7 +4,14 @@
 	import { useChatStore, type ChatListFilter } from '~/stores/chat';
 	import { useDirectoryStore } from '~/stores/directory';
 	import type { ChatSettingsBody } from '~/types/chat.types';
-	import { chatPeopleGroups, directPartnerIds } from '~/utils/chat-people.utils';
+	import {
+		chatPeopleGroups,
+		chatPeopleOpen,
+		chatPeopleOpenKey,
+		directPartnerIds,
+		readChatPeopleOpen,
+		writeChatPeopleOpen,
+	} from '~/utils/chat-people.utils';
 
 	/**
 	 * Màn Nhắn tin (UI-01, `docs/backend/bridges/chat.md`): danh sách cuộc bên trái, cuộc đang mở bên phải
@@ -15,17 +22,24 @@
 	 *
 	 * Từ 25/12/2026 (mục 22) dưới danh sách cuộc có mục "Đồng nghiệp": mọi người trong công ty chia phòng ban, bấm là nhắn
 	 * riêng. Ô tìm lọc cả hai phần: phía cuộc tìm trên máy chủ như cũ, phía danh bạ lọc tại máy, không phân biệt dấu.
+	 *
+	 * Góp ý của chủ dự án 25/12/2026 (bản develop ở .118):
+	 * - Vào trang thì thanh bên thu về dạng icon ở máy tính, rời trang thì trả lại như trước (`collapseSidebar`).
+	 * - Danh sách chỉ hiện cuộc đã có tin: trò chuyện riêng vừa mở chưa có tin không có dòng, người đó vẫn ở "Đồng nghiệp".
+	 * - Mục "Đồng nghiệp" đóng, mở được, nhớ lựa chọn theo công ty và người dùng.
+	 * - Dòng của cuộc đang mở nổi rõ; cuộc đang mở lấy theo địa chỉ `/nhan-tin/:id`, đúng cuộc khung bên phải đang hiện.
 	 */
 	// `fullBleed`: layout bỏ lề quanh vùng chính, màn Nhắn tin chiếm trọn từ dưới thanh trên cùng tới đáy, sát thanh bên như
-	// Zalo (chủ dự án yêu cầu 25/12/2026). Trang con `/nhan-tin/:id` nhận theo vì vue-router gộp `meta` của trang cha.
-	definePageMeta({ title: 'Nhắn tin', fullBleed: true });
+	// Zalo (chủ dự án yêu cầu 25/12/2026). `collapseSidebar`: layout thu thanh bên khi vào, trả lại khi rời (`useSidebar`).
+	// Trang con `/nhan-tin/:id` nhận theo vì vue-router gộp `meta` của trang cha.
+	definePageMeta({ title: 'Nhắn tin', fullBleed: true, collapseSidebar: true });
 
 	const route = useRoute();
 	const router = useRouter();
 	const toast = useToast();
 	const store = useChatStore();
-	const { conversations, filter, search, listLoading, listLoaded, nextCursor, loadingMore, activeId } = storeToRefs(store);
-	const { user } = useAuth();
+	const { conversations, filter, search, listLoading, listLoaded, nextCursor, loadingMore } = storeToRefs(store);
+	const { user, company } = useAuth();
 	const directory = useDirectoryStore();
 	const { employees, loaded: directoryLoaded, loading: directoryLoading } = storeToRefs(directory);
 	const { start, reconnecting } = useChatRealtime();
@@ -36,6 +50,12 @@
 		const n = Number(Array.isArray(raw) ? raw[0] : raw);
 		return Number.isInteger(n) && n > 0 ? n : null;
 	});
+
+	/**
+	 * Cuộc hiện ở danh sách: chỉ cuộc đã có tin. Store không còn thêm dòng tạm vào danh sách, lọc ở đây để chắc chắn không
+	 * có dòng "Chưa có tin nhắn"; người kia của trò chuyện riêng chưa có tin vẫn ở mục "Đồng nghiệp".
+	 */
+	const listed = computed(() => conversations.value.filter(c => c.lastMessage));
 
 	const searchText = ref(search.value);
 	let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -102,13 +122,52 @@
 	const peopleGroups = computed(() =>
 		chatPeopleGroups(employees.value, {
 			myId: user.value?.id ?? null,
-			excludeIds: directPartnerIds(conversations.value),
+			excludeIds: directPartnerIds(listed.value),
 			search: searchText.value,
 		}),
 	);
 
 	function onSelectPerson(employeeId: number): void {
 		void openDirectChat(employeeId);
+	}
+
+	// ─── Mục "Đồng nghiệp" đóng, mở (chủ dự án yêu cầu 25/12/2026) ──────────
+	function safeLocal(): Storage | null {
+		try {
+			return window.localStorage;
+		} catch {
+			return null;
+		}
+	}
+
+	const peopleKey = computed(() => chatPeopleOpenKey(company.value?.code, user.value?.id));
+	/** Lựa chọn người dùng đã tự bấm, nhớ theo công ty và người dùng; `null` là chưa bấm lần nào, dùng mặc định. */
+	const peopleRemembered = ref<boolean | null>(null);
+	watch(peopleKey, key => (peopleRemembered.value = readChatPeopleOpen(safeLocal(), key)), { immediate: true });
+
+	/**
+	 * Mặc định khi chưa bấm lần nào: có cuộc nào chưa. Chốt một lần, lúc danh sách Tất cả (không tìm) đã tải, để gửi tin đầu
+	 * xong (danh sách từ rỗng thành một cuộc) mục không tự gập lại ngay dưới tay người dùng.
+	 */
+	const peopleHasConversations = ref<boolean | null>(null);
+	watchEffect(() => {
+		if (peopleHasConversations.value !== null) return;
+		if (!listLoaded.value || listLoading.value || filter.value !== 'all' || search.value.trim()) return;
+		peopleHasConversations.value = listed.value.length > 0;
+	});
+
+	const peopleOpen = computed(() =>
+		chatPeopleOpen({
+			search: searchText.value,
+			remembered: peopleRemembered.value,
+			hasConversations: peopleHasConversations.value ?? listed.value.length > 0,
+		}),
+	);
+
+	function togglePeople(): void {
+		const next = !peopleOpen.value;
+		peopleRemembered.value = next;
+		writeChatPeopleOpen(safeLocal(), peopleKey.value, next);
 	}
 
 	// ─── Tạo nhóm ─────────────────────────────────────────────────────────────
@@ -163,8 +222,8 @@
 					'w-full border-gray-200 md:flex md:w-80 md:shrink-0 md:border-r lg:w-96 dark:border-gray-700',
 					openId ? 'hidden' : 'flex',
 				]"
-				:conversations="conversations"
-				:active-id="activeId ?? openId"
+				:conversations="listed"
+				:active-id="openId"
 				:my-id="user?.id ?? null"
 				:filter="filter"
 				:search="searchText"
@@ -176,6 +235,7 @@
 				:people-loading="directoryLoading"
 				:people-error="peopleError"
 				:opening-person="openingPerson"
+				:people-open="peopleOpen"
 				@select="select"
 				@update:filter="onFilter"
 				@update:search="onSearch"
@@ -184,6 +244,7 @@
 				@settings="onSettings"
 				@select-person="onSelectPerson"
 				@retry-people="loadPeople"
+				@toggle-people="togglePeople"
 			/>
 
 			<div :class="['min-w-0 flex-1 md:flex', openId ? 'flex' : 'hidden']">

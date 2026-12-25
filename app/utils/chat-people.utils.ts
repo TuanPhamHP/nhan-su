@@ -97,6 +97,44 @@ export function chatPeopleCount(groups: ChatPeopleGroup[]): number {
 	return groups.reduce((n, g) => n + g.people.length, 0);
 }
 
+// ─── Mục "Đồng nghiệp" đóng, mở ở màn Nhắn tin (chủ dự án yêu cầu 25/12/2026) ──
+
+/** Khoá `localStorage` nhớ mục "Đồng nghiệp" đang mở hay đóng: `chat-people-open:<mã công ty>:<id người dùng>`. */
+export function chatPeopleOpenKey(company: string | null | undefined, userId: number | null | undefined): string {
+	return `chat-people-open:${company ?? ''}:${userId ?? 0}`;
+}
+
+type FlagStore = Pick<Storage, 'getItem' | 'setItem'>;
+
+/** Lựa chọn đã nhớ (`'1'` mở, `'0'` đóng); chưa có, hỏng hay bộ nhớ bị chặn thì `null`. */
+export function readChatPeopleOpen(store: FlagStore | null | undefined, key: string): boolean | null {
+	try {
+		const v = store?.getItem(key);
+		return v === '1' ? true : v === '0' ? false : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Ghi lựa chọn vừa bấm; bộ nhớ bị chặn (chế độ riêng tư) thì thôi, vẫn đóng mở được trong lượt này. */
+export function writeChatPeopleOpen(store: FlagStore | null | undefined, key: string, open: boolean): void {
+	try {
+		store?.setItem(key, open ? '1' : '0');
+	} catch {
+		// bộ nhớ bị chặn
+	}
+}
+
+/**
+ * Mục "Đồng nghiệp" có mở không. Đang gõ tìm thì luôn mở để hiện người khớp. Người dùng đã tự bấm đóng, mở thì theo lựa
+ * chọn đã nhớ. Còn lại theo mặc định: chưa có cuộc nào thì mở, đã có ít nhất một cuộc thì đóng.
+ */
+export function chatPeopleOpen(opts: { search: string; remembered: boolean | null; hasConversations: boolean }): boolean {
+	if (opts.search.trim()) return true;
+	if (opts.remembered !== null) return opts.remembered;
+	return !opts.hasConversations;
+}
+
 // ─── Bộ chọn người `ChatMemberPicker` (thiết kế `20-chat.md` mục 23.3) ──────
 
 /** Một người trong bộ chọn người: dòng phụ "phòng · chức vụ", kèm mã và phòng để tìm, lọc. */

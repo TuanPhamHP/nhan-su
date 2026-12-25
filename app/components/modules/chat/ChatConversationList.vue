@@ -18,6 +18,9 @@
 	 * Lối vào nhanh (mục 22, chỗ chốt 42, 43): dưới các cuộc là mục "Đồng nghiệp" chia phòng ban, bấm một người là nhắn
 	 * riêng, nên không còn nút bút "Trò chuyện riêng". Mục này chỉ hiện ở bộ lọc Tất cả, và khi đã tải hết các trang cuộc:
 	 * cuộn tới cuối thì tải nốt cuộc trước rồi mới tới danh bạ.
+	 *
+	 * Chủ dự án yêu cầu 25/12/2026: danh sách chỉ nhận cuộc đã có tin (trang lọc trước khi truyền vào); mục "Đồng nghiệp"
+	 * đóng, mở được (`peopleOpen`, bấm tiêu đề thì báo `toggle-people`); dòng của cuộc đang mở nổi rõ (`ChatConversationRow`).
 	 */
 	const props = defineProps<{
 		conversations: ChatConversationItem[];
@@ -35,6 +38,8 @@
 		peopleError: boolean;
 		/** Người đang được mở cuộc. */
 		openingPerson: number | null;
+		/** Mục "Đồng nghiệp" đang mở (`chatPeopleOpen`: đang tìm thì luôn mở). */
+		peopleOpen: boolean;
 	}>();
 
 	const emit = defineEmits<{
@@ -46,6 +51,7 @@
 		settings: [id: number, body: ChatSettingsBody];
 		'select-person': [employeeId: number];
 		'retry-people': [];
+		'toggle-people': [];
 	}>();
 
 	const showPeople = computed(() => props.filter === 'all' && props.loaded && !props.hasMore);
@@ -201,8 +207,11 @@
 				:error="peopleError"
 				:search="search"
 				:opening-id="openingPerson"
+				collapsible
+				:open="peopleOpen"
 				@select="id => emit('select-person', id)"
 				@retry="emit('retry-people')"
+				@toggle="emit('toggle-people')"
 			/>
 		</div>
 

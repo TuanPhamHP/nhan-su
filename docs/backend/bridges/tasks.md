@@ -399,7 +399,8 @@ khác ngày thì ghi là từ chối kèm ghi chú). Chưa có API bỏ hạn.
   Xếp người dính vào việc trước, rồi thành viên dự án hoặc cùng phòng người thực hiện, rồi người khác. Không gợi ý chính mình.
 - Bình luận đã xoá vẫn trả trong hoạt động với `deleted: true`, `body: null`, không có file, để giao diện hiện "Bình luận đã
   xoá". Chỉ người viết sửa, xoá (`canEdit`).
-- File: PDF, ảnh JPG/PNG/GIF/WebP, Word, Excel, PowerPoint, ZIP; tối đa **20 MB** mỗi file, 50 file mỗi việc. Kiểm loại bằng
+- File: PDF, ảnh JPG/PNG/GIF/WebP, Word, Excel, PowerPoint (cả bản cũ `.doc`, `.xls`, `.ppt`; `.ppt` từ 25/12/2026), ZIP;
+  tối đa **20 MB** mỗi file, 50 file mỗi việc. Kiểm loại bằng
   chữ ký file, file `.exe` đổi đuôi `.pdf` → 400 `TASK_FILE_TYPE` (T-07). Quá cỡ → 413 `FILE_TOO_LARGE`, `details.maxBytes` =
   20971520 (từ 15/12/2026; trước đó 413 `UNKNOWN_ERROR`, mã `TASK_FILE_TOO_LARGE` không còn trả). Tên file giữ dấu tiếng Việt.
 - Gắn file vào bình luận: tải từng file lên trước (`POST …/attachments`), rồi gửi `attachmentIds` trong bình luận. Chỉ gắn
@@ -628,6 +629,9 @@ nhật); phòng dự án cần `join` và chỉ thành viên (hoặc ADMIN, DIRE
 
 Lô 1 chưa có màn hình mobile (F-19 để sau) nhưng mọi API dùng chung. Khi làm: Việc của tôi (`view=my`), chi tiết theo
 `refId` từ thông báo (`GET /tasks/:id` nhận id số), Báo xong, Nghiệm thu, Trả lại, bình luận. Mã ô phân hệ `tsk`.
+
+Từ 24/12/2026 tài liệu cho app ở `docs/mobile/tasks-kpi.md` (màn, route, mã lỗi, định tuyến push, kịch bản kiểm thử, đối chiếu
+trên sandbox); định tuyến push của mọi `TASK_*`, `KPI_*` ở `docs/bridges/fcm-notification-routing.json` bản 1.4.0.
 
 ---
 

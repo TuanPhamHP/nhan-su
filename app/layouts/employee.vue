@@ -2,16 +2,20 @@
 import ChatDock from '~/components/modules/chat/ChatDock.vue';
 
 const { load: loadDirectory } = useDirectoryStore();
-const { isOpen, close, open } = useSidebar();
+const { isOpen, close, open, followPage } = useSidebar();
 const uiStore = useUiStore();
 const route = useRoute();
 /** Trang khai `definePageMeta({ fullBleed: true })` (màn Nhắn tin) chiếm trọn vùng chính: không lề, trang tự lo cuộn. */
 const fullBleed = computed(() => !!route.meta.fullBleed);
+/** Trang khai `definePageMeta({ collapseSidebar: true })` (màn Nhắn tin): máy tính thu thanh bên khi vào, trả lại khi rời. */
+const collapseSidebar = computed(() => !!route.meta.collapseSidebar);
 
 onMounted(() => {
 	loadDirectory();
 	if (window.innerWidth >= 1024) open();
+	followPage(collapseSidebar.value);
 });
+watch(collapseSidebar, followPage);
 </script>
 
 <template>
