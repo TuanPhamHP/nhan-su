@@ -11,8 +11,34 @@ export type ChatParticipantRole = 'OWNER' | 'DEPUTY' | 'MEMBER';
 /** `DISSOLVED`: nhóm đã giải tán (lô 1B). `OTHER_INACTIVE`: người kia trong trò chuyện riêng đã nghỉ việc. */
 export type ChatReadOnlyReason = 'DISSOLVED' | 'OTHER_INACTIVE';
 
-/** `TASK` (lô 1C) hiện thẻ việc từ trường `task`; `ASSISTANT` có ở đợt 3, web hiện như tin chữ bằng `preview`. */
-export type ChatMessageKind = 'TEXT' | 'SYSTEM' | 'TASK' | 'ASSISTANT';
+/**
+ * `TASK` (lô 1C) hiện thẻ việc từ trường `task`; `STICKER` (25/12/2026) hiện ảnh từ trường `sticker`; `ASSISTANT` có ở đợt 3,
+ * web hiện như tin chữ bằng `preview`. Loại lạ (máy chủ thêm sau) cũng hiện `preview`, không ẩn tin.
+ */
+export type ChatMessageKind = 'TEXT' | 'SYSTEM' | 'TASK' | 'ASSISTANT' | 'STICKER';
+
+/**
+ * Một sticker (bridge mục 2.14). `url` là ảnh công khai, không ký, không hết hạn, trình duyệt cache vĩnh viễn: hiện thẳng bằng
+ * `<img :src="url">`. PNG, WebP hoặc GIF, có thể là ảnh động (`animated`), cạnh tối đa 512 px.
+ */
+export interface ChatSticker {
+	id: number;
+	packId: number;
+	url: string;
+	width: number;
+	height: number;
+	animated: boolean;
+}
+
+/** Một bộ sticker công ty được dùng (`GET /v1/chat/stickers`), theo thứ tự bảng chọn. */
+export interface ChatStickerPack {
+	id: number;
+	name: string;
+	description: string | null;
+	/** Ảnh bìa ở thanh chọn bộ. */
+	cover: ChatSticker;
+	stickers: ChatSticker[];
+}
 
 export type ChatEmployeeStatus = 'ACTIVE' | 'INACTIVE' | string;
 
@@ -214,6 +240,8 @@ export interface ChatMessage {
 	reactions?: ChatReaction[];
 	/** Lô 1C: thẻ việc của tin `TASK`, null với loại tin khác. */
 	task?: ChatTaskCard | null;
+	/** 25/12/2026: sticker của tin `STICKER`; null với loại khác, tin đã thu hồi, đã xoá. Bộ đã gỡ vẫn hiện. */
+	sticker?: ChatSticker | null;
 	/**
 	 * 25/12/2026: xem trước link đầu tiên của tin chữ. Null khi người gửi tắt, trang không đọc được, tin đã thu hồi, xoá, hoặc
 	 * máy chủ còn đang đọc trang (khi đó vài giây sau có `message.updated` kèm trường này).
@@ -244,6 +272,8 @@ export interface ChatMessageView extends ChatMessage {
 	localReplyToId?: number | null;
 	/** Tin tạm: người gửi đã bấm x ở khung xem trước link, gửi (và gửi lại) kèm `linkPreview: false`. */
 	localLinkPreviewOff?: boolean;
+	/** Tin tạm sticker: id sticker để gửi (và gửi lại). */
+	localStickerId?: number;
 }
 
 export interface ChatMessagesQuery {
@@ -261,6 +291,8 @@ export interface SendChatMessageBody {
 	replyToId?: number;
 	/** Mặc định `true`; `false` khi người gửi bấm x ở khung xem trước link của ô soạn (bridge mục 2.5, 2.13). */
 	linkPreview?: boolean;
+	/** Tin sticker (bridge mục 2.14): đứng riêng, không kèm `body`, `attachmentIds`; `replyToId` vẫn được. */
+	stickerId?: number;
 }
 
 /**

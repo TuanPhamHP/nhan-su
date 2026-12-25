@@ -12,8 +12,17 @@
 	import { useAuthStore } from '~/stores/auth';
 	import { useChatStore } from '~/stores/chat';
 	import { useChatDockStore } from '~/stores/chat-dock';
+	import { useChatStickerStore } from '~/stores/chat-stickers';
 	import { useDirectoryStore } from '~/stores/directory';
-	import type { ChatAttachment, ChatGalleryItem, ChatLinkPreview, ChatMessageView, ChatReactionKey } from '~/types/chat.types';
+	import type {
+		ChatAttachment,
+		ChatGalleryItem,
+		ChatLinkPreview,
+		ChatMessageView,
+		ChatReactionKey,
+		ChatSticker,
+	} from '~/types/chat.types';
+	import { isChatStickerUnavailable } from '~/utils/chat-sticker.utils';
 	import { groupPermissions, messageActions, type ChatConversationContext } from '~/utils/chat-permissions.utils';
 	import { canAssignFromMessage, tasksModuleEnabled } from '~/utils/chat-task.utils';
 	import {
@@ -88,6 +97,7 @@
 	const { modules } = storeToRefs(useAuthStore());
 	const directory = useDirectoryStore();
 	const { employees } = storeToRefs(directory);
+	const stickerStore = useChatStickerStore();
 	const toast = useToast();
 	const router = useRouter();
 	const { emitTyping } = useChatRealtime();
@@ -348,6 +358,27 @@
 			await store.send({ ...payload, replyTo: reply });
 		} catch {
 			// Bong bóng tự hiện lỗi kèm nút Gửi lại; không toast thêm.
+		}
+	}
+
+	/**
+	 * Gửi sticker vừa bấm ở bảng chọn (25/12/2026, bridge mục 2.14): kèm tin đang trả lời rồi đóng thanh trả lời. Sticker đã gỡ
+	 * (`CHAT_STICKER_UNAVAILABLE`) thì toast câu của máy chủ, bỏ khỏi "Gần đây", tải lại bảng chọn; tin tạm thành lỗi. Lỗi khác
+	 * thì như `send`: bong bóng tự hiện lỗi kèm nút Gửi lại.
+	 */
+	async function sendSticker(sticker: ChatSticker): Promise<void> {
+		if (readOnly.value) return;
+		const reply = replyTo.value;
+		replyTo.value = null;
+		forceScroll.value = true;
+		pinned = true;
+		try {
+			await store.sendSticker(sticker, reply);
+		} catch (err) {
+			if (!isChatStickerUnavailable(err)) return;
+			toast.error(err instanceof Error ? err.message : 'Sticker này không còn dùng được.');
+			stickerStore.forgetRecent(sticker.id);
+			void stickerStore.load({ force: true }).catch(() => undefined);
 		}
 	}
 
@@ -984,6 +1015,7 @@
 				:editing="editing"
 				:can-assign="canAssign"
 				@send="send"
+				@sticker="sendSticker"
 				@assign="openAssign(null)"
 				@save-edit="saveEdit"
 				@cancel-reply="replyTo = null"

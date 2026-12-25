@@ -6,6 +6,7 @@
 	import ChatTaskCard from '~/components/modules/chat/ChatTaskCard.vue';
 	import { EMOJI_MAP } from '~/types/announcement.types';
 	import type { ChatAttachment, ChatMessageView, ChatReactionKey } from '~/types/chat.types';
+	import { chatStickerBox } from '~/utils/chat-sticker.utils';
 	import { formatChatClock, messageText, reactionChips, replyQuote } from '~/utils/chat.utils';
 
 	/**
@@ -21,6 +22,10 @@
 	 * trên khối tin như trước. Tin của người khác có cột ảnh bên trái (`gutter`); tin cuối của khối hiện ảnh người gửi ở đó
 	 * (`showAvatar`), mép trên của ảnh ngang mép trên của bong bóng chữ, ảnh, file hay thẻ việc của chính tin đó như Zalo.
 	 * Tin trả lời thì khung trích là một dòng riêng phía trên, ảnh không ngang khung trích.
+	 *
+	 * Tin sticker (25/12/2026, bridge mục 2.14): không có bong bóng, ảnh cạnh dài 128 px giữ tỉ lệ `width`×`height` (khung giữ
+	 * chỗ trước khi ảnh tải xong), ảnh động tự chạy, giờ ở dưới ảnh. Cảm xúc, trả lời, ghim, thu hồi như tin thường; không có Sửa,
+	 * Sao chép (`messageActions` tự bỏ vì tin không có chữ). Thu hồi thì `sticker` null, hiện dòng mờ như tin thường.
 	 */
 	const props = defineProps<{
 		message: ChatMessageView;
@@ -72,15 +77,21 @@
 	});
 	/** Lô 1C: tin `TASK` hiện thẻ việc thay cho bong bóng chữ. Thu hồi, xoá thì về dòng mờ như tin thường. */
 	const taskCard = computed(() => (!muted.value && props.message.kind === 'TASK' ? (props.message.task ?? null) : null));
-	const showBubble = computed(() => !taskCard.value && (muted.value || !!body.value));
+	/** Tin `STICKER` có ảnh thì vẽ ảnh thay cho bong bóng; thiếu `sticker` (bất thường) thì về bong bóng `preview` "[Sticker]". */
+	const sticker = computed(() => (!muted.value && props.message.kind === 'STICKER' ? (props.message.sticker ?? null) : null));
+	const stickerSize = computed(() => (sticker.value ? chatStickerBox(sticker.value.width, sticker.value.height) : null));
+	const showBubble = computed(() => !taskCard.value && !sticker.value && (muted.value || !!body.value));
 	const attachments = computed(() => (muted.value ? [] : (props.message.attachments ?? [])));
 	const chips = computed(() => (muted.value ? [] : reactionChips(props.message.reactions, props.myId)));
 	const quote = computed(() => (props.message.replyTo && !muted.value ? replyQuote(props.message.replyTo) : null));
 	const clock = computed(() => formatChatClock(props.message.createdAt));
 	/** Xem trước link (bridge mục 2.13): máy chủ đã bỏ ở tin thu hồi, xoá; ở đây chặn thêm cho chắc. */
 	const linkPreview = computed(() => (muted.value ? null : (props.message.linkPreview ?? null)));
-	/** Tin không có bong bóng chữ mà có ảnh, file: giờ hiện dưới ảnh, file. */
-	const timeBelowAttachments = computed(() => !showBubble.value && !taskCard.value && attachments.value.length > 0);
+	/**
+	 * Tin không có bong bóng chữ mà có ảnh, file hay sticker: giờ hiện dưới nội dung, một chỗ chung cho cả ba (thẻ việc tự vẽ giờ
+	 * ở chân thẻ, bong bóng thì giờ ở trong bong bóng).
+	 */
+	const timeBelowContent = computed(() => !showBubble.value && !taskCard.value && (attachments.value.length > 0 || !!sticker.value));
 
 	function chipTitle(ids: number[]): string {
 		return ids.map(id => props.names.get(id) ?? 'Một người').join(', ');
@@ -225,8 +236,25 @@
 						:sending="message.localState === 'sending'"
 						@open="a => emit('open', message, a)"
 					/>
+					<!-- Sticker: không bong bóng, đúng tỉ lệ, ảnh động tự chạy (tin sticker không có file nên không đứng cùng ảnh, file). -->
+					<div v-if="sticker && stickerSize" class="flex max-w-full" data-chat-sticker-message :data-sticker-id="sticker.id">
+						<img
+							:src="sticker.url"
+							alt="Sticker"
+							:width="stickerSize.width"
+							:height="stickerSize.height"
+							:style="{ width: `${stickerSize.width}px`, height: `${stickerSize.height}px` }"
+							:class="[
+								'max-w-full object-contain',
+								message.localState === 'sending' ? 'opacity-70' : '',
+								message.localState === 'failed' ? 'rounded-xl ring-1 ring-red-400' : '',
+							]"
+							draggable="false"
+						/>
+					</div>
+					<!-- Chỗ hiện giờ chung của tin không có bong bóng (ảnh, file, sticker). -->
 					<time
-						v-if="timeBelowAttachments"
+						v-if="timeBelowContent"
 						:datetime="message.createdAt"
 						class="-mt-0.5 px-1 text-[10px] leading-none text-gray-400 tabular-nums dark:text-gray-500"
 						data-chat-time

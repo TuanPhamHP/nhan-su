@@ -19,6 +19,7 @@ import type {
 	ChatReactionKey,
 	ChatSettingsBody,
 	ChatSettingsResult,
+	ChatStickerPack,
 	ChatTaskCard,
 	ChatUnreadCount,
 	ChatUploadedAttachment,
@@ -365,6 +366,14 @@ export const useChatService = () => {
 				params: { taskIds: taskIds.join(',') },
 			});
 			return res.data;
+		},
+
+		// ─── Sticker (25/12/2026, bridge mục 2.14) ──────────────────────────
+
+		/** Các bộ sticker công ty mình được dùng, theo thứ tự bảng chọn; rỗng khi chưa có bộ nào. */
+		async stickerPacks(): Promise<ChatStickerPack[]> {
+			const res = await authFetch<ApiResponse<{ packs: ChatStickerPack[] }>>('/v1/chat/stickers');
+			return res.data.packs ?? [];
 		},
 
 		// ─── Xoá tin của người đã nghỉ (lô 1C, bridge mục 2.12, quyền `chat:erase`) ──
