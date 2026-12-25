@@ -8,6 +8,7 @@ import { clearExpiryBannerDismissals } from '~/utils/module-expiry';
 import { useNotificationStore } from '~/stores/notification';
 import { useChatStore } from '~/stores/chat';
 import { useChatDockStore } from '~/stores/chat-dock';
+import { useChatStickerStore } from '~/stores/chat-stickers';
 
 const ACCESS_TOKEN_KEY = 'access_token';
 const REFRESH_TOKEN_KEY = 'refresh_token';
@@ -67,6 +68,8 @@ export const useAuthStore = defineStore('auth', () => {
 		// Nhắn tin: danh sách cuộc, cuộc đang mở, số chưa đọc đều là của người và công ty cũ. Cửa sổ chat nổi cũng vậy.
 		useChatStore().reset();
 		useChatDockStore().reset();
+		// Bộ sticker theo công ty, "Gần đây" theo người và công ty.
+		useChatStickerStore().reset();
 		useUiStore().previewAs(null);
 	}
 

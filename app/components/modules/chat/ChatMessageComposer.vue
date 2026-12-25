@@ -1,9 +1,11 @@
 <script setup lang="ts">
 	import ChatComposer from '~/components/modules/chat/ChatComposer.vue';
 	import ChatLinkPreviewStrip from '~/components/modules/chat/ChatLinkPreviewStrip.vue';
+	import ChatStickerPicker from '~/components/modules/chat/ChatStickerPicker.vue';
 	import { useChatLinkPreview } from '~/composables/useChatLinkPreview';
 	import { useChatService } from '~/services';
-	import type { ChatAttachment, ChatLinkPreview, ChatMentionCandidate, ChatMessageView } from '~/types/chat.types';
+	import { useChatStickerStore } from '~/stores/chat-stickers';
+	import type { ChatAttachment, ChatLinkPreview, ChatMentionCandidate, ChatMessageView, ChatSticker } from '~/types/chat.types';
 	import {
 		CHAT_MENTION_MAX,
 		activeMentionQuery,
@@ -50,6 +52,9 @@
 	 * - **Sửa tin**: ô chuyển sang chế độ sửa, Enter lưu, Esc hay X thì thôi.
 	 * - **Xem trước link** (bridge mục 2.13): có link `http(s)` trong chữ đang gõ thì sau nửa giây hiện khung giữa thanh công cụ
 	 *   và ô nhập (`useChatLinkPreview`). Bấm x thì tin gửi đi kèm `linkPreview: false`. Đang sửa tin thì không có khung.
+	 * - **Sticker** (25/12/2026, bridge mục 2.14): nút mặt cười đầu thanh công cụ mở bảng chọn (`ChatStickerPicker`) phía trên ô
+	 *   soạn. Công ty chưa có bộ nào thì ẩn nút. Bấm một sticker là báo `sticker` cho khung cuộc gửi ngay (kèm tin đang trả lời),
+	 *   không đụng chữ đang soạn, và đưa sticker lên đầu "Gần đây"; bảng chọn vẫn mở để gửi tiếp. Bấm ra ngoài hay Esc thì đóng.
 	 */
 	const props = defineProps<{
 		conversationId: number;
@@ -75,6 +80,8 @@
 		];
 		/** Lô 1C: bấm nút Giao việc, khung cuộc mở form. */
 		assign: [];
+		/** Bấm một sticker ở bảng chọn: khung cuộc gửi ngay. */
+		sticker: [sticker: ChatSticker];
 		'save-edit': [payload: { body: string }];
 		'cancel-reply': [];
 		'cancel-edit': [];
@@ -285,6 +292,60 @@
 		addFiles(named);
 	}
 
+	// ─── Sticker (25/12/2026) ───────────────────────────────────────────────
+
+	const stickers = useChatStickerStore();
+	const { packs: stickerPacks, recents: stickerRecents, loading: stickersLoading, error: stickersError } = storeToRefs(stickers);
+	const stickerOpen = ref(false);
+	const stickerButton = ref<HTMLElement | null>(null);
+	const stickerPanel = ref<HTMLElement | null>(null);
+	/** Công ty chưa có bộ sticker nào (hay chưa tải được) thì không có nút. */
+	const hasStickers = computed(() => stickerPacks.value.length > 0);
+
+	function closeSticker(): void {
+		stickerOpen.value = false;
+	}
+
+	function toggleSticker(): void {
+		if (stickerOpen.value) {
+			closeSticker();
+			return;
+		}
+		closeSuggest();
+		stickerOpen.value = true;
+		// Tải lại khi lần trước đã quá 5 phút (người vận hành vừa đổi ở control plane); lỗi thì bảng chọn hiện nút Thử lại.
+		void stickers.load().catch(() => undefined);
+	}
+
+	function retryStickers(): void {
+		void stickers.load({ force: true }).catch(() => undefined);
+	}
+
+	function pickSticker(s: ChatSticker): void {
+		if (props.disabled || props.editing) return;
+		stickers.recordRecent(s.id);
+		emit('sticker', s);
+	}
+
+	/** Bấm ra ngoài bảng chọn (và ngoài nút mở) thì đóng. */
+	function onOutsidePointer(e: PointerEvent): void {
+		const target = e.target as Node | null;
+		if (!target || stickerPanel.value?.contains(target) || stickerButton.value?.contains(target)) return;
+		closeSticker();
+	}
+
+	watch(stickerOpen, open => {
+		if (open) document.addEventListener('pointerdown', onOutsidePointer, true);
+		else document.removeEventListener('pointerdown', onOutsidePointer, true);
+	});
+
+	// Esc đóng bảng chọn trước (pha capture), không đóng thanh trả lời hay thôi sửa tin cùng lúc.
+	useEscapeLayer(() => stickerOpen.value, closeSticker);
+
+	onMounted(() => {
+		void stickers.load().catch(() => undefined);
+	});
+
 	// ─── Nhắc tên ───────────────────────────────────────────────────────────
 
 	const suggest = reactive({
@@ -318,6 +379,8 @@
 		if (suggest.open && hit.query === suggest.query) return;
 		suggest.query = hit.query;
 		suggest.open = true;
+		// Gợi ý nhắc tên và bảng chọn sticker cùng mở lên trên ô soạn: chỉ để một cái.
+		closeSticker();
 		suggest.index = 0;
 		if (suggestTimer) clearTimeout(suggestTimer);
 		suggestTimer = setTimeout(() => void loadSuggest(hit.query), 150);
@@ -347,6 +410,8 @@
 	}
 
 	function onKeydown(e: KeyboardEvent): void {
+		// Esc đã được lớp nổi phía trên dùng (bảng chọn sticker, `useEscapeLayer`) thì thôi.
+		if (e.key === 'Escape' && e.defaultPrevented) return;
 		if (suggest.open && suggest.items.length) {
 			if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
 				e.preventDefault();
@@ -419,6 +484,7 @@
 		() => props.editing,
 		(m, prev) => {
 			closeSuggest();
+			closeSticker();
 			if (m) {
 				if (!prev) savedDraft = { text: draft.value, mentions: mentions.value };
 				const decoded = decodeMentions(m.body ?? '');
@@ -450,6 +516,7 @@
 			notice.value = null;
 			savedDraft = null;
 			closeSuggest();
+			closeSticker();
 			resetLinkPreview();
 		},
 	);
@@ -457,6 +524,7 @@
 	onBeforeUnmount(() => {
 		clearFiles();
 		closeSuggest();
+		document.removeEventListener('pointerdown', onOutsidePointer, true);
 	});
 
 	/** Đưa con trỏ vào ô soạn (vừa bấm Trả lời, vừa mở cuộc). */
@@ -515,6 +583,21 @@
 				</div>
 
 				<!--
+					Bảng chọn sticker: mở LÊN trên ô soạn như gợi ý nhắc tên. Rộng tối đa 22rem, hẹp hơn thì vừa đúng khung (cửa sổ chat
+					nổi 360 px, điện thoại), không tràn ra ngoài.
+				-->
+				<div v-if="stickerOpen && !editing" ref="stickerPanel" class="absolute right-0 bottom-full left-0 z-30 mb-2 flex px-2">
+					<ChatStickerPicker
+						:packs="stickerPacks"
+						:recents="stickerRecents"
+						:loading="stickersLoading"
+						:error="stickersError"
+						@pick="pickSticker"
+						@retry="retryStickers"
+					/>
+				</div>
+
+				<!--
 					Ba phần ngăn nhau bằng đường kẻ mảnh như Zalo (chủ dự án yêu cầu 25/12/2026): thanh công cụ trên cùng; rồi phần giữa
 					(sửa tin, trả lời, file chờ gửi, lỗi, xem trước link) khi có; rồi dải nhập chữ của `ChatComposer` (`flat`).
 				-->
@@ -522,9 +605,27 @@
 					v-if="!editing"
 					class="flex items-center gap-0.5 overflow-x-auto px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 					role="toolbar"
-					aria-label="Đính kèm và giao việc"
+					aria-label="Sticker, đính kèm và giao việc"
 					data-chat-composer-toolbar
 				>
+					<!-- Sticker: chỉ icon để thanh vẫn vừa cửa sổ chat nổi 360 px cùng ba nút có chữ. -->
+					<button
+						v-if="hasStickers"
+						ref="stickerButton"
+						type="button"
+						:class="[
+							'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-gray-50',
+							stickerOpen ? 'bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-50' : '',
+						]"
+						title="Sticker"
+						aria-label="Sticker"
+						:aria-expanded="stickerOpen"
+						:disabled="disabled"
+						data-chat-sticker-button
+						@click="toggleSticker"
+					>
+						<Icon name="heroicons:face-smile" class="h-5 w-5 shrink-0" />
+					</button>
 					<button
 						type="button"
 						class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-gray-50"

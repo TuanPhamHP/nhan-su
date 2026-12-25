@@ -13,6 +13,8 @@ Cho web `nhan-su` (và mobile ở C-15, sau khi web test đủ đợt 1). Thiế
   kèm `messageSeq`. Không thêm route.
 - **Xem trước link (25/12/2026, mục 2.13):** route mới `GET /link-preview`, tin có thêm `linkPreview`, gửi tin nhận thêm
   `linkPreview: false`.
+- **Sticker (25/12/2026, mục 2.14):** route mới `GET /stickers`, gửi tin nhận thêm `stickerId`, loại tin mới `STICKER` có
+  trường `sticker`. Ảnh công khai ở `GET /v1/public/stickers/:id`.
 
 **Đổi so với bản lô 1A** (web lô 1A vẫn chạy, chỉ thêm trường):
 - Tin có thêm `clientMessageId`, `replyTo`, `attachments`, `reactions`.
@@ -168,7 +170,8 @@ Một tin:
 ```
 
 - `kind`: `TEXT`; `SYSTEM` (`sender` null, `body` null, hiện `preview` ở giữa khung, `system` có `event`, `actorName`,
-  `targetNames`, `title`, `messageSeq`); `TASK` (thẻ việc, `body` null, có `task`, mục 2.11); `ASSISTANT` ở đợt 3.
+  `targetNames`, `title`, `messageSeq`); `TASK` (thẻ việc, `body` null, có `task`, mục 2.11); `STICKER` (từ 25/12/2026,
+  `body` null, có `sticker`, mục 2.14); `ASSISTANT` ở đợt 3. Client gặp loại lạ thì hiện `preview`, không ẩn tin.
 - `system.event` (chữ hiện lấy từ `preview`, client không tự ghép): `GROUP_CREATED`, `MEMBERS_ADDED`, `MEMBER_REMOVED`,
   `MEMBER_LEFT`, `GROUP_RENAMED`, `AVATAR_CHANGED`, `DEPUTY_ADDED`, `DEPUTY_REMOVED`, `OWNER_TRANSFERRED`, `GROUP_DISSOLVED`;
   từ 25/12/2026 thêm `MESSAGE_PINNED` ("Lan đã ghim một tin nhắn"), `MESSAGE_UNPINNED` ("Lan đã bỏ ghim một tin nhắn"), có ở
@@ -405,6 +408,45 @@ Màn cho ADMIN (hoặc người được tick `chat:erase`), đặt ở trang Nh
   ảnh lỗi thì ẩn phần ảnh; tiêu đề đậm tối đa 2 dòng, mô tả tối đa 2 dòng, tên trang màu link. Bấm khung mở `url` ở tab mới
   (`rel="noopener noreferrer"`). `title`, `description` là chữ thuần, hiện bằng nội suy chữ, không dùng `v-html`.
 
+### 2.14 Sticker (25/12/2026)
+
+Bộ sticker do người vận hành dựng ở control plane, mở cho mọi công ty hoặc một số công ty. Bộ mở cho công ty nào thì mọi
+nhân viên công ty đó thấy ngay trong bảng chọn, không có bước tự thêm bộ (thiết kế `20-chat.md` mục 26).
+
+`GET /v1/chat/stickers` → các bộ công ty mình được dùng, theo thứ tự bảng chọn:
+
+```json
+{ "packs": [
+  { "id": 4, "name": "Mèo văn phòng", "description": "Mèo đi làm mỗi ngày",
+    "cover": { "id": 31, "packId": 4, "url": "https://api…/v1/public/stickers/31", "width": 512, "height": 512, "animated": false },
+    "stickers": [ { "id": 31, "packId": 4, "url": "https://api…/v1/public/stickers/31", "width": 512, "height": 512, "animated": false } ] }
+] }
+```
+
+- `packs` rỗng khi chưa có bộ nào: ẩn nút sticker hoặc hiện "Chưa có sticker".
+- Người vận hành đổi ở control plane (thêm, gỡ bộ, đổi công ty được dùng) thì API áp dụng trong vòng 30 giây. Web gọi lại khi
+  mở bảng chọn nếu lần tải trước đã quá vài phút.
+- `url` là ảnh **công khai**, không phải link ký, không hết hạn, không đổi theo thời gian: hiện thẳng bằng `<img :src="url">`,
+  trình duyệt cache vĩnh viễn. Ảnh là PNG, WebP hoặc GIF, có thể là ảnh động (`animated`), cạnh tối đa 512 px.
+- "Gần đây" (sticker mình vừa gửi) lưu trên máy người dùng, máy chủ không giữ.
+
+**Gửi:** `POST /v1/chat/conversations/:id/messages` `{ "clientMessageId": "…", "stickerId": 31 }`, có thể kèm `replyToId`.
+
+- Tin sticker đứng riêng: kèm `body` hay `attachmentIds` thì 400 `CHAT_STICKER_ALONE`.
+- Sticker không có, bộ đã gỡ, bộ không mở cho công ty mình, sticker đã gỡ khỏi bộ: 400 `CHAT_STICKER_UNAVAILABLE` (bỏ sticker
+  khỏi "Gần đây" rồi tải lại bảng chọn).
+- Gửi lại cùng `clientMessageId` thì nhận lại tin cũ với 200 như tin thường.
+- Bấm một sticker là gửi luôn (như Zalo), không qua ô soạn.
+
+**Tin sticker:** `kind: "STICKER"`, `body` null, `attachments` rỗng, `preview` "[Sticker]", có trường
+`sticker: { id, packId, url, width, height, animated }` (dạng như trên). Socket `message.created` mang đủ `sticker` kèm `url`.
+
+- Hiện ảnh không có bong bóng, khoảng 120–140 px, giữ tỉ lệ `width`×`height`; giờ, cảm xúc, trả lời, ghim như tin thường.
+- Sửa tin sticker không được (409 `CHAT_MESSAGE_UNAVAILABLE`): ẩn mục Sửa. Thu hồi trong 24 giờ được: `sticker` thành null.
+- Trích dẫn khi trả lời tin sticker có `preview` "[Sticker]".
+- Bộ đã gỡ hay sticker đã gỡ khỏi bộ thì tin cũ vẫn hiện sticker như cũ (ảnh vẫn phục vụ).
+- Các trường khác của tin có giá trị cho mọi loại tin; loại lạ thì hiện `preview`.
+
 ## 3. Kênh thời gian thực `/chat`
 
 ```ts
@@ -472,6 +514,8 @@ nối. Sửa, thu hồi, cảm xúc xảy ra lúc mất kết nối không có t
 | `CHAT_ERASE_ACTIVE_EMPLOYEE` | 409 | Xoá tin của người còn làm (lô 1C) |
 | `CHAT_TASK_CARD_FAILED` | 500 | Đã tạo việc nhưng chưa đăng được thẻ; `details.code` là số hiệu việc (lô 1C) |
 | `CHAT_LINK_PREVIEW_RATE_LIMIT` | 429 | Gọi `GET /link-preview` quá 30 lần một phút (mục 2.13) |
+| `CHAT_STICKER_UNAVAILABLE` | 400 | Sticker không có, bộ đã gỡ, bộ không mở cho công ty, sticker đã gỡ khỏi bộ (mục 2.14) |
+| `CHAT_STICKER_ALONE` | 400 | Gửi sticker kèm chữ hay file (mục 2.14) |
 | `FILE_TOO_LARGE` | 413 | Ảnh trong tin quá 5 MB, file quá 20 MB, ảnh nhóm quá 2 MB (`details.maxBytes`) |
 
 Lỗi kiểm dữ liệu (rỗng, quá dài, `clientMessageId` sai dạng, `q` dưới 2 ký tự) là 400 như mọi API.

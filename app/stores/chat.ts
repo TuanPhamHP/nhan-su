@@ -17,6 +17,7 @@ import type {
 	ChatReactionKey,
 	ChatReadUpdatedEvent,
 	ChatSettingsBody,
+	ChatSticker,
 	ChatTypingEvent,
 	ChatUnreadChangedEvent,
 	CreateChatTaskBody,
@@ -527,10 +528,12 @@ export const useChatStore = defineStore('chat', () => {
 		const clientMessageId = local.clientMessageId ?? '';
 		const at = session;
 		try {
+			// Tin sticker đứng riêng (bridge mục 2.14): chỉ `stickerId` và `replyToId`, không kèm chữ, file.
 			const saved = await useChatService().sendMessage(conversationId, {
 				clientMessageId,
-				...(local.body ? { body: local.body } : {}),
-				...(local.localAttachmentIds?.length ? { attachmentIds: local.localAttachmentIds } : {}),
+				...(local.localStickerId ? { stickerId: local.localStickerId } : {}),
+				...(local.body && !local.localStickerId ? { body: local.body } : {}),
+				...(local.localAttachmentIds?.length && !local.localStickerId ? { attachmentIds: local.localAttachmentIds } : {}),
 				...(local.localReplyToId ? { replyToId: local.localReplyToId } : {}),
 				...(local.localLinkPreviewOff ? { linkPreview: false } : {}),
 			});
@@ -607,6 +610,55 @@ export const useChatStore = defineStore('chat', () => {
 			localAttachmentIds: out.attachments.map(a => a.id),
 			localReplyToId: reply?.id ?? null,
 			localLinkPreviewOff: out.linkPreview === false,
+		};
+		messages.value = [...messages.value, local];
+		return deliver(id, local);
+	}
+
+	/**
+	 * Gửi một sticker (25/12/2026, bridge mục 2.14): như `send`, tin tạm hiện ngay với ảnh sticker, mã `clientMessageId` sinh
+	 * trước; `replyTo` là tin đang trả lời. Lỗi thì ném cho nơi gọi (sticker đã gỡ là `CHAT_STICKER_UNAVAILABLE`), tin tạm thành lỗi.
+	 */
+	async function sendSticker(sticker: ChatSticker, replyTo: ChatMessageView | null = null): Promise<void> {
+		const id = activeId.value;
+		const me = useAuthStore().user;
+		if (!id || !me) return;
+		const at = session;
+		if (hasNewer.value) await jumpToLatest().catch(() => undefined);
+		if (at !== session || activeId.value !== id) return;
+		const local: ChatMessageView = {
+			id: -Date.now(),
+			conversationId: id,
+			seq: Number.MAX_SAFE_INTEGER,
+			kind: 'STICKER',
+			sender: { id: me.id, fullName: me.fullName },
+			body: null,
+			mentionIds: [],
+			preview: '[Sticker]',
+			system: null,
+			replyTo: replyTo
+				? {
+						id: replyTo.id,
+						seq: replyTo.seq,
+						senderName: replyTo.sender?.fullName ?? null,
+						preview: replyTo.preview,
+						unavailable: false,
+					}
+				: null,
+			attachments: [],
+			reactions: [],
+			sticker,
+			linkPreview: null,
+			sentVia: 'APP',
+			editedAt: null,
+			recalled: false,
+			erased: false,
+			pinnedAt: null,
+			createdAt: new Date().toISOString(),
+			clientMessageId: newClientMessageId(),
+			localState: 'sending',
+			localReplyToId: replyTo?.id ?? null,
+			localStickerId: sticker.id,
 		};
 		messages.value = [...messages.value, local];
 		return deliver(id, local);
@@ -1012,6 +1064,7 @@ export const useChatStore = defineStore('chat', () => {
 		reloadActiveMessages,
 		loadPins,
 		send,
+		sendSticker,
 		assignTask,
 		retry,
 		discard,
