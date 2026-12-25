@@ -2,7 +2,7 @@ import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
 import type { ChatMember, ChatMessage, ChatMessageView, ChatTaskCard } from '~/types/chat.types';
 import type { ModuleEntitlement } from '~/types/entitlement.types';
-import type { TaskStatus } from '~/types/tasks.types';
+import type { TaskDetail, TaskStatus } from '~/types/tasks.types';
 import { stripMentionTokens } from '~/utils/chat.utils';
 import { STATUS_LABELS, shortDate } from '~/utils/tasks.utils';
 
@@ -34,6 +34,37 @@ export function taskTitleFromMessage(body: string | null | undefined): string {
 	const chars = Array.from(flat);
 	if (chars.length <= CHAT_TASK_TITLE_MAX) return flat;
 	return chars.slice(0, CHAT_TASK_TITLE_MAX).join('').trimEnd();
+}
+
+/**
+ * Mô tả điền sẵn khi "Giao việc từ tin này" (chủ dự án yêu cầu 25/12/2026, thay cho điền vào tên việc): chữ thuần của tin,
+ * token nhắc tên thành `@Tên`, giữ xuống dòng và link, cắt còn 2000 ký tự như máy chủ (tính như `string.length`, không cắt
+ * đôi emoji).
+ */
+export function taskDescriptionFromMessage(body: string | null | undefined): string {
+	const text = stripMentionTokens(body ?? '').trim();
+	if (text.length <= CHAT_TASK_DESCRIPTION_MAX) return text;
+	let out = '';
+	for (const ch of text) {
+		if (out.length + ch.length > CHAT_TASK_DESCRIPTION_MAX) break;
+		out += ch;
+	}
+	return out.trimEnd();
+}
+
+/**
+ * Nguồn của một việc giao từ Nhắn tin (`chatOrigin` của `GET /v1/tasks/:id`) để hiện ở ô Nguồn: "Được giao từ Nhắn tin" hay
+ * "Tự giao từ Nhắn tin"; người xem ở cuộc đó và thấy tin thì thêm "Nhóm {tên}" hay "Trò chuyện riêng" kèm link tới đúng tin
+ * (`/nhan-tin/{id}?seq={messageSeq}`). Việc tạo ở module Công việc (`chatOrigin` null hay chưa có) thì `null`.
+ */
+export function taskChatOriginInfo(task: Pick<TaskDetail, 'source' | 'chatOrigin'>): { label: string; where: string | null; href: string | null } | null {
+	const origin = task.chatOrigin;
+	if (!origin) return null;
+	const label = task.source === 'SELF' ? 'Tự giao từ Nhắn tin' : 'Được giao từ Nhắn tin';
+	if (origin.conversationId == null) return { label, where: null, href: null };
+	const where = origin.conversationType === 'GROUP' ? `Nhóm ${origin.conversationTitle ?? ''}`.trim() : 'Trò chuyện riêng';
+	const href = origin.messageSeq != null ? `/nhan-tin/${origin.conversationId}?seq=${origin.messageSeq}` : `/nhan-tin/${origin.conversationId}`;
+	return { label, where, href };
 }
 
 /**

@@ -100,6 +100,11 @@ export interface ChatSystemInfo {
 	actorName?: string | null;
 	targetNames?: string[] | null;
 	title?: string | null;
+	/**
+	 * `MESSAGE_PINNED`, `MESSAGE_UNPINNED` (25/12/2026): `seq` của tin được ghim, để hiện link "Xem" nhảy tới tin. Người
+	 * không thấy được tin đó (vào sau, không được xem tin cũ) nhận `system` không có trường này.
+	 */
+	messageSeq?: number | null;
 }
 
 /** `IMAGE` hiện ảnh thu nhỏ; `FILE` hiện dòng tên, dung lượng (lô 1B). */
@@ -176,6 +181,18 @@ export interface ChatTaskCard {
 	deleted: boolean;
 }
 
+/**
+ * Xem trước link (bridge mục 2.13): kết quả `GET /link-preview` và trường `linkPreview` của tin. `title`, `description` là chữ
+ * thuần (máy chủ đã bỏ thẻ HTML, cắt 200 và 300 ký tự); `imageUrl` là link ảnh gốc của trang, trình duyệt tự tải.
+ */
+export interface ChatLinkPreview {
+	url: string;
+	title: string | null;
+	description: string | null;
+	siteName: string | null;
+	imageUrl: string | null;
+}
+
 /** Một tin, theo `seq` tăng dần. */
 export interface ChatMessage {
 	id: number;
@@ -197,6 +214,11 @@ export interface ChatMessage {
 	reactions?: ChatReaction[];
 	/** Lô 1C: thẻ việc của tin `TASK`, null với loại tin khác. */
 	task?: ChatTaskCard | null;
+	/**
+	 * 25/12/2026: xem trước link đầu tiên của tin chữ. Null khi người gửi tắt, trang không đọc được, tin đã thu hồi, xoá, hoặc
+	 * máy chủ còn đang đọc trang (khi đó vài giây sau có `message.updated` kèm trường này).
+	 */
+	linkPreview?: ChatLinkPreview | null;
 	/** Mã máy gửi sinh khi gửi; `null` ở tin hệ thống. Thay tin tạm theo mã này. */
 	clientMessageId?: string | null;
 	sentVia: string;
@@ -220,6 +242,8 @@ export interface ChatMessageView extends ChatMessage {
 	/** Tin tạm: id file đã tải lên và id tin được trả lời, để gửi lại đúng như lần đầu. */
 	localAttachmentIds?: number[];
 	localReplyToId?: number | null;
+	/** Tin tạm: người gửi đã bấm x ở khung xem trước link, gửi (và gửi lại) kèm `linkPreview: false`. */
+	localLinkPreviewOff?: boolean;
 }
 
 export interface ChatMessagesQuery {
@@ -235,6 +259,8 @@ export interface SendChatMessageBody {
 	body?: string;
 	attachmentIds?: number[];
 	replyToId?: number;
+	/** Mặc định `true`; `false` khi người gửi bấm x ở khung xem trước link của ô soạn (bridge mục 2.5, 2.13). */
+	linkPreview?: boolean;
 }
 
 /**

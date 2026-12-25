@@ -9,6 +9,10 @@ Cho web `nhan-su` (và mobile ở C-15, sau khi web test đủ đợt 1). Thiế
 - **Lô 1C (mục 2.11, 2.12):** giao việc trong chat, thẻ việc tự cập nhật, nút Nhắn tin ở hồ sơ, xoá tin của người đã nghỉ.
 - **Lối vào nhanh (25/12/2026, mục 1 và 2.2):** Nhắn tin thôi là một ô trên lưới phân hệ; web mở nó từ biểu tượng cạnh chuông,
   mục ghim đầu thanh bên và cửa sổ chat nổi. Màn Nhắn tin hiện cả danh bạ công ty, bấm một người là nhắn riêng. Không thêm API.
+- **Ghim có dòng hệ thống (25/12/2026, mục 2.5 và 2.7):** ghim, bỏ ghim ghi tin hệ thống `MESSAGE_PINNED`, `MESSAGE_UNPINNED`
+  kèm `messageSeq`. Không thêm route.
+- **Xem trước link (25/12/2026, mục 2.13):** route mới `GET /link-preview`, tin có thêm `linkPreview`, gửi tin nhận thêm
+  `linkPreview: false`.
 
 **Đổi so với bản lô 1A** (web lô 1A vẫn chạy, chỉ thêm trường):
 - Tin có thêm `clientMessageId`, `replyTo`, `attachments`, `reactions`.
@@ -163,7 +167,12 @@ Một tin:
 ```
 
 - `kind`: `TEXT`; `SYSTEM` (`sender` null, `body` null, hiện `preview` ở giữa khung, `system` có `event`, `actorName`,
-  `targetNames`, `title`); `TASK` (thẻ việc, `body` null, có `task`, mục 2.11); `ASSISTANT` ở đợt 3.
+  `targetNames`, `title`, `messageSeq`); `TASK` (thẻ việc, `body` null, có `task`, mục 2.11); `ASSISTANT` ở đợt 3.
+- `system.event` (chữ hiện lấy từ `preview`, client không tự ghép): `GROUP_CREATED`, `MEMBERS_ADDED`, `MEMBER_REMOVED`,
+  `MEMBER_LEFT`, `GROUP_RENAMED`, `AVATAR_CHANGED`, `DEPUTY_ADDED`, `DEPUTY_REMOVED`, `OWNER_TRANSFERRED`, `GROUP_DISSOLVED`;
+  từ 25/12/2026 thêm `MESSAGE_PINNED` ("Lan đã ghim một tin nhắn"), `MESSAGE_UNPINNED` ("Lan đã bỏ ghim một tin nhắn"), có ở
+  cả trò chuyện riêng. Hai loại này có `messageSeq` là `seq` của tin được ghim để hiện link "Xem" nhảy tới tin; người không
+  thấy được tin đó (vào sau, không được xem tin cũ) nhận `system` không có `messageSeq`, nên không hiện "Xem".
 - `body` là chữ thuần, giữ xuống dòng. Link `http(s)://…` web tự biến thành link bấm được, mở tab mới. Token
   `@[Tên](id)` hiện thành `@Tên` tô màu; `id` có trong `mentionIds` (lô 1B).
 - Ảnh đại diện người gửi lấy từ `stores/directory.ts` theo `sender.id` (đã ký qua `GET /employees`).
@@ -188,6 +197,8 @@ Một tin:
   `CHAT_MESSAGE_EMPTY`.
 - Nhắc tên (lô 1B): chèn token `@[Tên](id)` vào `body` từ ô gợi ý (2.7). Tối đa 20 người, phải đang ở cuộc.
 - `replyToId` (lô 1B): tin cùng cuộc, mình thấy được, chưa thu hồi.
+- `linkPreview` (25/12/2026, mặc định `true`): kèm xem trước link đầu tiên của tin. Người gửi bấm x ở khung xem trước của ô
+  soạn thì gửi `false`. Xem mục 2.13.
 - Lỗi: 400 dữ liệu, `CHAT_MESSAGE_EMPTY`, `CHAT_TOO_MANY_MENTIONS`, `CHAT_MENTION_NOT_MEMBER`, `CHAT_ATTACHMENT_INVALID`; 404
   `CHAT_NOT_FOUND` (cả khi tin được trả lời không thấy được); 409 `CHAT_READ_ONLY`, `CHAT_MESSAGE_UNAVAILABLE` (tin được trả lời đã
   thu hồi).
@@ -222,6 +233,10 @@ tắt thông báo chỉ tính tin nhắc tên mình.
 - Sửa tin tính lại người được nhắc, không push lại. Hiện nút Sửa, Thu hồi chỉ với tin của mình gửi chưa quá 24 giờ.
 - Thu hồi: mọi người thấy "Tin nhắn đã được thu hồi"; file bị gỡ (link không tải được nữa), tin bị bỏ ghim, cảm xúc bị xoá.
 - Ghim tối đa 5 tin mỗi cuộc; khung trên cùng của cuộc hiện tin ghim mới nhất, bấm mở danh sách `GET /pins`.
+- Ghim, bỏ ghim thật (tin chưa ghim, đang ghim) ghi thêm một tin hệ thống `MESSAGE_PINNED`, `MESSAGE_UNPINNED` (25/12/2026):
+  mọi thành viên nhận `message.created` cho tin đó và `conversation.updated`. Response của route vẫn là tin được ghim. Tin hệ
+  thống không push, không tính chưa đọc, và thành tin cuối ở danh sách cuộc. Ghim lại tin đã ghim, bỏ ghim tin chưa ghim thì
+  không ghi gì thêm.
 - Ô nhắc tên: gõ `@` thì gọi `mentionable` với chữ sau `@`; chọn người thì chèn `@[Tên](id)`.
 - Mọi hàm ghi phát `message.updated` cho thành viên thấy được tin đó.
 - Lỗi: 403 `CHAT_NOT_SENDER` (sửa, thu hồi tin người khác), `CHAT_ROLE_REQUIRED` (thành viên thường ghim tin nhóm); 404
@@ -308,8 +323,11 @@ thì 403 của module.
   - người làm nhận thông báo giao việc như thường;
   - quyền dự án, người làm đã nghỉ trả nguyên mã lỗi của module Công việc.
 - Người làm có thể là người ngoài cuộc. Gợi ý thành viên cuộc trước, cho chọn cả người khác.
-- `projectId` bỏ trống là việc lẻ (`CV-n`). `sourceMessageId` (F-18, "Tạo việc từ tin"): điền sẵn tên việc bằng nội dung tin,
-  thẻ trả lời tin đó.
+- `projectId` bỏ trống là việc lẻ (`CV-n`). `sourceMessageId` (F-18, "Giao việc từ tin này"): thẻ trả lời tin đó. Từ
+  25/12/2026, form để trống tên việc và điền **mô tả** bằng chữ thuần của tin (nhắc tên thành "@Tên", giữ link, cắt 2000 ký tự),
+  vì chữ chat thường là nội dung việc chứ không phải tên việc.
+- Chi tiết việc (`GET /v1/tasks/:id`) có `chatOrigin` cho việc giao từ Nhắn tin, để ô "Nguồn" ghi "Được giao từ Nhắn tin" và có
+  link "Xem tin nhắn gốc" mở `/nhan-tin/{conversationId}?seq={messageSeq}`. Chi tiết ở bridge `tasks.md` mục 28.
 - Thành viên khác nhận push như tin thường, nội dung `[Việc] Sửa lỗi đăng nhập`. Người làm không nhận thêm push chat cho thẻ, vì
   đã có thông báo giao việc.
 - 500 `CHAT_TASK_CARD_FAILED`: việc **đã tạo** nhưng chưa đăng được thẻ. Báo người dùng số hiệu `details.code` và đừng cho tạo
@@ -349,6 +367,27 @@ Màn cho ADMIN (hoặc người được tick `chat:erase`), đặt ở trang Nh
   Bắt gõ lý do.
 - Sau khi xoá, thành viên các cuộc liên quan nhận `message.updated`: tin hiện "Tin nhắn đã bị xoá". Quá 500 tin thì chỉ nhận
   `conversation.updated`; cuộc đang mở thì tải lại tin.
+
+### 2.13 Xem trước link (25/12/2026)
+
+`GET /v1/chat/link-preview?url=https://fptplay.vn/xem-video/…` → `{ url, title, description, siteName, imageUrl }` hoặc `null`
+
+```json
+{ "url": "https://fptplay.vn/xem-video/nu-hoang-ly-hon-…/tap-2", "title": "Nữ Hoàng Ly Hôn - Queen Of Divorce",
+  "description": "Kim Sa Ra từng là con dâu…", "siteName": "FPT Play", "imageUrl": "https://images.fptplay.net/…jpg" }
+```
+
+- Cho ô soạn: thấy link `http(s)` đầu tiên trong chữ đang gõ thì chờ khoảng 500 ms rồi gọi, hiện khung (ảnh, tiêu đề, mô tả, tên
+  trang) có nút x. Link đổi thì gọi lại; xoá link thì bỏ khung. Bấm x thì gửi tin với `linkPreview: false`.
+- `null` (vẫn 200) khi trang không đọc được: không có thẻ meta, quá 5 giây, không phải HTML, link trỏ vào mạng nội bộ, cổng lạ,
+  không phải `http(s)`. Khi đó không hiện khung, không báo lỗi.
+- 429 `CHAT_LINK_PREVIEW_RATE_LIMIT` khi quá 30 lần một phút: bỏ khung, không báo lỗi to.
+- Tin có trường `linkPreview` cùng dạng (hoặc `null`): tin chữ có link, người gửi không tắt, trang đọc được. Link đã được ai đó
+  xem trước gần đây thì response của `POST /messages` có sẵn; chưa có thì `linkPreview` null, vài giây sau mọi thành viên nhận
+  `message.updated` kèm `linkPreview`. Sửa tin đổi link thì `linkPreview` đổi theo; thu hồi, xoá thì null.
+- Hiện khung dưới chữ trong bong bóng: ảnh (nếu có) bằng `<img :src="imageUrl" referrerpolicy="no-referrer" loading="lazy">`,
+  ảnh lỗi thì ẩn phần ảnh; tiêu đề đậm tối đa 2 dòng, mô tả tối đa 2 dòng, tên trang màu link. Bấm khung mở `url` ở tab mới
+  (`rel="noopener noreferrer"`). `title`, `description` là chữ thuần, hiện bằng nội suy chữ, không dùng `v-html`.
 
 ## 3. Kênh thời gian thực `/chat`
 
@@ -416,6 +455,7 @@ nối. Sửa, thu hồi, cảm xúc xảy ra lúc mất kết nối không có t
 | `CHAT_OWNER_MUST_TRANSFER` | 409 | Trưởng nhóm rời khi nhóm còn người |
 | `CHAT_ERASE_ACTIVE_EMPLOYEE` | 409 | Xoá tin của người còn làm (lô 1C) |
 | `CHAT_TASK_CARD_FAILED` | 500 | Đã tạo việc nhưng chưa đăng được thẻ; `details.code` là số hiệu việc (lô 1C) |
+| `CHAT_LINK_PREVIEW_RATE_LIMIT` | 429 | Gọi `GET /link-preview` quá 30 lần một phút (mục 2.13) |
 | `FILE_TOO_LARGE` | 413 | File quá 20 MB, ảnh nhóm quá 2 MB |
 
 Lỗi kiểm dữ liệu (rỗng, quá dài, `clientMessageId` sai dạng, `q` dưới 2 ký tự) là 400 như mọi API.

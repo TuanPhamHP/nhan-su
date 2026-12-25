@@ -20,6 +20,7 @@
 	import { useAuthStore } from '~/stores/auth';
 	import { useDirectoryStore } from '~/stores/directory';
 	import { taskPickablePeople } from '~/utils/people-picker';
+	import { taskChatOriginInfo } from '~/utils/chat-task.utils';
 	import { useTasksService } from '~/services/tasks.service';
 	import type { TaskActionResult } from '~/composables/useTaskActions';
 	import type {
@@ -80,6 +81,8 @@
 	const today = vnToday();
 
 	const task = ref<TaskDetail | null>(null);
+	/** Ô Nguồn của việc giao từ Nhắn tin (`chatOrigin`), null với việc tạo ở module Công việc. */
+	const chatOrigin = computed(() => (task.value ? taskChatOriginInfo(task.value) : null));
 	const loading = ref(true);
 	const error = ref<{ code?: string; message: string; assignerName: string | null } | null>(null);
 	const activityRef = ref<InstanceType<typeof TaskActivity> | null>(null);
@@ -1010,6 +1013,19 @@
 									>
 										<Icon name="heroicons:arrow-path" class="h-3.5 w-3.5" />{{ task.sourceLabel }}
 									</NuxtLink>
+									<!-- Việc giao từ Nhắn tin: ghi rõ nguồn, người xem ở cuộc đó thì có link tới đúng thẻ việc trong cuộc. -->
+									<template v-else-if="chatOrigin">
+										<span data-testid="task-detail-chat-origin">{{ chatOrigin.label }}</span>
+										<span v-if="chatOrigin.where" class="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
+											{{ chatOrigin.where }}
+											<template v-if="chatOrigin.href">
+												·
+												<NuxtLink :to="chatOrigin.href" class="font-medium text-[var(--color-accent)] hover:underline" data-testid="task-detail-chat-origin-link">
+													Xem tin nhắn gốc
+												</NuxtLink>
+											</template>
+										</span>
+									</template>
 									<template v-else>{{ task.sourceLabel }}</template>
 								</dd>
 							</div>

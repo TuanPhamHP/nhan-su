@@ -19,8 +19,13 @@
 			 * một màn hình đọc được nhiều tin.
 			 */
 			size?: 'sm' | 'md' | 'lg';
+			/**
+			 * Tin của mình ở màn Nhắn tin (chủ dự án yêu cầu 25/12/2026, như Zalo): nền xanh nhạt, viền mảnh cùng tông, chữ đậm
+			 * như tin người khác, để link xanh và tên được nhắc đọc rõ. Khung Trợ lý không bật nên giữ nền màu thương hiệu.
+			 */
+			soft?: boolean;
 		}>(),
-		{ mine: false, tone: 'default', size: 'lg' },
+		{ mine: false, tone: 'default', size: 'lg', soft: false },
 	);
 
 	const sizeClass = computed(
@@ -33,6 +38,9 @@
 	);
 
 	const toneClass = computed(() => {
+		if (props.mine && props.soft) {
+			return 'rounded-2xl rounded-br-md border border-blue-200 bg-blue-100 text-gray-800 dark:border-blue-800 dark:bg-blue-900/60 dark:text-gray-50';
+		}
 		if (props.mine) return 'rounded-2xl rounded-br-md bg-[var(--color-accent)] text-white';
 		if (props.tone === 'error') {
 			return 'rounded-2xl rounded-tl-md border border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300';

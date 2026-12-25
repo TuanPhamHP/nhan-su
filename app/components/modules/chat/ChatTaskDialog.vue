@@ -16,7 +16,7 @@
 		CHAT_TASK_TITLE_MAX,
 		assigneeCandidates,
 		taskCardHref,
-		taskTitleFromMessage,
+		taskDescriptionFromMessage,
 	} from '~/utils/chat-task.utils';
 	import { taskPickablePeople } from '~/utils/people-picker';
 	import { quickDueOptions, taskErrorInfo, vnToday } from '~/utils/tasks.utils';
@@ -27,7 +27,8 @@
 	 * thông báo giao việc như thường.
 	 *
 	 * - Người làm: thành viên cuộc lên trước, chọn được cả đồng nghiệp ngoài cuộc. Trò chuyện riêng thì chọn sẵn người kia.
-	 * - "Giao việc từ tin này" (`source`): tên việc điền sẵn bằng chữ của tin, thẻ trả lời đúng tin đó.
+	 * - "Giao việc từ tin này" (`source`): mô tả điền sẵn bằng chữ của tin (token nhắc tên thành `@Tên`, giữ link, cắt 2000 ký
+	 *   tự), tên việc để trống và con trỏ đặt sẵn ở đó (chủ dự án yêu cầu 25/12/2026); thẻ trả lời đúng tin đó.
 	 * - `clientMessageId` sinh một lần khi mở form, gửi lại (mất mạng) dùng đúng mã đó nên máy chủ không tạo việc thứ hai.
 	 * - Lỗi của máy chủ (người làm đã nghỉ, dự án mình không còn là thành viên…) hiện nguyên câu, không có thẻ. Riêng
 	 *   `CHAT_TASK_CARD_FAILED` là việc đã tạo: báo số hiệu, khoá nút Giao việc để không tạo lại.
@@ -95,11 +96,11 @@
 	const { defineField, errors, handleSubmit, isSubmitting } = useForm({
 		validationSchema: schema,
 		initialValues: {
-			title: props.source ? taskTitleFromMessage(props.source.body) : '',
+			title: '',
 			assigneeIds: otherInDirect.value ? [otherInDirect.value] : [],
 			dueDate: undefined as string | undefined,
 			projectId: '',
-			description: '',
+			description: props.source ? taskDescriptionFromMessage(props.source.body) : '',
 		},
 	});
 	const [title] = defineField('title');
@@ -153,7 +154,8 @@
 	});
 
 	const panelRef = ref<HTMLElement | null>(null);
-	useFocusTrap(panelRef);
+	// Mở form là gõ ngay tên việc (cả khi giao từ một tin: chữ của tin đã nằm ở mô tả).
+	useFocusTrap(panelRef, () => panelRef.value?.querySelector<HTMLElement>('#chat-task-title'));
 	useEscapeKey(
 		() => emit('close'),
 		() => !isSubmitting.value,

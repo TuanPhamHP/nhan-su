@@ -1,20 +1,36 @@
 <script setup lang="ts">
 	import ChatAttachmentList from '~/components/modules/chat/ChatAttachmentList.vue';
 	import ChatBubble from '~/components/modules/chat/ChatBubble.vue';
+	import ChatLinkPreviewCard from '~/components/modules/chat/ChatLinkPreviewCard.vue';
 	import ChatMessageText from '~/components/modules/chat/ChatMessageText.vue';
 	import ChatTaskCard from '~/components/modules/chat/ChatTaskCard.vue';
 	import { EMOJI_MAP } from '~/types/announcement.types';
 	import type { ChatAttachment, ChatMessageView, ChatReactionKey } from '~/types/chat.types';
-	import { messageText, reactionChips, replyQuote } from '~/utils/chat.utils';
+	import { formatChatClock, messageText, reactionChips, replyQuote } from '~/utils/chat.utils';
 
 	/**
 	 * Một tin trong khối tin của một người (lô 1B): khung trích tin được trả lời, ảnh và file, bong bóng chữ, "(đã sửa)", hàng
 	 * cảm xúc. Rê chuột (máy tính) hiện ba nút nhanh: cảm xúc, trả lời, thêm; bấm chuột phải hay nhấn giữ (màn cảm ứng) mở
 	 * menu của tin. Menu do khung cuộc vẽ một lần cho cả khung, ở đây chỉ báo vị trí.
+	 *
+	 * Giờ "HH:mm" của từng tin (mục 23, chỗ chốt 49): nhỏ ở góc dưới bên trong bong bóng, kèm "(đã sửa)". Tin chỉ có ảnh,
+	 * file (không có chữ) thì giờ nằm dưới ảnh, file; thẻ việc thì giờ ở chân thẻ.
+	 *
+	 * Mỗi tin là một dòng trải hết chiều ngang khung tin (chủ dự án yêu cầu 25/12/2026): rê chuột vào bất kỳ chỗ nào trên dòng
+	 * đó, kể cả khoảng trống bên cạnh bong bóng, là hiện nút nhanh của đúng tin đó. Bấm chuột phải, nhấn giữ thì vẫn chỉ nhận
+	 * trên khối tin như trước. Tin của người khác có cột ảnh bên trái (`gutter`); tin cuối của khối hiện ảnh người gửi ở đó
+	 * (`showAvatar`), mép trên của ảnh ngang mép trên của bong bóng chữ, ảnh, file hay thẻ việc của chính tin đó như Zalo.
+	 * Tin trả lời thì khung trích là một dòng riêng phía trên, ảnh không ngang khung trích.
 	 */
 	const props = defineProps<{
 		message: ChatMessageView;
 		mine: boolean;
+		/** Cột ảnh người gửi bên trái (tin của người khác). */
+		gutter?: boolean;
+		/** Hiện ảnh người gửi trong cột đó (tin cuối của khối). */
+		showAvatar?: boolean;
+		avatarUrl?: string | null;
+		senderName?: string;
 		myId: number | null;
 		/** Tin này có thao tác nào không (tin đang gửi, thu hồi, hệ thống thì không). */
 		interactive: boolean;
@@ -34,6 +50,18 @@
 		jump: [seq: number];
 	}>();
 
+	/** Nút nhanh khi rê vào dòng tin: tròn 28px nền trắng, viền mảnh, bóng nhẹ, icon xám đậm (như Zalo). */
+	const HOVER_BUTTON =
+		'flex h-7 w-7 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-sm transition hover:bg-gray-50 hover:text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 dark:hover:text-white';
+
+	/** Bề rộng tối đa của khối tin và khung trích: chừa chỗ cho nút nhanh (và cột ảnh với tin người khác), xem chú thích ở template. */
+	const widthClass = computed(() =>
+		props.mine
+			? 'max-w-[min(85%,calc(100%_-_96px))] sm:max-w-[min(75%,calc(100%_-_96px))]'
+			: 'max-w-[min(85%,calc(100%_-_144px))] sm:max-w-[min(75%,calc(100%_-_144px))]',
+	);
+
+	/** Khối tin cùng các nút nhanh: chỗ nhận chuột phải, nhấn giữ, và là mốc đặt menu. */
 	const root = ref<HTMLElement | null>(null);
 	const muted = computed(() => props.message.recalled || props.message.erased);
 	/** Nội dung truyền cho `ChatMessageText`: còn token nhắc tên để tô màu. */
@@ -48,6 +76,11 @@
 	const attachments = computed(() => (muted.value ? [] : (props.message.attachments ?? [])));
 	const chips = computed(() => (muted.value ? [] : reactionChips(props.message.reactions, props.myId)));
 	const quote = computed(() => (props.message.replyTo && !muted.value ? replyQuote(props.message.replyTo) : null));
+	const clock = computed(() => formatChatClock(props.message.createdAt));
+	/** Xem trước link (bridge mục 2.13): máy chủ đã bỏ ở tin thu hồi, xoá; ở đây chặn thêm cho chắc. */
+	const linkPreview = computed(() => (muted.value ? null : (props.message.linkPreview ?? null)));
+	/** Tin không có bong bóng chữ mà có ảnh, file: giờ hiện dưới ảnh, file. */
+	const timeBelowAttachments = computed(() => !showBubble.value && !taskCard.value && attachments.value.length > 0);
 
 	function chipTitle(ids: number[]): string {
 		return ids.map(id => props.names.get(id) ?? 'Một người').join(', ');
@@ -109,138 +142,202 @@
 </script>
 
 <template>
+	<!-- Cả tin (khung trích nếu có, rồi dòng chính) là vùng rê chuột (`group/msg`) để hiện nút nhanh của tin này. -->
 	<div
-		ref="root"
-		:class="[
-			'group/msg relative flex w-full items-center gap-1 [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]',
-			mine ? 'flex-row-reverse' : 'flex-row',
-		]"
+		class="group/msg relative flex w-full flex-col gap-1"
 		:data-chat-seq="message.localState ? undefined : message.seq"
 		:data-chat-message="message.localState ? undefined : message.id"
-		@contextmenu="onContextMenu"
-		@touchstart.passive="onTouchStart"
-		@touchmove.passive="onTouchMove"
-		@touchend="cancelPress"
-		@touchcancel="cancelPress"
+		:data-mine="mine ? 'true' : undefined"
+		data-chat-message-row
 	>
-		<div
-			:class="[
-				'flex min-w-0 max-w-full flex-col gap-1 rounded-2xl transition-colors duration-700',
-				mine ? 'items-end' : 'items-start',
-				highlighted ? 'bg-amber-100/80 ring-4 ring-amber-300/70 dark:bg-amber-500/20 dark:ring-amber-500/40' : '',
-			]"
-		>
-			<button
-				v-if="quote && message.replyTo"
-				type="button"
+		<!--
+			Khung trích của tin trả lời là một dòng riêng phía trên, thẳng mép bong bóng (chủ dự án yêu cầu 25/12/2026): ảnh người
+			gửi ở dòng chính bên dưới nên ngang mép trên bong bóng chữ, file, ảnh hay thẻ việc của chính người gửi, không ngang
+			khung trích. Chuột phải, nhấn giữ trên khung trích vẫn mở menu của tin như trước.
+		-->
+		<div v-if="quote && message.replyTo" :class="['flex w-full gap-2', mine ? 'flex-row-reverse' : 'flex-row']">
+			<div v-if="gutter" class="w-8 shrink-0" aria-hidden="true" />
+			<div
 				:class="[
-					'flex max-w-full min-w-0 flex-col rounded-xl border-l-4 px-2.5 py-1 text-left text-xs transition',
-					'border-[var(--color-accent)] bg-gray-100 hover:bg-gray-200 dark:bg-gray-700/60 dark:hover:bg-gray-700',
+					'flex min-w-0 [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]',
+					widthClass,
+					mine ? 'justify-end' : 'justify-start',
 				]"
-				data-chat-quote
-				:title="message.replyTo.unavailable ? undefined : 'Mở tới tin được trả lời'"
-				:disabled="message.replyTo.unavailable"
-				@click="emit('jump', message.replyTo.seq)"
+				@contextmenu="onContextMenu"
+				@touchstart.passive="onTouchStart"
+				@touchmove.passive="onTouchMove"
+				@touchend="cancelPress"
+				@touchcancel="cancelPress"
 			>
-				<span v-if="quote.name" class="truncate font-semibold text-gray-700 dark:text-gray-200">{{ quote.name }}</span>
-				<span :class="['line-clamp-2 text-gray-500 dark:text-gray-400', message.replyTo.unavailable ? 'italic' : '']">
-					{{ quote.text }}
-				</span>
-			</button>
-
-			<ChatAttachmentList
-				v-if="attachments.length"
-				:attachments="attachments"
-				:mine="mine"
-				:sending="message.localState === 'sending'"
-				@open="a => emit('open', message, a)"
-			/>
-
-			<ChatTaskCard v-if="taskCard" :card="taskCard" :mine="mine" />
-
-			<ChatBubble
-				v-if="showBubble"
-				:mine="mine && !muted"
-				size="md"
-				:class="[
-					message.localState === 'sending' ? 'opacity-70' : '',
-					message.localState === 'failed' ? 'ring-1 ring-red-400' : '',
-					muted ? '!bg-transparent !shadow-none border border-dashed border-gray-300 text-gray-500 dark:border-gray-600 dark:text-gray-400' : '',
-				]"
-			>
-				<span v-if="muted" class="italic" data-chat-recalled>{{ body }}</span>
-				<template v-else>
-					<ChatMessageText :text="body" :on-accent="mine" :my-id="myId" />
-					<span
-						v-if="message.editedAt"
-						:class="['ml-1.5 whitespace-nowrap text-[10px]', mine ? 'text-white/75' : 'text-gray-400']"
-						data-chat-edited
-						>(đã sửa)</span
-					>
-				</template>
-			</ChatBubble>
-
-			<div v-if="chips.length" :class="['-mt-0.5 flex flex-wrap gap-1', mine ? 'justify-end' : 'justify-start']" data-chat-reactions>
 				<button
-					v-for="c in chips"
-					:key="c.key"
 					type="button"
 					:class="[
-						'inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-medium shadow-sm transition',
-						c.mine
-							? 'border-[var(--color-accent)] bg-[var(--color-nav-hover-bg)] text-[var(--color-accent)] dark:bg-gray-700'
-							: 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300',
-						canReact ? '' : 'cursor-default',
+						'flex max-w-full min-w-0 flex-col rounded-xl border-l-4 px-2.5 py-1 text-left text-xs transition',
+						'border-[var(--color-accent)] bg-gray-100 hover:bg-gray-200 dark:bg-gray-700/60 dark:hover:bg-gray-700',
 					]"
-					:title="chipTitle(c.employeeIds)"
-					:aria-label="`${EMOJI_MAP[c.key].label}: ${chipTitle(c.employeeIds)}`"
-					:aria-pressed="c.mine"
-					:data-chat-reaction="c.key"
-					:data-mine="c.mine ? 'true' : undefined"
-					@click="onChip(c.key, c.mine)"
+					data-chat-quote
+					:title="message.replyTo.unavailable ? undefined : 'Mở tới tin được trả lời'"
+					:disabled="message.replyTo.unavailable"
+					@click="emit('jump', message.replyTo.seq)"
 				>
-					<img :src="EMOJI_MAP[c.key].src" :alt="EMOJI_MAP[c.key].label" class="h-4 w-4" draggable="false" />
-					{{ c.count }}
+					<span v-if="quote.name" class="truncate font-semibold text-gray-700 dark:text-gray-200">{{ quote.name }}</span>
+					<span :class="['line-clamp-2 text-gray-500 dark:text-gray-400', message.replyTo.unavailable ? 'italic' : '']">
+						{{ quote.text }}
+					</span>
 				</button>
 			</div>
 		</div>
 
-		<!-- Nút nhanh khi rê chuột, chỉ trên máy có chuột (màn cảm ứng dùng nhấn giữ). -->
-		<div
-			v-if="interactive"
-			class="hidden shrink-0 items-center gap-0.5 self-center [@media(hover:hover)]:group-hover/msg:flex [@media(hover:hover)]:group-focus-within/msg:flex"
-			data-chat-hover-actions
-		>
-			<button
-				v-if="canReact"
-				type="button"
-				class="rounded-full p-1.5 text-gray-400 transition hover:bg-gray-200 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-				title="Thả cảm xúc"
-				aria-label="Thả cảm xúc"
-				@click="openMenu($event.currentTarget as HTMLElement, 'react')"
+		<div :class="['flex w-full items-start gap-2', mine ? 'flex-row-reverse' : 'flex-row']">
+			<div v-if="gutter" class="w-8 shrink-0" aria-hidden="true">
+				<CommonAppAvatar v-if="showAvatar" :src="avatarUrl ?? null" :name="senderName ?? ''" size="sm" data-chat-avatar />
+			</div>
+
+			<!--
+				Bề rộng tối đa của khối tin luôn chừa 96px ở phía có nút nhanh (3 nút tròn 28px, khe 4px, cách bong bóng 4px), với tin
+				người khác cộng thêm cột ảnh 40px và 8px dư cho bóng của nút. Nút nhanh đặt tuyệt đối bên cạnh khối tin, nên hiện, ẩn
+				nút không đổi cỡ hay chỗ của bong bóng, và tin rất dài thì nút vẫn nằm trong khung tin.
+			-->
+			<div
+				ref="root"
+				:class="[
+					'relative flex min-w-0 [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]',
+					widthClass,
+				]"
+				@contextmenu="onContextMenu"
+				@touchstart.passive="onTouchStart"
+				@touchmove.passive="onTouchMove"
+				@touchend="cancelPress"
+				@touchcancel="cancelPress"
 			>
-				<Icon name="heroicons:face-smile" class="h-4 w-4" />
-			</button>
-			<button
-				v-if="canReply"
-				type="button"
-				class="rounded-full p-1.5 text-gray-400 transition hover:bg-gray-200 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-				title="Trả lời"
-				aria-label="Trả lời"
-				@click="emit('reply', message)"
-			>
-				<Icon name="heroicons:arrow-uturn-left" class="h-4 w-4" />
-			</button>
-			<button
-				type="button"
-				class="rounded-full p-1.5 text-gray-400 transition hover:bg-gray-200 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-				title="Thêm"
-				aria-label="Thêm thao tác với tin nhắn"
-				data-chat-more
-				@click="openMenu($event.currentTarget as HTMLElement, 'menu')"
-			>
-				<Icon name="heroicons:ellipsis-horizontal" class="h-4 w-4" />
-			</button>
+				<div
+					:class="[
+						'flex min-w-0 max-w-full flex-col gap-1 rounded-2xl transition-colors duration-700',
+						mine ? 'items-end' : 'items-start',
+						highlighted ? 'bg-amber-100/80 ring-4 ring-amber-300/70 dark:bg-amber-500/20 dark:ring-amber-500/40' : '',
+					]"
+					data-chat-block
+				>
+					<ChatAttachmentList
+						v-if="attachments.length"
+						:attachments="attachments"
+						:mine="mine"
+						:sending="message.localState === 'sending'"
+						@open="a => emit('open', message, a)"
+					/>
+					<time
+						v-if="timeBelowAttachments"
+						:datetime="message.createdAt"
+						class="-mt-0.5 px-1 text-[10px] leading-none text-gray-400 tabular-nums dark:text-gray-500"
+						data-chat-time
+						>{{ clock }}</time
+					>
+
+					<ChatTaskCard v-if="taskCard" :card="taskCard" :mine="mine" :time="clock" :at="message.createdAt" />
+
+					<!--
+						Tin có xem trước link: bong bóng rộng cố định 360px (tối đa bằng chỗ còn lại), chữ và link dài xuống dòng trong
+						bề rộng đó, khung xem trước rộng hết bong bóng, nên không còn khoảng trống bên phải khung.
+					-->
+					<ChatBubble
+						v-if="showBubble"
+						:mine="mine && !muted"
+						soft
+						size="md"
+						:class="[
+							linkPreview ? 'w-[360px]' : '',
+							message.localState === 'sending' ? 'opacity-70' : '',
+							message.localState === 'failed' ? 'ring-1 ring-red-400' : '',
+							muted ? '!bg-transparent !shadow-none border border-dashed border-gray-300 text-gray-500 dark:border-gray-600 dark:text-gray-400' : '',
+						]"
+					>
+						<span v-if="muted" class="italic" data-chat-recalled>{{ body }}</span>
+						<ChatMessageText v-else :text="body" :mine="mine" :my-id="myId" />
+						<!-- Xem trước link đầu tiên, dưới chữ trong bong bóng (bridge mục 2.13); tin thu hồi, xoá thì không có. -->
+						<ChatLinkPreviewCard v-if="linkPreview" :preview="linkPreview" :mine="mine" />
+						<!-- Giờ ở góc dưới bên trong bong bóng; "(đã sửa)" đứng cạnh giờ. -->
+						<span
+							:class="[
+								'mt-1 flex items-center gap-1 text-[10px] leading-none whitespace-nowrap tabular-nums',
+								mine ? 'justify-end' : 'justify-start',
+								mine && !muted ? 'text-gray-500 dark:text-blue-200/80' : 'text-gray-400 dark:text-gray-500',
+							]"
+						>
+							<span v-if="message.editedAt && !muted" data-chat-edited>(đã sửa)</span>
+							<time :datetime="message.createdAt" data-chat-time>{{ clock }}</time>
+						</span>
+					</ChatBubble>
+
+					<div v-if="chips.length" :class="['-mt-0.5 flex flex-wrap gap-1', mine ? 'justify-end' : 'justify-start']" data-chat-reactions>
+						<button
+							v-for="c in chips"
+							:key="c.key"
+							type="button"
+							:class="[
+								'inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-medium shadow-sm transition',
+								c.mine
+									? 'border-[var(--color-accent)] bg-[var(--color-nav-hover-bg)] text-[var(--color-accent)] dark:bg-gray-700'
+									: 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300',
+								canReact ? '' : 'cursor-default',
+							]"
+							:title="chipTitle(c.employeeIds)"
+							:aria-label="`${EMOJI_MAP[c.key].label}: ${chipTitle(c.employeeIds)}`"
+							:aria-pressed="c.mine"
+							:data-chat-reaction="c.key"
+							:data-mine="c.mine ? 'true' : undefined"
+							@click="onChip(c.key, c.mine)"
+						>
+							<img :src="EMOJI_MAP[c.key].src" :alt="EMOJI_MAP[c.key].label" class="h-4 w-4" draggable="false" />
+							{{ c.count }}
+						</button>
+					</div>
+				</div>
+
+				<!--
+					Nút nhanh khi rê chuột vào cả dòng, chỉ trên máy có chuột (màn cảm ứng dùng nhấn giữ). Đặt tuyệt đối, giữa theo
+					chiều dọc: tin của mình thì bên trái khối tin, tin người khác thì bên phải. Như Zalo (chủ dự án yêu cầu 25/12/2026):
+					mỗi nút tròn 28px nền trắng, viền mảnh, bóng nhẹ, icon solid 16px xám đậm, nên rõ trên nền khung chat.
+				-->
+				<div
+					v-if="interactive"
+					:class="[
+						'absolute top-1/2 hidden -translate-y-1/2 items-center gap-1 [@media(hover:hover)]:group-hover/msg:flex [@media(hover:hover)]:group-focus-within/msg:flex',
+						mine ? 'right-full mr-1' : 'left-full ml-1',
+					]"
+					data-chat-hover-actions
+				>
+					<button
+						v-if="canReact"
+						type="button"
+						:class="HOVER_BUTTON"
+						title="Thả cảm xúc"
+						aria-label="Thả cảm xúc"
+						@click="openMenu($event.currentTarget as HTMLElement, 'react')"
+					>
+						<Icon name="heroicons:face-smile-20-solid" class="h-4 w-4" />
+					</button>
+					<button
+						v-if="canReply"
+						type="button"
+						:class="HOVER_BUTTON"
+						title="Trả lời"
+						aria-label="Trả lời"
+						@click="emit('reply', message)"
+					>
+						<Icon name="heroicons:arrow-uturn-left-20-solid" class="h-4 w-4" />
+					</button>
+					<button
+						type="button"
+						:class="HOVER_BUTTON"
+						title="Thêm"
+						aria-label="Thêm thao tác với tin nhắn"
+						data-chat-more
+						@click="openMenu($event.currentTarget as HTMLElement, 'menu')"
+					>
+						<Icon name="heroicons:ellipsis-horizontal-20-solid" class="h-4 w-4" />
+					</button>
+				</div>
+			</div>
 		</div>
 	</div>
 </template>

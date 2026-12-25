@@ -8,6 +8,7 @@ import type {
 	ChatConversationItem,
 	ChatConversationRemovedEvent,
 	ChatConversationUpdatedEvent,
+	ChatLinkPreview,
 	ChatMessage,
 	ChatMessageCreatedEvent,
 	ChatMessageUpdatedEvent,
@@ -52,6 +53,10 @@ export interface ChatOutgoing {
 	attachments: ChatAttachment[];
 	replyTo: ChatMessageView | null;
 	mentionIds: number[];
+	/** `false` khi người gửi bấm x ở khung xem trước link (bridge mục 2.13); không có là để máy chủ dùng mặc định. */
+	linkPreview?: false;
+	/** Khung xem trước đang hiện ở ô soạn, để tin tạm hiện khung ngay; tin thật của máy chủ thay vào sau. */
+	preview?: ChatLinkPreview | null;
 }
 
 const PAGE_SIZE = 30;
@@ -516,6 +521,7 @@ export const useChatStore = defineStore('chat', () => {
 				...(local.body ? { body: local.body } : {}),
 				...(local.localAttachmentIds?.length ? { attachmentIds: local.localAttachmentIds } : {}),
 				...(local.localReplyToId ? { replyToId: local.localReplyToId } : {}),
+				...(local.localLinkPreviewOff ? { linkPreview: false } : {}),
 			});
 			if (at !== session) return;
 			if (conversationId === activeId.value) {
@@ -578,6 +584,7 @@ export const useChatStore = defineStore('chat', () => {
 				: null,
 			attachments: out.attachments,
 			reactions: [],
+			linkPreview: out.linkPreview === false ? null : (out.preview ?? null),
 			sentVia: 'APP',
 			editedAt: null,
 			recalled: false,
@@ -588,6 +595,7 @@ export const useChatStore = defineStore('chat', () => {
 			localState: 'sending',
 			localAttachmentIds: out.attachments.map(a => a.id),
 			localReplyToId: reply?.id ?? null,
+			localLinkPreviewOff: out.linkPreview === false,
 		};
 		messages.value = [...messages.value, local];
 		return deliver(id, local);

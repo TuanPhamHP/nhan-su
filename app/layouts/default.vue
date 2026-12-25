@@ -4,6 +4,9 @@ import ChatDock from '~/components/modules/chat/ChatDock.vue';
 const { load: loadDirectory } = useDirectoryStore();
 const { isOpen, close, open } = useSidebar();
 const uiStore = useUiStore();
+const route = useRoute();
+/** Trang khai `definePageMeta({ fullBleed: true })` (màn Nhắn tin) chiếm trọn vùng chính: không lề, trang tự lo cuộn. */
+const fullBleed = computed(() => !!route.meta.fullBleed);
 
 onMounted(() => {
 	loadDirectory();
@@ -31,7 +34,7 @@ onMounted(() => {
 			<LayoutAppHeader />
 
 			<!-- Điện thoại chừa lề dưới bằng chỗ của nút Hướng dẫn và nút trợ lý, cuộn hết là không còn chữ bị che. -->
-			<main class="flex-1 overflow-y-auto p-4 pb-52 sm:pb-4 lg:p-6">
+			<main :class="fullBleed ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex-1 overflow-y-auto p-4 pb-52 sm:pb-4 lg:p-6'">
 				<CommonAppModuleExpiryBanner />
 				<slot />
 			</main>

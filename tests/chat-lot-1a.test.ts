@@ -336,7 +336,7 @@ describe('giờ theo lịch Việt Nam', () => {
 		expect(formatChatListTime('2026-12-23T16:30:00.000Z', now)).toBe('Hôm qua');
 	});
 
-	it('vạch ngày xa hơn hôm qua ghi thứ và ngày', () => {
-		expect(formatChatDayLabel('2026-12-21T03:00:00.000Z', now)).toBe('Thứ Hai, 21/12/2026');
+	it('vạch ngày xa hơn hôm qua ghi thứ viết tắt và ngày (từ 25/12/2026, mục 23)', () => {
+		expect(formatChatDayLabel('2026-12-21T03:00:00.000Z', now)).toBe('T2 21/12/2026');
 	});
 });

@@ -1189,6 +1189,13 @@ Câu chữ ở `docs/notifications/notification-content-map.md` mục "Công vi�
 - `dependencies.openBlockers: string[]` (dòng việc và chi tiết): số hiệu việc phải chờ chưa xong. Có thì trước khi bắt đầu,
   báo xong, nghiệm thu, web hỏi lại "Việc này đang phải chờ {số hiệu} chưa xong. Vẫn tiếp tục?" (chỉ cảnh báo, không chặn);
   danh sách ghi "Chờ {số hiệu}". Server vẫn trả `warning` kèm thao tác như cũ.
+- `TaskDetailDto.chatOrigin: { conversationId, messageSeq, conversationType, conversationTitle } | null` (25/12/2026): việc
+  giao từ Nhắn tin (bridge `chat.md` mục 2.11).
+  - `null`: việc tạo ở module Công việc.
+  - Có object: ô "Nguồn" ghi "Được giao từ Nhắn tin" (hay "Tự giao từ Nhắn tin" khi `source` là `SELF`).
+  - `conversationId` có số chỉ khi người xem còn ở cuộc đó và thấy được tin thẻ việc. Khi đó thêm dòng "Nhóm
+    {conversationTitle}" hay "Trò chuyện riêng", kèm link "Xem tin nhắn gốc" mở `/nhan-tin/{conversationId}?seq={messageSeq}`.
+  - Người không ở cuộc (ví dụ người làm ngoài nhóm) nhận mọi trường null, nên không biết tên nhóm.
 
 ## 29. Mã dự án có chữ số
 

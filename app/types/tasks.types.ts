@@ -263,6 +263,19 @@ export interface TaskDetail extends TaskListItem {
 	pendingDueRequest: TaskDueRequest | null;
 	/** Lần trả lại hoặc mở lại gần nhất, hiện ở đầu việc (bridge mục 28). */
 	lastReturn: TaskLastReturn | null;
+	/**
+	 * Việc giao từ Nhắn tin (25/12/2026): null là việc tạo ở module Công việc. Có object mà `conversationId` null là việc giao
+	 * từ Nhắn tin nhưng người xem không ở cuộc đó hay không thấy tin. Tùy chọn vì máy chủ cũ chưa trả trường này.
+	 */
+	chatOrigin?: TaskChatOrigin | null;
+}
+
+/** Nguồn Nhắn tin của một việc: cuộc và `seq` của thẻ việc; `conversationTitle` chỉ có ở nhóm. */
+export interface TaskChatOrigin {
+	conversationId: number | null;
+	messageSeq: number | null;
+	conversationType: 'GROUP' | 'DIRECT' | null;
+	conversationTitle: string | null;
 }
 
 export interface TaskDueRequest {

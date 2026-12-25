@@ -1,12 +1,15 @@
 import type { ChatConversationItem } from '~/types/chat.types';
 import type { EmployeeSummary } from '~/types/employee.types';
 import { chatShortName } from '~/utils/chat.utils';
-import { matchesSearch } from '~/utils/text-search';
+import { matchesSearch, removeDiacritics } from '~/utils/text-search';
 
 /**
  * Danh bạ của Nhắn tin (`docs/backend/bridges/chat.md` mục 1, 2.2; thiết kế `20-chat.md` mục 22, chỗ chốt 42): mục "Đồng
  * nghiệp" dưới danh sách cuộc ở màn Nhắn tin và trong khung nhắn nhanh ở thanh trên cùng. Công ty khoảng 50 người nên
  * danh bạ tải một lần (`useDirectoryStore`), còn lọc, bỏ dấu, chia phòng và xếp làm tại máy bằng các hàm thuần ở đây.
+ *
+ * Từ 25/12/2026 (mục 23.3) thêm các hàm của bộ chọn người `ChatMemberPicker` (tạo nhóm, thêm thành viên): lọc theo phòng
+ * và theo tên hoặc mã, chia theo chữ cái đầu của tên gọi, mục "Trò chuyện gần đây". Test ở `tests/chat-zalo-polish.test.ts`.
  */
 
 /** Tên nhóm cuối cho người chưa được xếp phòng nào. */
@@ -92,4 +95,146 @@ export function chatPeopleGroups(
 /** Tổng số người trong các nhóm (để biết danh bạ có rỗng không). */
 export function chatPeopleCount(groups: ChatPeopleGroup[]): number {
 	return groups.reduce((n, g) => n + g.people.length, 0);
+}
+
+// ─── Bộ chọn người `ChatMemberPicker` (thiết kế `20-chat.md` mục 23.3) ──────
+
+/** Một người trong bộ chọn người: dòng phụ "phòng · chức vụ", kèm mã và phòng để tìm, lọc. */
+export interface ChatPickerPerson {
+	id: number;
+	fullName: string;
+	employeeCode: string;
+	avatarUrl: string | null;
+	departmentId: number | null;
+	departmentName: string | null;
+	hint: string;
+}
+
+/** Một thẻ lọc phòng ban. `id` null là "Chưa có phòng ban". */
+export interface ChatPickerDepartment {
+	id: number | null;
+	label: string;
+	count: number;
+}
+
+/** Thẻ lọc đang chọn: `'all'` là "Tất cả", `null` là "Chưa có phòng ban", còn lại là id phòng. */
+export type ChatPickerDepartmentFilter = 'all' | number | null;
+
+/** Một chữ cái đầu và những người có tên gọi bắt đầu bằng chữ đó. */
+export interface ChatLetterGroup {
+	letter: string;
+	people: ChatPickerPerson[];
+}
+
+/** Tên gọi không bắt đầu bằng chữ cái (số, ký hiệu) thì xếp chung ở nhóm cuối này. */
+export const CHAT_LETTER_OTHER = '#';
+/** Mục "Trò chuyện gần đây" có tối đa chừng này người. */
+export const CHAT_RECENT_PEOPLE = 5;
+
+/** Dòng phụ trong bộ chọn: "Phòng Dự án · Trưởng phòng"; thiếu phần nào bỏ phần đó, thiếu cả hai thì mã nhân viên. */
+export function chatPickerHint(e: Pick<DirectoryEmployee, 'department' | 'position' | 'employeeCode'>): string {
+	const parts = [e.department?.name?.trim(), e.position?.name?.trim()].filter((p): p is string => !!p);
+	return parts.length ? parts.join(' · ') : e.employeeCode;
+}
+
+/** Người chọn được: bỏ chính mình và người đã nghỉ (như danh bạ), xếp theo tên gọi tiếng Việt. */
+export function chatPickerPeople(employees: DirectoryEmployee[], opts: { myId: number | null }): ChatPickerPerson[] {
+	return employees
+		.filter(e => e.id !== opts.myId && e.status !== 'INACTIVE')
+		.map(e => ({
+			id: e.id,
+			fullName: e.fullName,
+			employeeCode: e.employeeCode,
+			avatarUrl: e.avatarUrl ?? null,
+			departmentId: e.department?.id ?? null,
+			departmentName: e.department?.name?.trim() || null,
+			hint: chatPickerHint(e),
+		}))
+		.sort(compareChatPeople);
+}
+
+/**
+ * Thẻ lọc phòng ban: chỉ phòng đang có người chọn được, xếp theo tên tiếng Việt; người chưa có phòng thành thẻ cuối
+ * "Chưa có phòng ban".
+ */
+export function chatPickerDepartments(people: ChatPickerPerson[]): ChatPickerDepartment[] {
+	const map = new Map<number | null, ChatPickerDepartment>();
+	for (const p of people) {
+		const id = p.departmentId;
+		const entry = map.get(id) ?? { id, label: id === null ? CHAT_NO_DEPARTMENT : (p.departmentName ?? CHAT_NO_DEPARTMENT), count: 0 };
+		entry.count += 1;
+		map.set(id, entry);
+	}
+	return [...map.values()].sort((a, b) => {
+		if (a.id === null) return b.id === null ? 0 : 1;
+		if (b.id === null) return -1;
+		return collator.compare(a.label, b.label);
+	});
+}
+
+/** Lọc theo thẻ phòng ban và chữ tìm (họ tên hoặc mã nhân viên, không phân biệt dấu, hoa thường). Giữ nguyên thứ tự. */
+export function filterChatPickerPeople(
+	people: ChatPickerPerson[],
+	opts: { search?: string; department?: ChatPickerDepartmentFilter },
+): ChatPickerPerson[] {
+	const search = opts.search ?? '';
+	// Không dùng `??`: `null` là thẻ "Chưa có phòng ban", không phải "Tất cả".
+	const department = opts.department === undefined ? 'all' : opts.department;
+	return people.filter(p => {
+		if (department !== 'all' && p.departmentId !== department) return false;
+		return matchesSearch(p.fullName, search) || matchesSearch(p.employeeCode, search);
+	});
+}
+
+/**
+ * Chữ cái đầu của tên gọi để chia mục: bỏ dấu thanh và dấu mũ ("Ân" về A, "Ơn" về O), riêng Đ là chữ riêng đứng sau D
+ * như bảng chữ cái tiếng Việt. Không phải chữ cái thì về nhóm "#".
+ */
+export function chatPersonLetter(fullName: string): string {
+	const first = Array.from(chatShortName(fullName))[0] ?? '';
+	if (first === 'Đ' || first === 'đ') return 'Đ';
+	const base = removeDiacritics(first).toUpperCase();
+	return /^[A-Z]$/.test(base) ? base : CHAT_LETTER_OTHER;
+}
+
+/** Chia người theo chữ cái đầu của tên gọi, chữ xếp theo thứ tự tiếng Việt (A, B, C, D, Đ, E…), nhóm "#" ở cuối. */
+export function chatLetterGroups(people: ChatPickerPerson[]): ChatLetterGroup[] {
+	const map = new Map<string, ChatPickerPerson[]>();
+	for (const p of people) {
+		const letter = chatPersonLetter(p.fullName);
+		const list = map.get(letter) ?? [];
+		list.push(p);
+		map.set(letter, list);
+	}
+	return [...map.entries()]
+		.map(([letter, list]) => ({ letter, people: [...list].sort(compareChatPeople) }))
+		.sort((a, b) => {
+			if (a.letter === CHAT_LETTER_OTHER) return b.letter === CHAT_LETTER_OTHER ? 0 : 1;
+			if (b.letter === CHAT_LETTER_OTHER) return -1;
+			return collator.compare(a.letter, b.letter);
+		});
+}
+
+/**
+ * Mục "Trò chuyện gần đây": người kia của các trò chuyện riêng có tin mới nhất trước (không tính cuộc ghim lên đầu), tối
+ * đa `limit` người. Chỉ lấy người còn chọn được (có trong `people`), nên người đã nghỉ bị bỏ và chỗ trống được bù bằng
+ * cuộc kế tiếp.
+ */
+export function chatRecentPeople(
+	conversations: Pick<ChatConversationItem, 'type' | 'other' | 'lastMessage'>[],
+	people: ChatPickerPerson[],
+	limit: number = CHAT_RECENT_PEOPLE,
+): ChatPickerPerson[] {
+	const byId = new Map(people.map(p => [p.id, p]));
+	const direct = conversations
+		.filter(c => c.type === 'DIRECT' && c.other && c.lastMessage)
+		.sort((a, b) => new Date(b.lastMessage?.createdAt ?? 0).getTime() - new Date(a.lastMessage?.createdAt ?? 0).getTime());
+	const out: ChatPickerPerson[] = [];
+	for (const c of direct) {
+		const person = c.other ? byId.get(c.other.id) : undefined;
+		if (!person || out.some(p => p.id === person.id)) continue;
+		out.push(person);
+		if (out.length >= limit) break;
+	}
+	return out;
 }

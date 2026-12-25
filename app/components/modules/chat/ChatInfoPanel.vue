@@ -3,7 +3,6 @@
 	import ChatAddMembersDialog from '~/components/modules/chat/ChatAddMembersDialog.vue';
 	import ChatConfirmDialog from '~/components/modules/chat/ChatConfirmDialog.vue';
 	import ChatConversationMenu from '~/components/modules/chat/ChatConversationMenu.vue';
-	import type { PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
 	import { useChatService } from '~/services';
 	import { useChatStore } from '~/stores/chat';
 	import type {
@@ -44,8 +43,6 @@
 		detail: ChatConversationDetail | null;
 		pins: ChatMessage[];
 		myId: number | null;
-		/** Đồng nghiệp đang làm trong danh bạ (đã bỏ chính mình), để thêm người. */
-		people: PickablePerson[];
 		/** Mở thẳng vào ô tìm tin nhắn. */
 		startInSearch?: boolean;
 	}>();
@@ -176,21 +173,7 @@
 	// ─── Thành viên ───────────────────────────────────────────────────────
 	const addOpen = ref(false);
 	const memberMenu = ref<number | null>(null);
-	const addable = computed(() => {
-		const inGroup = new Set(members.value.map(m => m.employee.id));
-		return props.people.filter(p => !inGroup.has(p.id));
-	});
-
-	function onAddSubmit(payload: { employeeIds: number[]; showHistory?: boolean }, done: (error?: string) => void): void {
-		store
-			.addMembers(conversationId.value, payload)
-			.then(() => {
-				done();
-				addOpen.value = false;
-				toast.success('Đã thêm thành viên vào nhóm.');
-			})
-			.catch(err => done(err instanceof Error ? err.message : 'Chưa thêm được thành viên.'));
-	}
+	const memberIds = computed(() => members.value.map(m => m.employee.id));
 
 	function actionsFor(m: ChatMember) {
 		return memberActions(
@@ -822,11 +805,11 @@
 		/>
 		<ChatAddMembersDialog
 			v-if="addOpen"
-			:people="addable"
+			:conversation-id="conversationId"
+			:member-ids="memberIds"
 			:show-history-option="perms.showHistoryOption"
-			:member-count="members.length"
 			@close="addOpen = false"
-			@submit="onAddSubmit"
+			@added="addOpen = false"
 		/>
 		<ChatConfirmDialog
 			v-if="confirm"

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 	import ChatConversationList from '~/components/modules/chat/ChatConversationList.vue';
 	import ChatNewConversationDialog from '~/components/modules/chat/ChatNewConversationDialog.vue';
-	import type { PickablePerson } from '~/components/modules/general-request/EmployeePicker.vue';
 	import { useChatStore, type ChatListFilter } from '~/stores/chat';
 	import { useDirectoryStore } from '~/stores/directory';
 	import type { ChatSettingsBody } from '~/types/chat.types';
@@ -17,7 +16,9 @@
 	 * Từ 25/12/2026 (mục 22) dưới danh sách cuộc có mục "Đồng nghiệp": mọi người trong công ty chia phòng ban, bấm là nhắn
 	 * riêng. Ô tìm lọc cả hai phần: phía cuộc tìm trên máy chủ như cũ, phía danh bạ lọc tại máy, không phân biệt dấu.
 	 */
-	definePageMeta({ title: 'Nhắn tin' });
+	// `fullBleed`: layout bỏ lề quanh vùng chính, màn Nhắn tin chiếm trọn từ dưới thanh trên cùng tới đáy, sát thanh bên như
+	// Zalo (chủ dự án yêu cầu 25/12/2026). Trang con `/nhan-tin/:id` nhận theo vì vue-router gộp `meta` của trang cha.
+	definePageMeta({ title: 'Nhắn tin', fullBleed: true });
 
 	const route = useRoute();
 	const router = useRouter();
@@ -113,21 +114,9 @@
 	// ─── Tạo nhóm ─────────────────────────────────────────────────────────────
 	const groupDialog = ref(false);
 
-	/** Đồng nghiệp đang làm trong danh bạ, bỏ chính mình; tên phòng hiện mờ để phân biệt người trùng tên. */
-	const people = computed<PickablePerson[]>(() =>
-		employees.value
-			.filter(e => e.id !== user.value?.id && e.status !== 'INACTIVE')
-			.map(e => ({ id: e.id, fullName: e.fullName, hint: e.department?.name ?? e.employeeCode })),
-	);
-
-	async function openGroupDialog(): Promise<void> {
+	/** Bộ chọn người trong hộp thoại tự tải danh bạ, tải lỗi thì tự báo kèm nút Thử lại (mục 23.3). */
+	function openGroupDialog(): void {
 		groupDialog.value = true;
-		directoryTried.value = true;
-		try {
-			await directory.load();
-		} catch {
-			toast.error('Chưa tải được danh bạ. Bạn tải lại trang rồi thử lại.');
-		}
 	}
 
 	function onCreated(id: number): void {
@@ -149,12 +138,13 @@
 
 <template>
 	<!--
-		Máy tính: khung hai cột cao bằng màn hình trừ thanh trên cùng và lề của <main> (như trang Trợ lý).
+		Máy tính: hai cột chiếm trọn vùng chính (layout bỏ lề nhờ `fullBleed`), không bo góc, viền hay bóng; chỉ còn đường kẻ
+		mảnh ngăn hai cột.
 		Điện thoại: khung cố định ngay dưới thanh trên cùng tới đáy màn hình, để ô soạn luôn nằm sát đáy
 		và trang không cuộn theo lề dưới dành cho nút nổi.
 	-->
 	<div
-		class="fixed inset-x-0 top-16 bottom-0 z-10 flex flex-col overflow-hidden bg-white md:static md:z-auto md:h-[calc(100dvh-6rem)] md:rounded-2xl md:border md:border-gray-200 md:shadow-sm lg:h-[calc(100dvh-7rem)] dark:bg-gray-800 md:dark:border-gray-700"
+		class="fixed inset-x-0 top-16 bottom-0 z-10 flex flex-col overflow-hidden bg-white md:static md:z-auto md:min-h-0 md:flex-1 dark:bg-gray-800"
 		:style="{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }"
 	>
 		<div
@@ -201,6 +191,6 @@
 			</div>
 		</div>
 
-		<ChatNewConversationDialog v-if="groupDialog" :people="people" @close="groupDialog = false" @created="onCreated" />
+		<ChatNewConversationDialog v-if="groupDialog" @close="groupDialog = false" @created="onCreated" />
 	</div>
 </template>

@@ -8,12 +8,16 @@
 	 *
 	 * Không dùng `v-html`: chữ người dùng gõ đi qua nội suy của Vue, link dựng bằng thẻ `<a>` với `href` là đúng đoạn chữ
 	 * đã nhận diện (luật nhận diện chung với mô tả việc, `splitBareUrls`).
+	 *
+	 * Tin của mình (`mine`) nằm trong bong bóng xanh nhạt (chủ dự án yêu cầu 25/12/2026, như Zalo): link xanh
+	 * (`text-blue-600`, chế độ tối `text-blue-300`), tên được nhắc xanh đậm. Trước đó bong bóng nền màu thương hiệu, link
+	 * trắng gạch chân nên khó đọc.
 	 */
 	const props = defineProps<{
 		/** Nội dung còn token nhắc tên (`body` của máy chủ), hoặc chữ đã đổi sẵn. */
 		text: string;
-		/** Bong bóng nền màu thương hiệu: link màu trắng gạch chân thay vì màu thương hiệu. */
-		onAccent?: boolean;
+		/** Tin của mình: bong bóng xanh nhạt, link và tên được nhắc tô xanh. */
+		mine?: boolean;
 		/** Id người đang xem, để tô nổi tên của chính họ. */
 		myId?: number | null;
 	}>();
@@ -34,7 +38,7 @@
 
 	function mentionClass(id: number): string {
 		const me = props.myId != null && id === props.myId;
-		if (props.onAccent) return me ? 'rounded bg-white/25 px-0.5 font-semibold text-white' : 'font-semibold text-white';
+		if (props.mine && !me) return 'font-semibold text-blue-700 dark:text-blue-300';
 		return me
 			? 'rounded bg-amber-100 px-0.5 font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
 			: 'font-semibold text-[var(--color-accent)]';
@@ -52,7 +56,7 @@
 				rel="noopener noreferrer"
 				:class="[
 					'underline underline-offset-2 hover:decoration-2',
-					onAccent ? 'text-white' : 'text-[var(--color-accent)]',
+					mine ? 'text-blue-600 dark:text-blue-300' : 'text-[var(--color-accent)]',
 				]"
 				>{{ p.text }}</a
 			><template v-else>{{ p.text }}</template></template
