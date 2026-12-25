@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema",
-  "version": "1.3.2",
-  "lastUpdated": "2026-11-19",
+  "version": "1.4.0",
+  "lastUpdated": "2026-12-24",
   "description": "Mapping NotificationType → mobile navigation route. App mobile dùng JSON này khi user tap vào notification để biết cần mở screen nào với param gì.",
 
   "fcmPayloadShape": {
     "category": {
       "type": "enum",
-      "values": ["ATTENDANCE", "LEAVE", "EVENT", "REQUEST"],
+      "values": ["ATTENDANCE", "LEAVE", "EVENT", "REQUEST", "TASK"],
       "note": "Mobile có thể dùng để route đến tab tương ứng trong notification center"
     },
     "type": {
@@ -27,7 +27,11 @@
       "note": "ID record Notification trong DB. Mobile dùng để mark read sau khi mở. '0' nếu là test"
     },
     "title": "string — bản sao của notification.title",
-    "body": "string — bản sao của notification.body"
+    "body": "string — bản sao của notification.body",
+    "tid": {
+      "type": "string",
+      "note": "Mã công ty của thông báo (từ G1). Xử lý theo docs/mobile/auth-login-flow.md mục Push"
+    }
   },
 
   "fallbackBehavior": {
@@ -1230,6 +1234,318 @@
       "recipients": ["chủ trì", "người dự"],
       "frequency": "cron mỗi 5 phút",
       "note": "Module OFFICE"
+    },
+
+    "TASK_ASSIGNED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Được giao việc, được đổi sang làm việc; J-01 06:00 sinh việc định kỳ (tiêu đề \"Việc định kỳ … đã đến kỳ\")",
+      "recipients": ["người làm mới"],
+      "frequency": "real-time, J-01 06:00",
+      "note": "Module TASKS. refId là id việc. Xem docs/mobile/tasks-kpi.md mục Push"
+    },
+
+    "TASK_MENTIONED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}", "tab": "comments" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Được nhắc tên trong bình luận (mentionIds)",
+      "recipients": ["người được nhắc, chỉ khi xem được việc"],
+      "frequency": "real-time",
+      "note": "Module TASKS. Mở thẻ Bình luận"
+    },
+
+    "TASK_COMMENTED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}", "tab": "comments" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Bình luận mới ở việc mình liên quan",
+      "recipients": ["người giao", "người làm", "người nghiệm thu", "người theo dõi"],
+      "frequency": "tối đa một lần mỗi 15 phút mỗi việc",
+      "note": "Module TASKS. Người được nhắc tên nhận TASK_MENTIONED thay cho loại này"
+    },
+
+    "TASK_REVIEW_NEEDED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Người làm báo xong; nhắc lại khi việc chờ nghiệm thu quá 2 ngày làm việc (08:00)",
+      "recipients": ["người nghiệm thu"],
+      "frequency": "real-time, daily cron 08:00",
+      "note": "Module TASKS. NAVIGATE_ONLY. Tự chuyển đã đọc khi việc rời Chờ nghiệm thu: nghiệm thu, trả lại, rút lại, huỷ"
+    },
+
+    "TASK_ACCEPTED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Việc được nghiệm thu",
+      "recipients": ["người làm"],
+      "frequency": "real-time",
+      "note": "Module TASKS"
+    },
+
+    "TASK_RETURNED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Việc bị trả lại; việc cha đang chờ nghiệm thu tự về Đang làm vì thêm hoặc mở lại việc con (tiêu đề \"Việc … quay về Đang làm\")",
+      "recipients": ["người làm"],
+      "frequency": "real-time",
+      "note": "Module TASKS. Có email. Lý do ở lastReturn của chi tiết việc"
+    },
+
+    "TASK_REOPENED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Việc đã hoàn thành được mở lại",
+      "recipients": ["người làm"],
+      "frequency": "real-time",
+      "note": "Module TASKS. Có email"
+    },
+
+    "TASK_WITHDRAWN": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Người làm rút lại báo xong; việc cha tự về Đang làm (tiêu đề \"Việc … chưa cần nghiệm thu\")",
+      "recipients": ["người nghiệm thu"],
+      "frequency": "real-time",
+      "note": "Module TASKS"
+    },
+
+    "TASK_CANCELLED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Việc bị huỷ, kể cả việc con bị huỷ theo việc cha",
+      "recipients": ["người làm", "người theo dõi", "người làm việc con bị huỷ theo"],
+      "frequency": "real-time",
+      "note": "Module TASKS"
+    },
+
+    "TASK_DUE_SOON": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Việc đến hạn ngày mai",
+      "recipients": ["người làm"],
+      "frequency": "daily cron 08:00",
+      "note": "Module TASKS. Một email gom mỗi người. Dự án tạm dừng nhắc hạn thì không gửi"
+    },
+
+    "TASK_OVERDUE": {
+      "category": "TASK",
+      "refType": "task | task_department",
+      "hasEntityId": true,
+      "screen": "TaskDetail (refType task) | NotificationCenter (refType task_department)",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId} (task) | /cong-viec/phong?departmentId={refId}&due=overdue (task_department)",
+      "trigger": "Việc đã quá hạn mà chưa báo xong",
+      "recipients": ["người làm", "người giao (câu khác)", "trưởng phòng: một tin gom mỗi phòng, tiền tố Thông tin:"],
+      "frequency": "daily cron 08:00",
+      "note": "Module TASKS. refType task: refId là id việc. refType task_department: refId là id PHÒNG, Việc của phòng chỉ có trên web"
+    },
+
+    "TASK_DUE_CHANGED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Người giao đổi hạn, đặt hạn lần đầu, hoặc duyệt xin dời hạn",
+      "recipients": ["người làm"],
+      "frequency": "real-time",
+      "note": "Module TASKS"
+    },
+
+    "TASK_DUE_REQUESTED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Người làm xin dời hạn",
+      "recipients": ["người giao (người giao đã nghỉ thì trưởng phòng của người giao)"],
+      "frequency": "real-time",
+      "note": "Module TASKS. actionType APPROVE_REJECT, actionPayload { approveEndpoint, rejectEndpoint, label, refType: 'task_due_request', refId: id phiếu }, chỉ có trong GET /v1/notifications. Cả hai endpoint là POST (không phải PATCH); từ chối gửi { note }. refType, refId cấp ngoài vẫn là task và id việc"
+    },
+
+    "TASK_DUE_REQUEST_DECIDED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Phiếu xin dời hạn được duyệt hoặc không",
+      "recipients": ["người xin"],
+      "frequency": "real-time",
+      "note": "Module TASKS"
+    },
+
+    "TASK_WATCHED_UPDATED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Việc mình theo dõi bắt đầu, báo xong, nghiệm thu, tự đóng, trả lại, mở lại, rút lại, đổi hạn, chuyển trạng thái trong cùng nhóm",
+      "recipients": ["người theo dõi chưa nhận tin riêng cho cùng việc"],
+      "frequency": "real-time",
+      "note": "Module TASKS. Tiền tố Thông tin:"
+    },
+
+    "TASK_UNASSIGNED": {
+      "category": "TASK",
+      "refType": "task",
+      "hasEntityId": true,
+      "screen": "TaskDetail",
+      "params": { "taskId": "{refId}" },
+      "webUrl": "/cong-viec/{refId}",
+      "trigger": "Việc mình đang làm được chuyển cho người khác",
+      "recipients": ["người làm cũ"],
+      "frequency": "real-time",
+      "note": "Module TASKS. Người làm cũ thường không còn xem được việc: mở chi tiết nhận 404 TASK_NOT_VISIBLE, hiện câu báo"
+    },
+
+    "TASK_OFFBOARDING_OPEN": {
+      "category": "TASK",
+      "refType": "task_offboarding",
+      "hasEntityId": true,
+      "screen": "NotificationCenter",
+      "params": {},
+      "webUrl": "/cong-viec?assigneeIds={refId}",
+      "trigger": "HR cho nghỉ việc một người còn việc đang mở mà họ làm hoặc nghiệm thu",
+      "recipients": ["trưởng phòng của người nghỉ", "người giao từng việc"],
+      "frequency": "real-time",
+      "note": "Module TASKS. Có email. refId là id NGƯỜI NGHỈ, không phải id việc. Giao lại việc làm trên web"
+    },
+
+    "TASK_JIRA_IMPORT_DONE": {
+      "category": "TASK",
+      "refType": "task_project",
+      "hasEntityId": true,
+      "screen": "NotificationCenter",
+      "params": {},
+      "webUrl": "/cong-viec/du-an/{code}",
+      "trigger": "Nhập xong một project Jira",
+      "recipients": ["người nhập"],
+      "frequency": "real-time",
+      "note": "Module TASKS. KHÔNG gửi FCM, chỉ trong trung tâm thông báo. refId là id dự án"
+    },
+
+    "TASK_JIRA_IMPORT_FAILED": {
+      "category": "TASK",
+      "refType": "task_jira_import",
+      "hasEntityId": true,
+      "screen": "NotificationCenter",
+      "params": {},
+      "webUrl": "/cong-viec/du-an/nhap-jira?importId={refId}",
+      "trigger": "Không đọc được hoặc nhập không thành công một project Jira",
+      "recipients": ["người nhập"],
+      "frequency": "real-time",
+      "note": "Module TASKS. KHÔNG gửi FCM, chỉ trong trung tâm thông báo. refId là id lượt nhập"
+    },
+
+    "KPI_REVIEW_NEEDED": {
+      "category": "TASK",
+      "refType": "kpi_review",
+      "hasEntityId": true,
+      "screen": "KpiReviewScore (nếu app có) | WebView {FRONTEND_PUBLIC_URL}/kpi/danh-gia?reviewId={refId}",
+      "params": { "reviewId": "{refId}" },
+      "webUrl": "/kpi/danh-gia?reviewId={refId}",
+      "trigger": "J-05 chuyển phiếu sang Chờ cấp trên đánh giá; HR đổi người chấm; nhắc phiếu giữ quá 3 ngày; HR bấm Nhắc người chấm",
+      "recipients": ["người chấm"],
+      "frequency": "daily cron 08:00, real-time",
+      "note": "Module TASKS (KPI). Có email gom. Tự chuyển đã đọc khi người chấm gửi đánh giá"
+    },
+
+    "KPI_FEEDBACK_NEEDED": {
+      "category": "TASK",
+      "refType": "kpi_review",
+      "hasEntityId": true,
+      "screen": "MyKpi",
+      "params": { "reviewId": "{refId}" },
+      "webUrl": "/kpi?reviewId={refId}",
+      "trigger": "Người chấm gửi đánh giá, phiếu sang Chờ phản hồi",
+      "recipients": ["nhân viên của phiếu"],
+      "frequency": "real-time",
+      "note": "Module TASKS (KPI). Có email. Hạn phản hồi feedbackDueAt (mặc định 3 ngày). Tự chuyển đã đọc khi nhân viên phản hồi"
+    },
+
+    "KPI_PUBLISHED": {
+      "category": "TASK",
+      "refType": "kpi_review",
+      "hasEntityId": true,
+      "screen": "MyKpi",
+      "params": { "reviewId": "{refId}" },
+      "webUrl": "/kpi?reviewId={refId}",
+      "trigger": "HR công bố phiếu",
+      "recipients": ["nhân viên của phiếu"],
+      "frequency": "real-time",
+      "note": "Module TASKS (KPI). Có email"
+    },
+
+    "KPI_REVIEW_PENDING_FINAL": {
+      "category": "TASK",
+      "refType": "kpi_period",
+      "hasEntityId": true,
+      "screen": "NotificationCenter",
+      "params": {},
+      "webUrl": "/management/kpi/ky?periodId={refId}",
+      "trigger": "Nhân viên phản hồi, phiếu sang Chờ chốt; gom một tin mỗi kỳ mỗi ngày",
+      "recipients": ["người có kpi:manage"],
+      "frequency": "real-time (gom theo ngày)",
+      "note": "Module TASKS (KPI). Không email. refId là id KỲ. Việc của HR, chỉ có trên web"
+    },
+
+    "KPI_REVIEW_OVERDUE": {
+      "category": "TASK",
+      "refType": "kpi_period",
+      "hasEntityId": true,
+      "screen": "NotificationCenter",
+      "params": {},
+      "webUrl": "/management/kpi/ky?periodId={refId}",
+      "trigger": "J-05: phiếu chờ người chấm quá 3 ngày, một lần mỗi kỳ",
+      "recipients": ["người có kpi:manage"],
+      "frequency": "daily cron 08:00",
+      "note": "Module TASKS (KPI). Có email. refId là id KỲ. Chỉ có trên web"
     },
 
     "TEST": {

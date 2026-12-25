@@ -270,7 +270,7 @@ phản hồi có câu nói rõ bấm Đồng ý không làm mất quyền phản
 ## 11. Mobile
 
 Bản đầu web làm trước. Mobile làm sau theo cùng API: KPI của tôi (UI-10), phản hồi, mở deep link N-23, N-24; người chấm mở
-N-22 sang web nếu mobile chưa có màn đánh giá.
+N-22 sang web nếu mobile chưa có màn đánh giá. Tài liệu cho app ở `docs/mobile/tasks-kpi.md` phần B (từ 24/12/2026).
 
 ## 12. Trạng thái xem nằm trên đường dẫn web (26/11/2026)
 
